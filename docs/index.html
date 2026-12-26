@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis Dodava - Download</title>
+<meta name="description" content="Jarvis Dodava — a personal AI assistant for Windows. Live rose HUD display, your choice of AI brain (Gemini, OpenAI, or Claude), natural voice, memory, camera vision and PC control. Download the latest Windows installer free.">
+<meta property="og:title" content="Jarvis Dodava - Download">
+<meta property="og:description" content="Jarvis Dodava — personal AI assistant for Windows with a live rose HUD, pluggable AI brain, natural voice, memory, camera vision and PC control. Free download.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dodavagame-bot.github.io/jarvis/">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000;
+    color: #f4f4f6;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 54px 20px 42px;
+  }
+  .wrap { max-width: 900px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  .logo { width: 150px; height: 150px; filter: drop-shadow(0 0 26px rgba(255,45,85,.45)); }
+  .title-block { text-align: center; display: flex; flex-direction: column; gap: 8px; }
+  h1 { font-size: clamp(30px, 4.6vw, 46px); color: #fff; letter-spacing: 2px; line-height: 1.15; }
+  h1 .accent { color: #ff2d55; font-style: italic; }
+  .tagline { font-size: clamp(13px, 1.8vw, 16px); color: #c9c9d4; letter-spacing: .4px; }
+  .version-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 14px; border-radius: 999px;
+    background: rgba(20,20,26,.92); border: 1px solid rgba(255,45,85,.45);
+    font-size: 12.5px; color: #ffd7de; font-weight: 600;
+    font-family: 'Cascadia Code', Consolas, monospace;
+  }
+  .version-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+  .sub { max-width: 680px; text-align: center; color: #b5b5c2; line-height: 1.62; font-size: 15px; }
+  .download-area { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; margin-top: 6px; }
+  .btn-download {
+    display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+    padding: 20px 44px; border-radius: 10px;
+    background: #b3122f; border: 2px solid #ff2d55; color: #fff;
+    text-decoration: none; font-weight: 800; font-size: 21px;
+    box-shadow: 0 14px 38px rgba(255,45,85,.35);
+    transition: background .14s, transform .1s;
+    text-align: center;
+  }
+  .btn-download:hover { background: #d1163a; transform: translateY(-1px); }
+  .meta-line { font-size: 12.5px; color: #8c8c9c; text-align: center; line-height: 1.6; }
+  .secondary-links { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .btn-ghost {
+    padding: 8px 16px; border-radius: 7px; text-decoration: none;
+    background: #101016; border: 1px solid #2b2b36; color: #c7c7d4;
+    font-size: 12.5px; font-weight: 600;
+  }
+  .btn-ghost:hover { background: #1a1a22; color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 13px; width: 100%; margin-top: 16px; }
+  .card { background: rgba(16,16,22,.9); border: 1px solid #262632; border-radius: 9px; padding: 17px; }
+  .card h3 { color: #ff5c8a; font-size: 14px; margin-bottom: 6px; }
+  .card p { color: #a9a9b8; font-size: 12.5px; line-height: 1.5; }
+  .install { width: 100%; max-width: 700px; background: rgba(16,16,22,.9); border: 1px solid #262632; border-radius: 9px; padding: 20px 24px; margin-top: 6px; }
+  .install h2 { color: #ff5c8a; font-size: 16px; margin-bottom: 10px; text-align: center; }
+  .install ol { color: #b5b5c2; font-size: 13.5px; line-height: 1.7; padding-left: 20px; }
+  .install strong { color: #ffd7de; }
+  footer { margin-top: 26px; color: #717182; font-size: 12px; text-align: center; line-height: 1.6; }
+  footer a { color: #ff5c8a; text-decoration: none; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <img class="logo" src="icon.png" alt="Jarvis — rose HUD emblem">
+
+    <div class="title-block">
+      <h1><span class="accent">JARVIS</span> Dodava</h1>
+      <div class="tagline">Your personal AI assistant for Windows — alive on your screen.</div>
+    </div>
+
+    <div class="version-pill">
+      <span class="dot"></span>
+      <span id="latest-version">Latest version: v2.0.0</span>
+    </div>
+
+    <p class="sub">
+      Jarvis lives on a pure-black screen as a glowing rose-red emblem that breathes, listens,
+      thinks, and pulses like a heartbeat while it talks. Bring your own AI brain — Gemini,
+      OpenAI, or Claude — with your own API key, and Jarvis remembers you, talks in a natural
+      human voice, sees through your camera, and can control your PC when you allow it.
+    </p>
+
+    <div class="download-area">
+      <a class="btn-download" id="download-btn" href="https://github.com/dodavagame-bot/jarvis/releases/latest">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 4v-2h14v2H5z"/>
+        </svg>
+        Download for Windows
+      </a>
+      <div class="meta-line">
+        Free · Windows 10/11 (64-bit) · This button always downloads the newest installer directly — every upgrade appears here automatically.
+      </div>
+      <div class="meta-line" id="download-note" hidden>
+        Direct download could not be verified just now — the button uses the standard installer link, or
+        <a href="https://github.com/dodavagame-bot/jarvis/releases/latest" style="color:#ff5c8a;">See all releases on GitHub</a>.
+      </div>
+
+      <div class="secondary-links">
+        <a class="btn-ghost" href="https://github.com/dodavagame-bot/jarvis/releases">View all releases on GitHub</a>
+        <a class="btn-ghost" href="https://github.com/dodavagame-bot/jarvis">GitHub Repository</a>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card"><h3>Alive on Screen</h3><p>A detailed rose HUD emblem on pure black with a faint grid — breathing at idle, reacting to your voice, spinning while it thinks, pulsing like a heartbeat while it talks.</p></div>
+      <div class="card"><h3>Your Choice of Brain</h3><p>Pick Gemini, OpenAI, or Claude in Settings and paste your own API key. Keys stay encrypted on your PC only.</p></div>
+      <div class="card"><h3>Memory</h3><p>Jarvis saves what you tell it and remembers you between sessions, so it gets better the more you use it.</p></div>
+      <div class="card"><h3>Voice, Vision &amp; Control</h3><p>A natural human voice, camera vision when you ask "what do you see," and mouse/keyboard control — each behind a permission switch you control.</p></div>
+    </div>
+
+    <div class="install">
+      <h2>How to Install</h2>
+      <ol>
+        <li>Click <strong>Download for Windows</strong> above — the installer <strong>Jarvis-Setup.exe</strong> downloads right away.</li>
+        <li>Run the installer. If Windows SmartScreen appears, click <strong>More info → Run anyway</strong> (the installer is not yet code-signed).</li>
+        <li>Jarvis installs with a Desktop + Start Menu shortcut — click the rose emblem icon to open it.</li>
+        <li>Open <strong>Settings</strong> inside Jarvis, pick your AI provider, and paste your API key to unlock the full brain.</li>
+      </ol>
+    </div>
+
+    <footer>
+      Published automatically via <a href="https://github.com/dodavagame-bot/jarvis">github.com/dodavagame-bot/jarvis</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var API_URL = 'https://api.github.com/repos/dodavagame-bot/jarvis/releases/latest';
+      var RELEASES_LATEST_PAGE = 'https://github.com/dodavagame-bot/jarvis/releases/latest';
+      var ALIAS_URL = 'https://github.com/dodavagame-bot/jarvis/releases/latest/download/Jarvis-Setup.exe';
+      var btn = document.getElementById('download-btn');
+      var verEl = document.getElementById('latest-version');
+      var note = document.getElementById('download-note');
+
+      // Asset preference: (a) the versioned installer Jarvis-Setup-v*.exe,
+      // (b) the stable alias Jarvis-Setup.exe, (c) any other .exe asset.
+      function pickInstallerAsset(assets) {
+        var i, a;
+        if (!assets || !assets.length) return null;
+        for (i = 0; i < assets.length; i++) {
+          a = assets[i];
+          if (/^Jarvis-Setup-v.*\.exe$/.test(a.name)) return a;
+        }
+        for (i = 0; i < assets.length; i++) {
+          a = assets[i];
+          if (a.name === 'Jarvis-Setup.exe') return a;
+        }
+        for (i = 0; i < assets.length; i++) {
+          a = assets[i];
+          if (/\.exe$/.test(a.name)) return a;
+        }
+        return null;
+      }
+
+      function applyFallback() {
+        if (btn) btn.href = ALIAS_URL;
+        if (note) note.hidden = false;
+      }
+
+      fetch(API_URL, { headers: { 'Accept': 'application/vnd.github+json' } })
+        .then(function (r) {
+          if (!r.ok) throw new Error('GitHub API HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (rel) {
+          var asset = rel ? pickInstallerAsset(rel.assets) : null;
+          if (!asset || !asset.browser_download_url) { applyFallback(); return; }
+          if (btn) btn.href = asset.browser_download_url;
+          if (verEl && rel.tag_name) {
+            var txt = 'Latest version: ' + rel.tag_name;
+            if (asset.size) txt += ' • ' + (asset.size / 1048576).toFixed(1) + ' MB';
+            verEl.textContent = txt;
+          }
+        })
+        .catch(applyFallback);
+    })();
+  </script>
+</body>
+</html>
