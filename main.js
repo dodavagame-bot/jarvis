@@ -12,7 +12,8 @@
  *
  * Screenshot verification hook (development only): when the env vars
  * JARVIS_CAPTURE_DIR and JARVIS_SCENARIO are set, the app opens windowed,
- * runs one scenario (idle | settings | clock | answer) and saves a PNG.
+ * runs one scenario (idle | settings | clock | answer | cards |
+ * weather | camera) and saves a PNG.
  */
 const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
 const path = require('path');
@@ -565,6 +566,20 @@ ipcMain.handle('jarvis:upgrade', async () => {
   }
 });
 
+// Camera mode from the renderer: the Scan / Close buttons must stay
+// clickable, so the window must NOT be click-through while the feed is
+// up — but it stays on top. (Leaving camera mode also exits mini mode,
+// which restores the normal window state.)
+ipcMain.on('jarvis:set-camera-mode', (_e, on) => {
+  if (!win || win.isDestroyed()) return;
+  try {
+    if (on) {
+      win.setIgnoreMouseEvents(false);
+      win.setAlwaysOnTop(true, 'screen-saver');
+    }
+  } catch (e) { /* older platforms */ }
+});
+
 // Mini mode from the renderer: click-through + stay on top while docked.
 ipcMain.on('jarvis:set-mini', (_e, on) => {
   if (!win || win.isDestroyed()) return;
@@ -651,16 +666,20 @@ async function runCaptureScenario() {
       await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.openSettings()');
     } else if (SCENARIO === 'clock') {
       await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showClock()');
-    } else if (SCENARIO === 'answer') {
+    } else if (SCENARIO === 'answer' || SCENARIO === 'cards') {
       await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showAnswer()');
+    } else if (SCENARIO === 'weather') {
+      await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showWeather()');
+    } else if (SCENARIO === 'camera') {
+      await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showCamera()');
     } else if (SCENARIO === 'talking') {
       await win.webContents.executeJavaScript("window.jarvisState && window.jarvisState.set('talking')");
     }
-    await new Promise(r => setTimeout(r, (SCENARIO === 'clock' || SCENARIO === 'answer') ? 1200 : 1800));
+    await new Promise(r => setTimeout(r, (SCENARIO === 'clock') ? 1200 : 1800));
     const img = await win.webContents.capturePage();
     const file = SCENARIO === 'icon'
       ? path.join(__dirname, 'build', 'icon.png')
-      : path.join(CAPTURE_DIR, 'v2.1-' + (SCENARIO || 'idle') + '.png');
+      : path.join(CAPTURE_DIR, 'v2.2-' + (SCENARIO || 'idle') + '.png');
     fs.mkdirSync(CAPTURE_DIR, { recursive: true });
     fs.writeFileSync(file, img.toPNG());
     console.log('CAPTURED ' + file);
