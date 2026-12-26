@@ -33,9 +33,25 @@
   if (params.get('icon') === '1') document.body.classList.add('icon');
 
   // -------------------------------------------------------- palette ----
-  var ROSE = '255,45,85';        // #FF2D55
-  var ROSE_LT = '255,92,138';    // #FF5C8A
-  var ROSE_PALE = '255,170,190';
+  // Emblem color themes (Settings → Appearance). Rose is the default —
+  // Dodava's setup. The layer builders read ROSE/ROSE_LT/ROSE_PALE at
+  // build time, so switching theme = set the vars + rebuild the layers.
+  var THEMES = {
+    rose:   { main: '255,45,85',   lt: '255,92,138',  pale: '255,170,190', g0: '#FF7A9C', g1: '#FF2D55', g2: '#C40E35', dark: 'rgba(110,0,24,0.45)' },
+    blue:   { main: '45,140,255',  lt: '92,180,255',  pale: '170,215,255', g0: '#7AC2FF', g1: '#2D8CFF', g2: '#0E4EC4', dark: 'rgba(0,30,110,0.45)' },
+    white:  { main: '235,238,245', lt: '255,255,255', pale: '205,212,224', g0: '#FFFFFF', g1: '#E8ECF5', g2: '#98A1B4', dark: 'rgba(40,45,60,0.45)' },
+    green:  { main: '45,220,130',  lt: '92,240,170',  pale: '175,255,215', g0: '#7AFFC0', g1: '#2DDC82', g2: '#0EA85A', dark: 'rgba(0,90,45,0.45)' },
+    purple: { main: '165,80,255',  lt: '195,130,255', pale: '225,195,255', g0: '#D07AFF', g1: '#A550FF', g2: '#6D0EC4', dark: 'rgba(50,0,110,0.45)' },
+    orange: { main: '255,130,30',  lt: '255,170,80',  pale: '255,215,170', g0: '#FFBE7A', g1: '#FF821E', g2: '#C85A0E', dark: 'rgba(110,50,0,0.45)' }
+  };
+  var ROSE = THEMES.rose.main;
+  var ROSE_LT = THEMES.rose.lt;
+  var ROSE_PALE = THEMES.rose.pale;
+  var nameTheme = THEMES.rose;
+  var bgMode = 'grid'; // 'grid' | 'plain' | 'blue' | 'image'
+  var userTitle = 'Sir';
+  var assistantName = 'Jarvis';
+  function addr() { return ', ' + String(userTitle || 'Sir').toLowerCase(); }
 
   // ---------------------------------------------------------- state ----
   var state = 'idle';
@@ -90,19 +106,56 @@
   }
 
   // ------------------------------------------------------ grid tile ----
-  var gridPattern = null;
+  var gridPattern = null, gridPatternBlue = null;
   (function makeGrid() {
-    var tile = document.createElement('canvas');
-    tile.width = 56; tile.height = 56;
-    var g = tile.getContext('2d');
-    g.strokeStyle = 'rgba(255,255,255,0.05)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(0.5, 0); g.lineTo(0.5, 56);
-    g.moveTo(0, 0.5); g.lineTo(56, 0.5);
-    g.stroke();
-    gridPattern = ctx.createPattern(tile, 'repeat');
+    function tile(color) {
+      var t = document.createElement('canvas');
+      t.width = 56; t.height = 56;
+      var g = t.getContext('2d');
+      g.strokeStyle = color;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(0.5, 0); g.lineTo(0.5, 56);
+      g.moveTo(0, 0.5); g.lineTo(56, 0.5);
+      g.stroke();
+      return ctx.createPattern(t, 'repeat');
+    }
+    gridPattern = tile('rgba(255,255,255,0.05)');
+    gridPatternBlue = tile('rgba(90,170,255,0.10)');
   })();
+
+  // Apply an appearance theme from Settings: palette vars + CSS accent,
+  // background mode (+ the user's own picture), and an emblem rebuild.
+  var lastThemeKey = '';
+  function applyTheme(theme) {
+    if (!theme) return;
+    var t = THEMES[theme.emblem] || THEMES.rose;
+    ROSE = t.main; ROSE_LT = t.lt; ROSE_PALE = t.pale; nameTheme = t;
+    document.documentElement.style.setProperty('--acc', t.main);
+    bgMode = theme.background || 'grid';
+    var img = document.getElementById('bgImg');
+    if (bgMode === 'image' && theme.image) {
+      img.src = 'file:///' + String(theme.image).replace(/\\/g, '/');
+      img.style.display = 'block';
+    } else {
+      img.style.display = 'none';
+    }
+    var key = JSON.stringify(theme);
+    if (key !== lastThemeKey) {
+      lastThemeKey = key;
+      buildLayers();
+    }
+    var bgSel = document.getElementById('bgSelect');
+    var emSel = document.getElementById('emblemSelect');
+    if (bgSel) bgSel.value = bgMode;
+    if (emSel) emSel.value = theme.emblem || 'rose';
+    var nameEl = document.getElementById('bgImageName');
+    if (nameEl) {
+      nameEl.textContent = theme.image
+        ? 'Picture: ' + String(theme.image).split(/[\\/]/).pop()
+        : 'No picture chosen yet.';
+    }
+  }
 
   // ------------------------------------------------- emblem layers -----
   var W = 0, H = 0, DPR = 1, R = 100;
@@ -377,7 +430,7 @@
   var NAME_FONT_STACK = '"Segoe Script","Brush Script MT","Segoe Print","Apple Chancery",cursive';
   function drawName(cx, cy, p, s) {
     s = s || 1;
-    var word = 'Jarvis';
+    var word = assistantName || 'Jarvis';
     var targetW = R * 1.34 * s;
     var fs = R * 0.52 * s;
     ctx.save();
@@ -390,13 +443,13 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     var grad = ctx.createLinearGradient(0, -fs * 0.55, 0, fs * 0.60);
-    grad.addColorStop(0, '#FF7A9C');
-    grad.addColorStop(0.45, '#FF2D55');
-    grad.addColorStop(1, '#C40E35');
+    grad.addColorStop(0, nameTheme.g0);
+    grad.addColorStop(0.45, nameTheme.g1);
+    grad.addColorStop(1, nameTheme.g2);
     ctx.shadowColor = 'rgba(' + ROSE + ',0.85)';
     ctx.shadowBlur = R * s * (0.07 + p * 0.08);
     ctx.lineWidth = Math.max(1, fs * 0.012);
-    ctx.strokeStyle = 'rgba(110,0,24,0.45)';
+    ctx.strokeStyle = nameTheme.dark;
     ctx.strokeText(word, 0, 0);
     ctx.fillStyle = grad;
     ctx.fillText(word, 0, 0);
@@ -427,20 +480,23 @@
     var drawAlpha = miniT > 0.02 ? 1 : emblemAlpha;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (ghost) {
+    if (ghost || bgMode === 'image') {
+      // transparent: the desktop (mini mode) or the user's own picture
+      // (#bgImg, behind the canvas) shows through.
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     } else {
-      ctx.fillStyle = '#000';
+      ctx.fillStyle = bgMode === 'blue' ? '#020a18' : '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.scale(DPR, DPR);
 
     // faint drifting grid (not while the window is transparent)
-    if (gridPattern && !ghost) {
+    var pat = bgMode === 'blue' ? gridPatternBlue : gridPattern;
+    if (pat && !ghost && (bgMode === 'grid' || bgMode === 'blue')) {
       var gx = (now * 0.004) % 56, gy = (now * 0.0027) % 56;
       ctx.save();
       ctx.translate(-gx, -gy);
-      ctx.fillStyle = gridPattern;
+      ctx.fillStyle = pat;
       ctx.fillRect(0, 0, W + 56, H + 56);
       ctx.restore();
     }
@@ -914,7 +970,7 @@
           title: 'Weather',
           text: 'I could not get the weather for ' + city + ' — the weather service did not answer. Check the internet connection and try again.'
         });
-        speak('I could not get the weather, sir. The weather service did not answer.');
+        speak('I could not get the weather' + addr() + '. The weather service did not answer.');
       });
   }
 
@@ -955,7 +1011,7 @@
     if (cameraMode) { scanCamera(); return; }
     if (!appState || !appState.perms.camera) {
       showReply('Turn on the Camera permission in Settings first.', 'Camera');
-      speak('The camera permission is off, sir. You can turn it on in Settings.');
+      speak('The camera permission is off' + addr() + '. You can turn it on in Settings.');
       return;
     }
     scanQuestion = question || 'What is this object/device? What can it connect to? Answer briefly.';
@@ -964,7 +1020,7 @@
     startCamera().then(function (ok) {
       if (!ok) {
         showReply('Camera could not be opened.', 'Camera');
-        speak('I could not open the camera, sir.');
+        speak('I could not open the camera' + addr() + '.');
         return;
       }
       cameraMode = true;
@@ -1028,7 +1084,7 @@
               head: 'SCAN // SETUP NEEDED',
               text: 'To scan and identify what the camera sees, add an API key in Settings — pick Gemini, OpenAI or Claude and paste a key. The camera view still works without one.'
             }]);
-            speak('I need an API key in Settings before I can scan, sir. The camera view still works.');
+            speak('I need an API key in Settings before I can scan' + addr() + '. The camera view still works.');
             return;
           }
           var text = (res && res.text) || 'I could not make anything out.';
@@ -1037,7 +1093,7 @@
         })
         .catch(function (err) {
           showCards([{ head: 'SCAN', text: 'Scanning failed: ' + (err && err.message ? err.message : 'connection problem') + '. Check the key in Settings with Test connection.' }]);
-          speak('Something went wrong with the scan, sir.');
+          speak('Something went wrong with the scan' + addr() + '.');
         });
     }, 350);
   }
@@ -1054,7 +1110,7 @@
   // type bar, Upgrade, and the gear) and enters this same camera mode.
   document.getElementById('btnLookSettings').addEventListener('click', function () {
     if (!appState || !appState.perms.camera) {
-      speak('The camera permission is off, sir. It is in the Permissions section below.');
+      speak('The camera permission is off' + addr() + '. It is in the Permissions section below.');
       var row = document.getElementById('permCamera').closest('.toggleRow');
       if (row) {
         row.style.outline = '1px solid rgba(255,45,85,.9)';
@@ -1066,6 +1122,373 @@
     enterCameraMode('Describe what you see.', 'What do you see?');
   });
 
+  // --------------------------------------------------------- wizard ----
+  // First run (v2.3): two questions — what Jarvis calls the user, and
+  // what the user calls Jarvis. Preset buttons or type your own; the
+  // answers save to userData and the assistant name becomes the center
+  // wordmark. Existing installs get this once on first v2.3 launch.
+  var wizardEl = document.getElementById('wizard');
+  var wizardHead = document.getElementById('wizardHead');
+  var wizardQ = document.getElementById('wizardQ');
+  var wizardChoices = document.getElementById('wizardChoices');
+  var wizardCustom = document.getElementById('wizardCustom');
+  var wizardNext = document.getElementById('wizardNext');
+  var WIZ_STEPS = [
+    { key: 'userTitle', head: 'Welcome', q: 'What should I call you?', presets: ['Sir', 'Boss', 'Bro'], def: 'Sir' },
+    { key: 'assistantName', head: 'One more thing', q: 'And what should you call me?', presets: ['Jarvis', 'Ultron', 'Robot'], def: 'Jarvis' }
+  ];
+  var wizStep = 0, wizSel = '', wizAnswers = { userTitle: 'Sir', assistantName: 'Jarvis' };
+  function renderWizStep() {
+    var st = WIZ_STEPS[wizStep];
+    wizardHead.textContent = st.head;
+    wizardQ.textContent = st.q;
+    wizardCustom.value = '';
+    wizSel = st.def;
+    wizardChoices.innerHTML = '';
+    st.presets.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = p;
+      if (p === wizSel) b.classList.add('sel');
+      b.addEventListener('click', function () {
+        wizSel = p;
+        wizardCustom.value = '';
+        wizardChoices.querySelectorAll('button').forEach(function (x) {
+          x.classList.toggle('sel', x.textContent === p);
+        });
+      });
+      wizardChoices.appendChild(b);
+    });
+    wizardNext.textContent = wizStep === WIZ_STEPS.length - 1 ? 'Finish setup' : 'Continue';
+    wizardCustom.focus();
+  }
+  function showWizard() {
+    wizStep = 0;
+    wizAnswers = { userTitle: 'Sir', assistantName: 'Jarvis' };
+    renderWizStep();
+    wizardEl.classList.add('show');
+  }
+  function hideWizard() { wizardEl.classList.remove('show'); }
+  function wizardAdvance() {
+    var st = WIZ_STEPS[wizStep];
+    var val = wizardCustom.value.trim() || wizSel || st.def;
+    wizAnswers[st.key] = val.slice(0, 40);
+    if (wizStep < WIZ_STEPS.length - 1) {
+      wizStep++;
+      renderWizStep();
+      return;
+    }
+    hideWizard();
+    var done = function () {
+      showCards([{
+        head: 'SETUP COMPLETE',
+        text: 'Everything is ready on your laptop.\n\n' +
+          (wizAnswers.assistantName || 'Jarvis') + ' is set up and ready to go — ' +
+          'add an AI key in Settings whenever you are ready, and just talk or type.'
+      }], { holdMs: 12000 });
+      speak('Setup is complete' + addr() + '. Everything is ready on your laptop. I am ' +
+        (wizAnswers.assistantName || 'Jarvis') + ', ready when you are.');
+    };
+    if (API && API.saveSetup) {
+      API.saveSetup(wizAnswers).then(function (s) { if (s) applyState(s); done(); })
+        .catch(function () { done(); });
+    } else {
+      userTitle = wizAnswers.userTitle;
+      assistantName = wizAnswers.assistantName;
+      done();
+    }
+  }
+  wizardNext.addEventListener('click', wizardAdvance);
+  wizardCustom.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') wizardAdvance();
+    e.stopPropagation();
+  });
+
+  // -------------------------------------------------------- confirm ----
+  // Destructive actions (delete/format/wipe commands, file overwrites,
+  // the Kali USB flow) pause here: Jarvis asks, the user taps Yes or No.
+  var confirmOverlay = document.getElementById('confirmOverlay');
+  var confirmText = document.getElementById('confirmText');
+  var confirmId = null;
+  function onConfirmRequest(req) {
+    if (!req) return;
+    confirmId = req.id;
+    confirmText.textContent = req.text || '';
+    confirmOverlay.classList.add('show');
+    showAction('Jarvis is asking first…');
+  }
+  function answerConfirm(yes) {
+    confirmOverlay.classList.remove('show');
+    if (API && API.confirmAnswer && confirmId != null) API.confirmAnswer(confirmId, yes);
+    confirmId = null;
+  }
+  document.getElementById('btnConfirmYes').addEventListener('click', function () { answerConfirm(true); });
+  document.getElementById('btnConfirmNo').addEventListener('click', function () { answerConfirm(false); });
+
+  // --------------------------------------------------- device alerts ---
+  function onDeviceAlert(dev) {
+    if (!dev) return;
+    showCards([{
+      head: 'NEW DEVICE // WI-FI',
+      text: 'A new device just joined your Wi-Fi.\n\nIP: ' + dev.ip + '\nMAC: ' + dev.mac +
+        '\n\nIf that is not you or your family, open the router page in Settings and check.'
+    }], { holdMs: 20000 });
+    speak('A new device just joined your Wi-Fi' + addr() + '.');
+  }
+
+  // ------------------------------------------------------ 3D viewer ----
+  // Bundled Three.js (three.min.js, fully offline). Models load from real
+  // STL/OBJ files on the PC — parsed here in the renderer. Styles:
+  // blueprint (glowing blue wireframe hologram, like his reference
+  // pictures), color (solid real color), transparent, cubes.
+  var viewerEl = document.getElementById('viewer3d');
+  var viewerName = document.getElementById('viewerName');
+  var viewerMsg = document.getElementById('viewerMsg');
+  var V3 = null;
+  function base64ToBuffer(b64) {
+    var bin = atob(String(b64 || ''));
+    var buf = new ArrayBuffer(bin.length);
+    var u8 = new Uint8Array(buf);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return buf;
+  }
+  function parseSTL(buffer) {
+    var dv = new DataView(buffer);
+    var isBinary = false, count = 0;
+    if (buffer.byteLength >= 84) {
+      count = dv.getUint32(80, true);
+      if (84 + count * 50 === buffer.byteLength) isBinary = true;
+    }
+    var pos = [];
+    if (isBinary) {
+      for (var i = 0; i < count; i++) {
+        var off = 84 + i * 50 + 12;
+        for (var v = 0; v < 3; v++) {
+          pos.push(dv.getFloat32(off + v * 12, true),
+                   dv.getFloat32(off + v * 12 + 4, true),
+                   dv.getFloat32(off + v * 12 + 8, true));
+        }
+      }
+    } else {
+      var text = new TextDecoder('utf-8').decode(buffer);
+      var re = /vertex\s+([-\d.eE+]+)\s+([-\d.eE+]+)\s+([-\d.eE+]+)/g, m;
+      while ((m = re.exec(text))) pos.push(parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]));
+    }
+    return new Float32Array(pos);
+  }
+  function parseOBJ(text) {
+    var verts = [], pos = [];
+    var lines = String(text).split(/\r?\n/);
+    function pushIdx(tok) {
+      var idx = parseInt(tok.split('/')[0], 10);
+      if (isNaN(idx)) return;
+      if (idx < 0) idx = verts.length / 3 + idx + 1;
+      var v = verts.slice((idx - 1) * 3, (idx - 1) * 3 + 3);
+      if (v.length === 3) pos.push(v[0], v[1], v[2]);
+    }
+    lines.forEach(function (line) {
+      var parts = line.trim().split(/\s+/);
+      if (parts[0] === 'v' && parts.length >= 4) {
+        verts.push(parseFloat(parts[1]), parseFloat(parts[2]), parseFloat(parts[3]));
+      } else if (parts[0] === 'f' && parts.length >= 4) {
+        for (var i = 2; i < parts.length - 1; i++) {
+          pushIdx(parts[1]); pushIdx(parts[i]); pushIdx(parts[i + 1]);
+        }
+      }
+    });
+    return new Float32Array(pos);
+  }
+  function initViewer() {
+    if (typeof THREE === 'undefined') return false;
+    var renderer3 = new THREE.WebGLRenderer({ antialias: true });
+    renderer3.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer3.setClearColor(0x000000, 1);
+    viewerEl.insertBefore(renderer3.domElement, viewerEl.firstChild);
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(42, 1, 0.1, 5000);
+    camera.position.set(0, 12, 128);
+    camera.lookAt(0, 0, 0);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    var key = new THREE.DirectionalLight(0xffffff, 0.9);
+    key.position.set(60, 90, 70);
+    scene.add(key);
+    var rim = new THREE.DirectionalLight(0x88aaff, 0.4);
+    rim.position.set(-70, -30, -60);
+    scene.add(rim);
+    var group = new THREE.Group();
+    scene.add(group);
+    V3 = {
+      renderer: renderer3, scene: scene, camera: camera, group: group,
+      geo: null, style: 'blueprint', path: '', name: '',
+      dragging: false, px: 0, py: 0, raf: 0
+    };
+    var el = renderer3.domElement;
+    el.addEventListener('pointerdown', function (e) {
+      V3.dragging = true; V3.px = e.clientX; V3.py = e.clientY;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!V3.dragging) return;
+      V3.group.rotation.y += (e.clientX - V3.px) * 0.01;
+      V3.group.rotation.x += (e.clientY - V3.py) * 0.01;
+      V3.px = e.clientX; V3.py = e.clientY;
+    });
+    el.addEventListener('pointerup', function () { V3.dragging = false; });
+    el.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      V3.camera.position.z = Math.max(35, Math.min(420, V3.camera.position.z + e.deltaY * 0.12));
+    }, { passive: false });
+    resizeViewer();
+    return true;
+  }
+  function resizeViewer() {
+    if (!V3) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    V3.renderer.setSize(w, h);
+    V3.camera.aspect = w / h;
+    V3.camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resizeViewer);
+  function viewerLoop() {
+    if (!viewerEl.classList.contains('show')) { V3.raf = 0; return; }
+    if (!V3.dragging) V3.group.rotation.y += 0.005;
+    V3.renderer.render(V3.scene, V3.camera);
+    V3.raf = requestAnimationFrame(viewerLoop);
+  }
+  function setViewerStyle(style) {
+    if (!V3 || !V3.geo) return;
+    V3.style = style;
+    while (V3.group.children.length) V3.group.remove(V3.group.children[0]);
+    var geo = V3.geo;
+    var accent = new THREE.Color('rgb(' + ROSE + ')');
+    if (style === 'color') {
+      V3.group.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        color: 0xd9dade, metalness: 0.2, roughness: 0.42
+      })));
+    } else if (style === 'transparent') {
+      V3.group.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        color: 0x9fc8e8, metalness: 0.1, roughness: 0.15, transparent: true, opacity: 0.35
+      })));
+      V3.group.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        wireframe: true, color: 0x4dc3ff, transparent: true, opacity: 0.25
+      })));
+    } else if (style === 'cubes') {
+      V3.group.add(new THREE.LineSegments(
+        new THREE.WireframeGeometry(geo),
+        new THREE.LineBasicMaterial({ color: accent })));
+      V3.group.add(new THREE.Points(geo, new THREE.PointsMaterial({
+        color: accent, size: 2.4, sizeAttenuation: false
+      })));
+    } else { // blueprint — the default hologram look
+      V3.group.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color: 0x0b3d66, transparent: true, opacity: 0.35, depthWrite: false
+      })));
+      V3.group.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        wireframe: true, color: 0x4dc3ff, transparent: true, opacity: 0.9
+      })));
+    }
+    document.querySelectorAll('#viewerBar [data-vstyle]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-vstyle') === style);
+    });
+  }
+  function loadViewerModel(name, buffer, filePath) {
+    if (!V3 && !initViewer()) {
+      showReply('The 3D viewer could not start on this PC.', '3D Viewer');
+      return false;
+    }
+    var positions;
+    try {
+      if (/\.obj$/i.test(name)) {
+        positions = parseOBJ(new TextDecoder('utf-8').decode(buffer));
+      } else {
+        positions = parseSTL(buffer);
+      }
+    } catch (e) {
+      positions = null;
+    }
+    if (!positions || positions.length < 9) {
+      viewerMsg.textContent = 'That file did not contain a readable 3D model.';
+      return false;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    var sphere = geo.boundingSphere;
+    geo.translate(-sphere.center.x, -sphere.center.y, -sphere.center.z);
+    var scale = 30 / (sphere.radius || 1);
+    geo.scale(scale, scale, scale);
+    if (V3.geo) V3.geo.dispose();
+    V3.geo = geo;
+    V3.path = filePath || '';
+    V3.name = name || 'model';
+    V3.group.rotation.set(-0.35, 0.6, 0);
+    viewerName.textContent = V3.name;
+    viewerMsg.textContent = 'Drag to spin it 360°. Scroll to zoom.';
+    setViewerStyle(V3.style || 'blueprint');
+    return true;
+  }
+  function openViewer() {
+    if (miniMode) setMini(false);
+    hideInfo();
+    closeSettings();
+    viewerEl.classList.add('show');
+    if (!V3) initViewer();
+    resizeViewer();
+    if (V3 && !V3.raf) V3.raf = requestAnimationFrame(viewerLoop);
+    if (!V3 || !V3.geo) {
+      viewerName.textContent = 'No model loaded yet';
+      viewerMsg.textContent = 'Use "Open model…" to pick an STL/OBJ file, or "Find models" to get one free.';
+    }
+  }
+  function closeViewer() {
+    viewerEl.classList.remove('show');
+    viewerMsg.textContent = '';
+  }
+  function openViewerWithPath(p) {
+    if (!API || !API.readModel) return;
+    API.readModel(p).then(function (res) {
+      if (!res || res.error) {
+        showReply((res && res.error) || 'That model file could not be opened.', '3D Viewer');
+        return;
+      }
+      openViewer();
+      if (loadViewerModel(res.name, base64ToBuffer(res.base64), res.path)) {
+        speak('Here is ' + res.name + '. It starts as a blueprint — say "turn it to real color" when you want it solid.');
+      }
+    }).catch(function () {
+      showReply('That model file could not be opened.', '3D Viewer');
+    });
+  }
+  document.querySelectorAll('#viewerBar [data-vstyle]').forEach(function (b) {
+    b.addEventListener('click', function () { setViewerStyle(b.getAttribute('data-vstyle')); });
+  });
+  document.getElementById('btnViewerClose').addEventListener('click', closeViewer);
+  document.getElementById('btnViewerOpen').addEventListener('click', function () {
+    if (!API || !API.pickModel) return;
+    API.pickModel().then(function (res) {
+      if (!res) return;
+      if (res.error) { viewerMsg.textContent = res.error; return; }
+      loadViewerModel(res.name, base64ToBuffer(res.base64), res.path);
+    }).catch(function () { /* dialog closed */ });
+  });
+  document.getElementById('btnViewerFind').addEventListener('click', function () {
+    viewerMsg.textContent = 'Opening Printables — pick a model, download its STL, then "Open model…".';
+    if (API && API.openTarget) API.openTarget('https://www.printables.com/search/models');
+  });
+  document.getElementById('btnViewerPrint').addEventListener('click', function () {
+    if (!V3 || !V3.path) {
+      viewerMsg.textContent = 'Load a model from a file first — then I can send it to your slicer.';
+      return;
+    }
+    viewerMsg.textContent = 'Sending to your slicer…';
+    if (!API || !API.sendToSlicer) return;
+    API.sendToSlicer(V3.path).then(function (res) {
+      viewerMsg.textContent = (res && res.message) || 'Done.';
+      if (res) speak(res.message);
+    }).catch(function () { viewerMsg.textContent = 'The slicer would not open.'; });
+  });
+
   // ----------------------------------------------------------- chat ----
   // Local answers that never need an AI key. Returns { say, panel? }.
   function offlineReply(text) {
@@ -1073,19 +1496,19 @@
     var now = new Date();
     if (/\b(what time|the time|time is it|current time)\b/.test(t)) {
       return {
-        say: 'It is ' + fmtTime(now) + ', sir.',
+        say: 'It is ' + fmtTime(now) + addr() + '.',
         panel: { title: 'Time', clock: true, holdMs: 30000 }
       };
     }
     if (/\b(what day|what date|the date|today's date|what is today)\b/.test(t)) {
       return {
-        say: 'Today is ' + fmtDate(now) + ', sir.',
+        say: 'Today is ' + fmtDate(now) + addr() + '.',
         panel: { title: 'Date', clock: true, holdMs: 30000 }
       };
     }
     if (/\b(open settings|settings page|show settings)\b/.test(t)) {
       openSettings();
-      return { say: 'Settings are open, sir.' };
+      return { say: 'Settings are open' + addr() + '.' };
     }
     return null;
   }
@@ -1103,7 +1526,7 @@
         API.addFact(fact).then(function (s) { if (s) applyState(s); });
       }
       showReply('Remembered: ' + fact, 'Memory');
-      speak('I will remember that, sir.');
+      speak('I will remember that' + addr() + '.');
       return;
     }
     // auto-save a stated name
@@ -1123,8 +1546,55 @@
     // weather is answered locally (Open-Meteo) — no AI key needed
     if (isWeatherQuestion(text)) { answerWeather(text); return; }
 
+    // Meta Quest app (local — no AI key needed)
+    if (/\bmeta quest\b/i.test(text) && API && API.openQuest) {
+      API.openQuest().then(function (res) {
+        var m = (res && res.message) || 'Done' + addr() + '.';
+        showReply(m, 'Meta Quest');
+        speak(m);
+      }).catch(function () { speak('The Meta Quest app could not be opened' + addr() + '.'); });
+      return;
+    }
+
+    // 3D viewer commands (local — no AI key needed)
+    var modelPathMatch = text.match(/([\w:\\/ .-]+\.(?:stl|obj))\s*$/i);
+    if (/\b(3d|three[\s-]?d)\b/i.test(text) || modelPathMatch) {
+      if (modelPathMatch) { openViewerWithPath(modelPathMatch[1].trim()); return; }
+      if (/\b(find|search|get|download)\b/i.test(text)) {
+        var q = text.replace(/.*\b(?:find|search|get|download)\b/i, '').replace(/\b(3d|model|models|a|an|the|for|me)\b/gi, ' ').trim() || 'phone case';
+        openViewer();
+        viewerMsg.textContent = 'Opening Printables to find: ' + q;
+        if (API && API.openTarget) API.openTarget('https://www.printables.com/search/models?q=' + encodeURIComponent(q));
+        speak('I opened Printables to find ' + q + '. Pick one and download its STL, then I will show it here.');
+        return;
+      }
+      openViewer();
+      speak('The 3D viewer is open' + addr() + '.');
+      return;
+    }
+    if (viewerEl.classList.contains('show') && /\b(real colou?r|solid colou?r|turn it (to|into) real)\b/i.test(text)) {
+      setViewerStyle('color');
+      speak('There it is in real color' + addr() + '.');
+      return;
+    }
+    if (viewerEl.classList.contains('show') && /\bblueprint|hologram|wireframe\b/i.test(text)) {
+      setViewerStyle('blueprint');
+      speak('Back to the blueprint look.');
+      return;
+    }
+    if (viewerEl.classList.contains('show') && /\btransparent|see[\s-]?through\b/i.test(text)) {
+      setViewerStyle('transparent');
+      speak('Transparent.');
+      return;
+    }
+    if (/\bclose (the )?(3d|viewer)\b/i.test(text) && viewerEl.classList.contains('show')) {
+      closeViewer();
+      speak('Viewer closed.');
+      return;
+    }
+
     if (!API) {
-      var demo = 'My brain is not connected in this preview, sir.';
+      var demo = 'My brain is not connected in this preview' + addr() + '.';
       speak(demo); showReply(demo);
       return;
     }
@@ -1137,20 +1607,20 @@
       window.jarvisState.set('thinking');
       API.openTarget(target).then(function (res) {
         window.jarvisState.set('idle');
-        var msg = (res && res.result) || 'Done, sir.';
+        var msg = (res && res.result) || 'Done' + addr() + '.';
         showReply(msg);
         speak(msg);
       }).catch(function () {
         window.jarvisState.set('idle');
-        speak('I could not open that, sir.');
+        speak('I could not open that' + addr() + '.');
       });
       return;
     }
 
     // camera MODE commands (v2.2)
     if (/\b(close|stop|turn off|shut off)\s+(the\s+)?camera\b/i.test(text) || /\bcamera off\b/i.test(text)) {
-      if (cameraMode) { exitCameraMode(); speak('Camera closed, sir.'); }
-      else speak('The camera is already off, sir.');
+      if (cameraMode) { exitCameraMode(); speak('Camera closed' + addr() + '.'); }
+      else speak('The camera is already off' + addr() + '.');
       return;
     }
     if (/\b(activate|open|turn on|start)\s+(the\s+)?camera\b/i.test(text) ||
@@ -1177,14 +1647,19 @@
         lookWithCamera(res.cameraQuestion, res.pendingUserText || text);
         return;
       }
-      window.jarvisState.set('idle');
-      if (res && res.noKey) {
-        var msg = 'I need an API key to think, sir. Open Settings, pick Gemini, OpenAI or Claude, and paste a key.';
-        showReply(msg, 'Setup');
-        speak('I need an API key first, sir. Please add one in Settings.');
+      if (res && res.showModel) {
+        window.jarvisState.set('idle');
+        openViewerWithPath(res.showModel);
         return;
       }
-      var reply = (res && res.text) || 'I am here, sir.';
+      window.jarvisState.set('idle');
+      if (res && res.noKey) {
+        var msg = 'I need an API key to think' + addr() + '. Open Settings, pick a brain — Gemini, OpenAI, Claude, Groq and the others — and paste a key.';
+        showReply(msg, 'Setup');
+        speak('I need an API key first' + addr() + '. Please add one in Settings.');
+        return;
+      }
+      var reply = (res && res.text) || 'I am here' + addr() + '.';
       // if he asked the time, the answer goes in the clock panel
       if (/\b(time|clock)\b/i.test(text)) showClock();
       else showReply(reply);
@@ -1195,7 +1670,7 @@
       var msg = 'I could not reach the AI: ' + (err && err.message ? err.message : 'connection problem') +
         '. Check the key in Settings with Test connection.';
       showReply(msg, 'Connection');
-      speak('I could not reach the AI, sir. Please check my connection in Settings.');
+      speak('I could not reach the AI' + addr() + '. Please check my connection in Settings.');
     });
   }
 
@@ -1268,7 +1743,29 @@
 
   // ------------------------------------------------------- settings ----
   var currentProvider = 'gemini';
-  var PROVIDER_LABELS = { gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)' };
+  var PROVIDER_LABELS = {
+    gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)',
+    groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek',
+    mistral: 'Mistral', together: 'Together'
+  };
+  var PROVIDER_NOTES = {
+    gemini: 'Google Gemini — free tier available.',
+    openai: 'OpenAI (ChatGPT models) — pay as you go.',
+    anthropic: 'Anthropic Claude — pay as you go.',
+    groq: 'Groq — free tier, very fast.',
+    openrouter: 'OpenRouter — one key for many models; some models are free.',
+    deepseek: 'DeepSeek — very cheap. Chat only: it cannot look at camera pictures.',
+    mistral: 'Mistral — free experiment tier.',
+    together: 'Together — free models available.'
+  };
+  var provSelect = document.getElementById('provSelect');
+  var provNote = document.getElementById('provNote');
+  Object.keys(PROVIDER_LABELS).forEach(function (id) {
+    var opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = PROVIDER_LABELS[id];
+    provSelect.appendChild(opt);
+  });
 
   var keyInput = document.getElementById('keyInput');
   var keyLabel = document.getElementById('keyLabel');
@@ -1300,6 +1797,15 @@
   }
 
   var cityInput = document.getElementById('cityInput');
+  var userTitleInput = document.getElementById('userTitleInput');
+  var assistantNameInput = document.getElementById('assistantNameInput');
+  var talkSelect = document.getElementById('talkSelect');
+  var rokuIpInput = document.getElementById('rokuIpInput');
+  var ledNoteInput = document.getElementById('ledNoteInput');
+  var ledOnInput = document.getElementById('ledOnInput');
+  var ledOffInput = document.getElementById('ledOffInput');
+  var folderInput = document.getElementById('folderInput');
+  function notFocused(el) { return el && document.activeElement !== el; }
   function applyState(s) {
     if (!s) return;
     appState = s;
@@ -1313,9 +1819,9 @@
       cityInput.value = s.city || 'Tampa';
     }
     ensureBestVoice();
-    document.querySelectorAll('.provTabs button').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-prov') === currentProvider);
-    });
+    provSelect.value = currentProvider;
+    provNote.textContent = (PROVIDER_NOTES[currentProvider] || '') +
+      (s.hasKey && s.hasKey[currentProvider] ? ' Key saved on this PC ✓' : '');
     keyLabel.textContent = 'API key for ' + (PROVIDER_LABELS[currentProvider] || currentProvider);
     keyInput.placeholder = s.hasKey[currentProvider]
       ? 'Key saved on this PC ✓ — paste a new one to replace it'
@@ -1323,6 +1829,8 @@
     document.getElementById('permApps').checked = !!s.perms.apps;
     document.getElementById('permControl').checked = !!s.perms.control;
     document.getElementById('permCamera').checked = !!s.perms.camera;
+    document.getElementById('permSystem').checked = !!s.perms.system;
+    document.getElementById('permDevices').checked = !!s.perms.devices;
     rateRange.value = voiceCfg.rate;
     pitchRange.value = voiceCfg.pitch;
     rateVal.textContent = Number(voiceCfg.rate).toFixed(2);
@@ -1331,6 +1839,23 @@
     if (voiceCfg.name) voiceSelect.value = voiceCfg.name;
     memInfo.textContent = s.memory.facts + ' facts remembered • ' +
       s.memory.history + ' conversation entries saved';
+    // v2.3: names, talk amount, appearance, devices
+    if (s.setup) {
+      userTitle = s.setup.userTitle || 'Sir';
+      assistantName = s.setup.assistantName || 'Jarvis';
+      if (notFocused(userTitleInput)) userTitleInput.value = userTitle;
+      if (notFocused(assistantNameInput)) assistantNameInput.value = assistantName;
+      chatInput.placeholder = 'Type to ' + assistantName + '…';
+    }
+    if (s.talkAmount) talkSelect.value = s.talkAmount;
+    applyTheme(s.theme);
+    if (notFocused(rokuIpInput)) rokuIpInput.value = s.rokuIp || '';
+    if (s.led) {
+      if (notFocused(ledNoteInput)) ledNoteInput.value = s.led.note || '';
+      if (notFocused(ledOnInput)) ledOnInput.value = s.led.onUrl || '';
+      if (notFocused(ledOffInput)) ledOffInput.value = s.led.offUrl || '';
+    }
+    if (notFocused(folderInput)) folderInput.value = s.projectFolder || '';
   }
 
   function openSettings() { settingsEl.classList.add('open'); }
@@ -1344,14 +1869,98 @@
   });
   document.getElementById('settingsClose').addEventListener('click', closeSettings);
 
-  document.querySelectorAll('.provTabs button').forEach(function (b) {
+  provSelect.addEventListener('change', function () {
+    testResult.textContent = '';
+    testResult.className = '';
+    if (API) API.setProvider(provSelect.value).then(applyState);
+    else currentProvider = provSelect.value;
+  });
+
+  // ---- names & personality ----
+  document.getElementById('btnSaveNames').addEventListener('click', function () {
+    var setup = {
+      userTitle: userTitleInput.value.trim() || 'Sir',
+      assistantName: assistantNameInput.value.trim() || 'Jarvis'
+    };
+    if (API && API.saveSetup) {
+      API.saveSetup(setup).then(function (s) {
+        if (s) applyState(s);
+        showAction('Names saved');
+      });
+    } else {
+      userTitle = setup.userTitle;
+      assistantName = setup.assistantName;
+    }
+  });
+  talkSelect.addEventListener('change', function () {
+    if (API && API.saveTalk) API.saveTalk(talkSelect.value).then(applyState).catch(function () {});
+  });
+
+  // ---- appearance ----
+  document.getElementById('bgSelect').addEventListener('change', function (e) {
+    if (API && API.saveTheme) API.saveTheme({ background: e.target.value }).then(applyState).catch(function () {});
+  });
+  document.getElementById('emblemSelect').addEventListener('change', function (e) {
+    if (API && API.saveTheme) API.saveTheme({ emblem: e.target.value }).then(applyState).catch(function () {});
+  });
+  document.getElementById('btnPickBg').addEventListener('click', function () {
+    if (API && API.pickBgImage) API.pickBgImage().then(applyState).catch(function () {});
+  });
+
+  // ---- connections ----
+  document.querySelectorAll('[data-connect]').forEach(function (b) {
     b.addEventListener('click', function () {
-      var p = b.getAttribute('data-prov');
-      testResult.textContent = '';
-      testResult.className = '';
-      if (API) API.setProvider(p).then(applyState);
-      else { currentProvider = p; }
+      var site = b.getAttribute('data-connect');
+      showAction('Opening the ' + site + ' login page in your browser…');
+      if (API && API.openConnect) API.openConnect(site);
     });
+  });
+
+  // ---- devices ----
+  function collectDevices() {
+    return {
+      rokuIp: rokuIpInput.value,
+      led: { note: ledNoteInput.value, onUrl: ledOnInput.value, offUrl: ledOffInput.value }
+    };
+  }
+  var rokuResult = document.getElementById('rokuResult');
+  document.getElementById('btnRokuSave').addEventListener('click', function () {
+    if (API && API.saveDevices) {
+      API.saveDevices(collectDevices()).then(function (s) {
+        if (s) applyState(s);
+        rokuResult.textContent = 'Saved.';
+        rokuResult.className = 'miniResult ok';
+      });
+    }
+  });
+  document.getElementById('btnRokuTest').addEventListener('click', function () {
+    if (!API || !API.rokuTest) { rokuResult.textContent = 'Not available in preview.'; return; }
+    rokuResult.textContent = 'Looking for the Roku…';
+    rokuResult.className = 'miniResult';
+    API.saveDevices(collectDevices()).then(function () {
+      return API.rokuTest();
+    }).then(function (res) {
+      rokuResult.textContent = (res && res.message) || 'No answer.';
+      rokuResult.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+    }).catch(function () {
+      rokuResult.textContent = 'Could not reach the Roku.';
+      rokuResult.className = 'miniResult bad';
+    });
+  });
+  document.getElementById('btnRouter').addEventListener('click', function () {
+    showAction('Opening your router page…');
+    if (API && API.openRouter) API.openRouter();
+  });
+  document.getElementById('btnQuest').addEventListener('click', function () {
+    closeSettings();
+    if (API && API.openQuest) {
+      API.openQuest().then(function (res) {
+        if (res && res.message) { showReply(res.message, 'Meta Quest'); speak(res.message); }
+      }).catch(function () { showReply('The Meta Quest app could not be opened.', 'Meta Quest'); });
+    }
+  });
+  document.getElementById('btnPickFolder').addEventListener('click', function () {
+    if (API && API.pickFolder) API.pickFolder().then(applyState).catch(function () {});
   });
 
   document.getElementById('btnSaveKey').addEventListener('click', function () {
@@ -1404,20 +2013,22 @@
   rateRange.addEventListener('input', saveVoiceFromUi);
   pitchRange.addEventListener('input', saveVoiceFromUi);
   document.getElementById('btnVoiceTest').addEventListener('click', function () {
-    speak('Hello sir, this is how I sound.');
+    speak('Hello ' + userTitle + ', this is how I sound.');
   });
 
   function savePermsFromUi() {
     var perms = {
       apps: document.getElementById('permApps').checked,
       control: document.getElementById('permControl').checked,
-      camera: document.getElementById('permCamera').checked
+      camera: document.getElementById('permCamera').checked,
+      system: document.getElementById('permSystem').checked,
+      devices: document.getElementById('permDevices').checked
     };
     if (!perms.camera) { exitCameraMode(true); stopCamera(); }
     if (API) API.savePerms(perms).then(applyState).catch(function () { /* ignore */ });
     else if (appState) appState.perms = perms;
   }
-  ['permApps', 'permControl', 'permCamera'].forEach(function (id) {
+  ['permApps', 'permControl', 'permCamera', 'permSystem', 'permDevices'].forEach(function (id) {
     document.getElementById(id).addEventListener('change', savePermsFromUi);
   });
 
@@ -1517,23 +2128,46 @@
       ], { holdMs: 30000 });
     },
     openSettings: openSettings,
-    askJarvis: askJarvis
+    askJarvis: askJarvis,
+    showWizard: showWizard,
+    showViewerSample: function (style) {
+      if (!API || !API.debugSample) return;
+      API.debugSample().then(function (res) {
+        if (!res || res.error) return;
+        openViewer();
+        if (loadViewerModel(res.name, base64ToBuffer(res.base64), res.path)) {
+          setViewerStyle(style || 'blueprint');
+        }
+      }).catch(function () { /* no sample configured */ });
+    }
   };
 
   // ----------------------------------------------------------- boot ----
   if (API) {
-    API.getState().then(applyState).catch(function (err) {
+    API.getState().then(function (s) {
+      applyState(s);
+      // First run (or first v2.3 launch): ask the two setup questions.
+      if (s && s.setup && !s.setup.done) showWizard();
+    }).catch(function (err) {
       console.error('Jarvis: getState failed: ' + (err && err.message));
     });
     if (API.onAction) API.onAction(function (label) { showAction(label); });
     if (API.onUpdateStatus) API.onUpdateStatus(onUpdateStatus);
     if (API.onMini) API.onMini(function (on) { setMini(!!on); });
+    if (API.onConfirmRequest) API.onConfirmRequest(onConfirmRequest);
+    if (API.onDeviceAlert) API.onDeviceAlert(onDeviceAlert);
   } else {
     applyState({
       provider: 'gemini',
       hasKey: { gemini: false, openai: false, anthropic: false },
       voice: voiceCfg,
-      perms: { control: false, camera: false, apps: false },
+      perms: { control: false, camera: false, apps: false, system: false, devices: false },
+      setup: { done: true, userTitle: 'Sir', assistantName: 'Jarvis' },
+      talkAmount: 'calm',
+      theme: { background: 'grid', image: '', emblem: 'rose' },
+      rokuIp: '',
+      led: { note: '', onUrl: '', offUrl: '' },
+      projectFolder: '',
       memory: { facts: 0, history: 0 }
     });
   }
