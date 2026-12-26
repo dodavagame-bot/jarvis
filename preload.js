@@ -47,5 +47,9 @@ contextBridge.exposeInMainWorld('jarvis', {
   debugSample: () => ipcRenderer.invoke('jarvis:debug-sample'),
   onConfirmRequest: cb => ipcRenderer.on('jarvis:confirm-request', (_e, req) => cb(req)),
   confirmAnswer: (id, yes) => ipcRenderer.send('jarvis:confirm-answer', id, !!yes),
-  onDeviceAlert: cb => ipcRenderer.on('jarvis:device-alert', (_e, dev) => cb(dev))
+  onDeviceAlert: cb => ipcRenderer.on('jarvis:device-alert', (_e, dev) => cb(dev)),
+  // ---- v2.4 ----
+  saveAutoListen: on => ipcRenderer.invoke('jarvis:save-auto-listen', !!on),
+  saveFriends: f => ipcRenderer.invoke('jarvis:save-friends', f),
+  flipperStatus: () => ipcRenderer.invoke('jarvis:flipper-status')
 });

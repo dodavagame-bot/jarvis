@@ -76,13 +76,61 @@ const APP_MAP = {
   cmd: 'cmd',
   powershell: 'powershell',
   vscode: 'code',
-  'visual studio code': 'code'
+  'visual studio code': 'code',
+  obs: 'obs64',
+  'obs studio': 'obs64',
+  qflipper: 'qFlipper',
+  flipper: 'qFlipper',
+  'flipper zero': 'qFlipper'
 };
+
+function findExe(candidates) {
+  return candidates.find(p => { try { return p && fs.existsSync(p); } catch (e) { return false; } }) || '';
+}
+async function openKnownExe(raw, candidates, friendly, installHint) {
+  if (!IS_WIN) return { ok: false, result: friendly + ' only opens on Windows.' };
+  const found = findExe(candidates);
+  if (found) {
+    const r = await runPs('Start-Process ' + psQuote(found));
+    return r.ok ? { ok: true, result: 'Opened ' + friendly + '.' }
+      : { ok: false, result: friendly + ' was found but would not open: ' + r.out };
+  }
+  const r = await runPs('Start-Process ' + psQuote(raw));
+  if (r.ok) return { ok: true, result: 'Opened ' + friendly + '.' };
+  return { ok: false, result: friendly + ' was not found on this PC. ' + installHint };
+}
+async function openObs() {
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  return openKnownExe('obs64', [
+    path.join(pf, 'obs-studio', 'bin', '64bit', 'obs64.exe'),
+    path.join(pf86, 'obs-studio', 'bin', '32bit', 'obs32.exe'),
+    path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'obs-studio', 'bin', '64bit', 'obs64.exe')
+  ], 'OBS Studio', 'Install OBS Studio free from obsproject.com, then say "open OBS" again.');
+}
+async function openFlipper() {
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  return openKnownExe('qFlipper', [
+    path.join(pf, 'qFlipper', 'qFlipper.exe'),
+    path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'qFlipper', 'qFlipper.exe'),
+    path.join(process.env['USERPROFILE'] || '', 'qFlipper', 'qFlipper.exe')
+  ], 'qFlipper', 'Install qFlipper free from flipperzero.one, then say "open Flipper" again.');
+}
+async function flipperStatus() {
+  if (!IS_WIN) return { ok: false, connected: false, result: 'Flipper check only works on Windows.' };
+  const script = "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'Flipper' } | Select-Object -First 3 -ExpandProperty Name";
+  const r = await runPs(script, 15000);
+  const names = r.ok && r.out ? r.out.split(/\r?\n/).filter(Boolean) : [];
+  if (names.length) return { ok: true, connected: true, result: 'Yes — your Flipper Zero is connected (' + names[0] + ').' };
+  return { ok: true, connected: false, result: 'I do not see a Flipper Zero plugged in. Plug it in with a USB cable and ask me again.' };
+}
 
 async function openApp(name) {
   const raw = String(name || '').trim();
   if (!raw) return { ok: false, result: 'No app name was given.' };
   const key = raw.toLowerCase();
+  if (key === 'obs' || key === 'obs studio') return openObs();
+  if (key === 'flipper' || key === 'flipper zero' || key === 'qflipper') return openFlipper();
   const target = APP_MAP[key] || raw;
   const r = await runPs('Start-Process ' + psQuote(target));
   if (r.ok) return { ok: true, result: 'Opened ' + raw + '.' };
@@ -435,5 +483,5 @@ async function controlOpenUrlSafe(u) { return openUrl(u); }
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
-  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest
+  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus
 };

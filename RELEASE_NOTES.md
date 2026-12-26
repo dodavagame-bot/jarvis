@@ -1,3 +1,76 @@
+# Jarvis v2.4.0 — Release Notes
+
+Jarvis now listens by himself, talks to your friends' Jarvis, and
+upgrades himself. The screen stays simple — everything new is in Settings.
+
+## NEW in v2.4.0
+
+### Listens by itself
+- The microphone turns on automatically when Jarvis opens. Just talk —
+  no Settings button first. Turn it off in Settings → Talk & Look.
+- Speech recognition starts by itself and restarts by itself when it
+  stops. Honest note: if voice typing is not available inside the app
+  on your PC, Jarvis says so once; the ring still reacts to your voice
+  and typing always works.
+- The camera does NOT stream in the background (privacy). Say
+  "open camera" and it opens right away. Fixed: "open camera" used to
+  open the Windows Camera app — now it opens Jarvis's camera.
+
+### No more white scrollbar
+- Settings is full black. You still scroll up and down, but the white
+  bar on the side is gone.
+
+### Friends Talk (Settings → Friends Talk)
+- Every Jarvis gets its own username automatically (like robot-8f3k2a).
+  Nobody else gets the same setup — your data stays on your PC, your
+  friend's data stays on theirs, same app and same updates for everyone.
+- Add your brother or friends by username; they add you back. Then say
+  "tell my brother hey" and their Jarvis says it out loud on their
+  computer, with a card on screen.
+- Honest privacy note: messages go through a free public relay
+  (HiveMQ). Only share your username with people you trust. Jarvis only
+  accepts messages from usernames in your friends list.
+
+### Upgrades and learning by itself
+- Jarvis checks for a new version when he opens and once a day,
+  downloads it in the background, and installs it when he restarts.
+  The Upgrade button (bottom-left) still works any time.
+- Every day he saves one learning note on your PC and shows a short
+  daily briefing card the first time you open him that day.
+- Honest line: Jarvis cannot invent brand-new features by himself.
+  New features come in updates — and now he installs those updates
+  by himself.
+
+### Flipper Zero + OBS
+- "Is my Flipper connected?" checks the USB devices for real.
+  "Open Flipper" opens qFlipper if it is installed (free from
+  flipperzero.one). No hacking features.
+- "Open OBS" opens OBS Studio for streaming/clips if it is installed
+  (free from obsproject.com), and honestly says so if it is not.
+
+### Smoother and harder to crash
+- 60 FPS means 60 pictures per second — smooth movement, for games
+  and apps. The ring is lighter now (smaller render scale, pauses
+  when hidden) so it stays smooth on a weak PC without crashing.
+- Crash guard: if the screen part crashes, Jarvis reloads himself
+  instead of dying.
+
+### Connections (already in Settings, verified)
+- Instagram, TikTok, YouTube, X, Facebook, Gmail and Google Calendar
+  Connect buttons open the real login page in your browser. You sign
+  in yourself — there are NO email/password boxes in Jarvis, and he
+  never sees or types your password. Background message/email alerts
+  are not promised; the apps only allow that through their own
+  developer systems.
+
+## Still to prove on a real Windows PC
+Auto-listen with a real microphone, speech recognition inside the app,
+Friends Talk between two real computers, Flipper detection with the
+device plugged in, OBS launch, and the auto-update from v2.3.0.
+Verified here by code checks and logic tests; final proof is your PC.
+
+---
+
 # Jarvis v2.3.0 — Release Notes
 
 The big one: Jarvis learns your names, gains a 3D hologram viewer, more
@@ -76,8 +149,8 @@ brains, real terminal power (with a safety ask), and control of the house.
 ### Make it yours (Settings → Appearance)
 - **Backgrounds:** black + faint grid (default), plain black, **blue
   HUD**, or **your own picture** from the PC.
-- **Emblem colors:** Rose (default), Blue, White, Green, Purple, Orange.
-- Dodava's rose setup stays the default for everyone.
+- **Emblem colors:** Red pink (default), Blue, White, Green, Purple, Orange.
+- Dodava's red-pink setup stays the default for everyone.
 
 ### Personality
 - Calm and short by default — Jarvis doesn't talk too much. Settings →

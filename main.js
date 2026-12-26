@@ -81,7 +81,13 @@ const DEFAULT_CONFIG = {
   theme: { background: 'grid', image: '', emblem: 'rose' },
   roku: { ip: '' },
   led: { note: '', onUrl: '', offUrl: '' },
-  projectFolder: ''
+  projectFolder: '',
+  // v2.4: mic on by itself at open (toggle in Settings), Friends Talk
+  // identity (per-PC, in userData only), daily briefing/learning stamps.
+  autoListen: true,
+  friends: { username: '', list: [] },
+  lastBriefingDate: '',
+  lastLearningDate: ''
 };
 
 let permMigrationDone = false;
@@ -101,7 +107,14 @@ function loadConfig() {
     theme: Object.assign({}, DEFAULT_CONFIG.theme, cfg.theme || {}),
     roku: Object.assign({}, DEFAULT_CONFIG.roku, cfg.roku || {}),
     led: Object.assign({}, DEFAULT_CONFIG.led, cfg.led || {}),
-    projectFolder: typeof cfg.projectFolder === 'string' ? cfg.projectFolder : ''
+    projectFolder: typeof cfg.projectFolder === 'string' ? cfg.projectFolder : '',
+    autoListen: cfg.autoListen !== false,
+    friends: {
+      username: cfg.friends && typeof cfg.friends.username === 'string' ? cfg.friends.username : '',
+      list: cfg.friends && Array.isArray(cfg.friends.list) ? cfg.friends.list.filter(x => typeof x === 'string').slice(0, 50) : []
+    },
+    lastBriefingDate: typeof cfg.lastBriefingDate === 'string' ? cfg.lastBriefingDate : '',
+    lastLearningDate: typeof cfg.lastLearningDate === 'string' ? cfg.lastLearningDate : ''
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
@@ -167,8 +180,57 @@ function saveMemory(mem) {
   });
 }
 
+// v2.4 daily learning: one honest note per day, saved in userData memory.
+// Jarvis cannot invent new features by itself — new features arrive in
+// updates, which he now downloads and installs automatically.
+const DAILY_LEARNING = [
+  'MoviePy (free) can cut stream videos with code.',
+  'OBS Studio (free) can record and stream; say "open OBS".',
+  'qFlipper (free) updates and backs up a Flipper Zero.',
+  'Groq and OpenRouter have free AI models for a backup brain.',
+  'Printables has free 3D models; the viewer shows STL and OBJ files.',
+  'PowerShell can list USB devices — ask "what is plugged in".',
+  'A Roku on the same Wi-Fi can be controlled with no account or key.',
+  'Open-Meteo weather is free and needs no key.',
+  'Friends Talk: share your username only with friends you trust.',
+  'Say "remember ..." and Jarvis saves the fact on this PC only.'
+];
+let briefingForRenderer = null;
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function ensureDailyState(cfg) {
+  let changed = false;
+  if (!cfg.friends.username) {
+    const base = String(cfg.setup.assistantName || 'jarvis').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'jarvis';
+    cfg.friends.username = base + '-' + Math.random().toString(36).slice(2, 8);
+    changed = true;
+  }
+  const today = todayKey();
+  if (cfg.lastLearningDate !== today) {
+    const dayNum = Math.floor(Date.now() / 86400000);
+    const note = DAILY_LEARNING[dayNum % DAILY_LEARNING.length];
+    const mem = loadMemory();
+    appendDailyLog(mem, 'Daily learning: ' + note);
+    saveMemory(mem);
+    cfg.lastLearningDate = today;
+    changed = true;
+    briefingForRenderer = briefingForRenderer || {};
+    briefingForRenderer.learning = note;
+  }
+  if (cfg.lastBriefingDate !== today && !CAPTURE_DIR) {
+    cfg.lastBriefingDate = today;
+    changed = true;
+    briefingForRenderer = briefingForRenderer || {};
+    briefingForRenderer.show = true;
+  }
+  if (changed) saveConfig(cfg);
+  return cfg;
+}
+
 function publicState() {
-  const cfg = loadConfig();
+  const cfg = ensureDailyState(loadConfig());
   const mem = loadMemory();
   const hasKey = {};
   for (const id of Object.keys(providers.PROVIDERS)) {
@@ -187,7 +249,10 @@ function publicState() {
     rokuIp: cfg.roku.ip,
     led: cfg.led,
     projectFolder: cfg.projectFolder,
-    memory: { facts: mem.facts.length, history: mem.history.length, log: mem.log.length }
+    memory: { facts: mem.facts.length, history: mem.history.length, log: mem.log.length },
+    autoListen: cfg.autoListen,
+    friends: cfg.friends,
+    briefing: briefingForRenderer
   };
 }
 
@@ -507,6 +572,10 @@ async function executeTool(name, args, cfg) {
       }
       const r = await control.ledTrigger(url);
       return { result: r.ok ? 'LED light turned ' + action + ' (' + r.result + ').' : 'The LED link did not answer: ' + r.result };
+    }
+    case 'flipper_status': {
+      const r = await control.flipperStatus();
+      return { result: r.result };
     }
     case 'open_quest': {
       if (!perms.devices) return deny('home devices');
@@ -883,6 +952,25 @@ ipcMain.handle('jarvis:vision', async (_e, imageBase64, question, userText) => {
   return { text: result.text };
 });
 
+// ------------------------------------------------------- v2.4 IPC ------
+ipcMain.handle('jarvis:save-auto-listen', (_e, on) => {
+  const cfg = loadConfig();
+  cfg.autoListen = !!on;
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:save-friends', (_e, f) => {
+  const cfg = loadConfig();
+  const cleanName = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+  if (f && typeof f.username === 'string' && cleanName(f.username)) cfg.friends.username = cleanName(f.username);
+  if (f && Array.isArray(f.list)) {
+    cfg.friends.list = Array.from(new Set(f.list.map(cleanName).filter(x => x && x !== cfg.friends.username))).slice(0, 50);
+  }
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:flipper-status', async () => control.flipperStatus());
+
 // ------------------------------------------------------------ updater --
 // The Upgrade button: check GitHub releases (dodavagame-bot/jarvis) for a
 // newer version; download it and install with quitAndInstall. Also one
@@ -898,7 +986,7 @@ function sendUpdateStatus(st) {
 function setupUpdater() {
   if (!autoUpdater || CAPTURE_DIR) return;
   try {
-    autoUpdater.autoDownload = false;
+    autoUpdater.autoDownload = true; // v2.4: download in background by itself
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.on('update-available', info => {
       pendingUpdateInfo = info || null;
@@ -914,10 +1002,15 @@ function setupUpdater() {
       sendUpdateStatus({ phase: 'downloading', percent: p && p.percent });
     });
     autoUpdater.on('update-downloaded', () => {
+      // Installs when Jarvis closes/restarts (autoInstallOnAppQuit), or
+      // right away if the user taps Upgrade. No surprise restart mid-game.
       sendUpdateStatus({ phase: 'downloaded' });
-      setTimeout(() => {
-        try { autoUpdater.quitAndInstall(); } catch (e) { /* ignore */ }
-      }, 1600);
+      if (manualUpdateCheck) {
+        manualUpdateCheck = false;
+        setTimeout(() => {
+          try { autoUpdater.quitAndInstall(); } catch (e) { /* ignore */ }
+        }, 1600);
+      }
     });
     autoUpdater.on('error', err => {
       manualUpdateCheck = false;
@@ -1041,6 +1134,15 @@ function createWindow() {
         } catch (e) { /* not packaged / offline — stay silent */ }
       }
     }, 7000);
+    // v2.4: also check once a day while Jarvis stays open.
+    setInterval(() => {
+      if (autoUpdater) {
+        try {
+          const p = autoUpdater.checkForUpdates();
+          if (p && p.catch) p.catch(() => { /* offline — stay silent */ });
+        } catch (e) { /* stay silent */ }
+      }
+    }, 24 * 60 * 60 * 1000);
   }
 
   if (capture) {
@@ -1065,6 +1167,13 @@ function createWindow() {
     }
   });
 
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('Jarvis renderer gone: ' + (details && details.reason));
+    if (rendererReloads < 3 && win && !win.isDestroyed()) {
+      rendererReloads++;
+      setTimeout(() => { try { win.reload(); } catch (e) { /* ignore */ } }, 800);
+    }
+  });
   win.on('closed', () => { win = null; });
 }
 
@@ -1120,6 +1229,15 @@ async function runCaptureScenario() {
   }
   app.quit();
 }
+
+// v2.4 crash guard: log, do not die; reload a crashed renderer once.
+let rendererReloads = 0;
+process.on('uncaughtException', err => {
+  console.error('Jarvis main error (kept running): ' + (err && err.message));
+});
+process.on('unhandledRejection', err => {
+  console.error('Jarvis promise error (kept running): ' + (err && err.message));
+});
 
 app.whenReady().then(createWindow);
 

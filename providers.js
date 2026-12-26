@@ -321,6 +321,12 @@ const ALL_TOOLS = [
     }
   },
   {
+    name: 'flipper_status',
+    description: 'Check if a Flipper Zero is plugged into this PC by USB. Use for "is my Flipper connected". To open its app, use open_app with "qFlipper". No hacking features.',
+    perm: null,
+    parameters: { type: 'object', properties: {} }
+  },
+  {
     name: 'open_quest',
     description: 'Open the Meta Quest app on this PC (for the Quest 3S headset / casting) if it is installed.',
     perm: 'devices',

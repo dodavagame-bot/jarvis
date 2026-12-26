@@ -33,7 +33,7 @@
   if (params.get('icon') === '1') document.body.classList.add('icon');
 
   // -------------------------------------------------------- palette ----
-  // Emblem color themes (Settings → Appearance). Rose is the default —
+  // Emblem color themes (Settings → Appearance). Red pink is the default —
   // Dodava's setup. The layer builders read ROSE/ROSE_LT/ROSE_PALE at
   // build time, so switching theme = set the vars + rebuild the layers.
   var THEMES = {
@@ -389,7 +389,7 @@
   }
 
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    DPR = Math.min(window.devicePixelRatio || 1, 1.25); // v2.4: lighter on weak PCs, still smooth
     W = window.innerWidth; H = window.innerHeight;
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
@@ -459,6 +459,7 @@
   // --------------------------------------------------------- frame -----
   var last = performance.now();
   function frame(now) {
+    if (document.hidden) { requestAnimationFrame(frame); return; } // pause heavy drawing when hidden
     var dt = Math.min(50, now - last); last = now;
 
     var speedBase = state === 'thinking' ? 0.30 : (state === 'talking' ? 0.09 : 0.05);
@@ -757,7 +758,7 @@
   }
 
   // ------------------------------------------------------ info cards ---
-  // ROSE-style white cards: when Jarvis answers, the emblem fades out
+  // White cards: when Jarvis answers, the emblem fades out
   // and one or two white-bordered cards (thin white border, see-through
   // black, white text, small caps header) show the answer. There is NO
   // close button — Jarvis dismisses the cards himself: a few seconds
@@ -1105,22 +1106,6 @@
 
   document.getElementById('btnCamScan').addEventListener('click', function () { scanCamera(); });
   document.getElementById('btnCamClose').addEventListener('click', function () { exitCameraMode(); });
-
-  // "Look" lives in Settings (the main screen keeps only the emblem, the
-  // type bar, Upgrade, and the gear) and enters this same camera mode.
-  document.getElementById('btnLookSettings').addEventListener('click', function () {
-    if (!appState || !appState.perms.camera) {
-      speak('The camera permission is off' + addr() + '. It is in the Permissions section below.');
-      var row = document.getElementById('permCamera').closest('.toggleRow');
-      if (row) {
-        row.style.outline = '1px solid rgba(255,45,85,.9)';
-        setTimeout(function () { row.style.outline = ''; }, 1800);
-      }
-      return;
-    }
-    closeSettings();
-    enterCameraMode('Describe what you see.', 'What do you see?');
-  });
 
   // --------------------------------------------------------- wizard ----
   // First run (v2.3): two questions — what Jarvis calls the user, and
@@ -1599,6 +1584,43 @@
       return;
     }
 
+    // v2.4: camera BEFORE generic "open X" so "open camera" opens
+    // Jarvis's camera, not the Windows Camera app.
+    if (/\b(close|stop|turn off|shut off)\s+(the\s+)?camera\b/i.test(text) || /\bcamera off\b/i.test(text)) {
+      if (cameraMode) { exitCameraMode(); speak('Camera closed' + addr() + '.'); }
+      else speak('The camera is already off' + addr() + '.');
+      return;
+    }
+    if (/\b(activate|open|turn on|start)\s+(the\s+)?camera\b/i.test(text) ||
+        /\bscan this\b/i.test(text) || /\blook at this\b/i.test(text)) {
+      enterCameraMode('What is this object/device? What can it connect to? Answer briefly.', text);
+      return;
+    }
+    // Friends Talk: "tell my brother hey" / "tell <username> <message>"
+    var tellMatch = text.match(/^tell\s+(my\s+)?(brother|sister|friend)\s+(.+)/i) ||
+      text.match(/^tell\s+([a-z0-9][a-z0-9-]{2,40})\s+(.+)/i);
+    if (tellMatch) {
+      var who = tellMatch[2] && tellMatch[3] ? tellMatch[2] : tellMatch[1];
+      var message = tellMatch[3] || tellMatch[2];
+      tellFriend(who, message.trim());
+      return;
+    }
+    // Flipper Zero (local, no key needed)
+    if (/\bflipper\b/i.test(text) && API && API.flipperStatus) {
+      if (/\b(open|launch|start)\b/i.test(text)) {
+        API.openTarget('qFlipper').then(function (res) {
+          var m = (res && res.result) || 'Done' + addr() + '.';
+          showReply(m, 'Flipper Zero'); speak(m);
+        }).catch(function () { speak('qFlipper could not be opened' + addr() + '.'); });
+      } else {
+        API.flipperStatus().then(function (res) {
+          var m = (res && res.result) || 'I could not check the Flipper.';
+          showReply(m, 'Flipper Zero'); speak(m);
+        }).catch(function () { speak('I could not check the Flipper' + addr() + '.'); });
+      }
+      return;
+    }
+
     // "open YouTube / open Chrome" — direct command, works from any chat
     // message when the Open-apps permission is on (no AI key needed).
     var openMatch = text.match(/^open\s+(.+)/i);
@@ -1686,60 +1708,191 @@
   });
 
   // ------------------------------------------------- speech recog. -----
+  // v2.4 auto-listen: mic + recognition start by themselves at open
+  // (Settings toggle, default ON) and recognition auto-restarts.
+  // If recognition is unavailable in Electron, say so honestly once —
+  // the ring still reacts to voice level and typing always works.
   var recog = null, recogDisabled = false, listeningUi = false;
+  var autoListenWanted = true, recogRunning = false, recogNoteShown = false;
+  function startAutoListen() {
+    if (!autoListenWanted) return;
+    startMicAnalyser();
+    if (recog && !recogDisabled && !recogRunning && !speaking && !busy) {
+      try { recog.start(); recogRunning = true; listeningUi = true; }
+      catch (e) { /* already running */ }
+    }
+  }
+  function stopAutoListen() {
+    listeningUi = false;
+    try { if (recog && recogRunning) recog.stop(); } catch (e) { /* ignore */ }
+    recogRunning = false;
+    if (state === 'listening' && !speaking && !busy) window.jarvisState.set('idle');
+  }
   function initRecognition() {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { recogDisabled = true; return; }
+    if (!SR) {
+      recogDisabled = true;
+      var hint = document.getElementById('listenHint');
+      if (hint) hint.textContent = 'Voice typing is not available inside this app on this PC. The microphone still makes the ring react to your voice, and typing always works.';
+      return;
+    }
     try {
       recog = new SR();
       recog.lang = 'en-US';
+      recog.continuous = true;
       recog.interimResults = false;
       recog.maxAlternatives = 1;
       recog.onresult = function (e) {
-        var txt = e.results && e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '';
-        if (txt) askJarvis(txt);
+        var lastRes = e.results && e.results[e.results.length - 1];
+        var txt = lastRes && lastRes[0] ? lastRes[0].transcript : '';
+        if (txt && !speaking) askJarvis(txt);
       };
       recog.onerror = function (e) {
+        recogRunning = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed' ||
             e.error === 'network' || e.error === 'audio-capture') {
           recogDisabled = true;
-          showAction('Voice typing unavailable — type instead');
+          if (!recogNoteShown) {
+            recogNoteShown = true;
+            showAction('Voice typing unavailable — type instead');
+          }
         }
-        stopListeningUi();
       };
-      recog.onend = function () { stopListeningUi(); };
+      recog.onend = function () {
+        recogRunning = false;
+        if (autoListenWanted && !recogDisabled) {
+          setTimeout(startAutoListen, 600); // auto-restart, gentle pace
+        }
+      };
     } catch (e) {
       recogDisabled = true;
       recog = null;
     }
   }
-  var btnMicSettings = document.getElementById('btnMicSettings');
-  function stopListeningUi() {
-    listeningUi = false;
-    if (btnMicSettings) {
-      btnMicSettings.classList.remove('on');
-      btnMicSettings.textContent = 'Start listening';
-    }
-    if (state === 'listening' && !speaking && !busy) window.jarvisState.set('idle');
+  initRecognition();
+
+  // -------------------------------------------------- Friends Talk -----
+  // Free public MQTT relay over secure WebSocket, no account. Topic is
+  // jarvis-friends-v1/<username>. Only usernames in the local friends
+  // list are accepted. Minimal MQTT 3.1.1 client (QoS 0) — no library.
+  var friendsWs = null, friendsReady = false, friendsQueue = [], friendsRetryMs = 3000;
+  var FRIENDS_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  var friendsBrokerIdx = 0;
+  function mqttLen(n) {
+    var out = [];
+    do { var b = n % 128; n = Math.floor(n / 128); if (n > 0) b |= 0x80; out.push(b); } while (n > 0);
+    return out;
   }
-  // The mic toggle lives in Settings now.
-  btnMicSettings.addEventListener('click', function () {
-    if (listeningUi) {
-      try { if (recog) recog.stop(); } catch (e) { /* ignore */ }
-      stopListeningUi();
+  function mqttStr(s) {
+    var bytes = new TextEncoder().encode(s);
+    return [Math.floor(bytes.length / 256), bytes.length % 256].concat(Array.from(bytes));
+  }
+  function mqttPacket(type, body) {
+    return new Uint8Array([type].concat(mqttLen(body.length), body));
+  }
+  function friendsTopic(username) { return 'jarvis-friends-v1/' + username; }
+  function myUsername() { return (appState && appState.friends && appState.friends.username) || ''; }
+  function myFriends() { return (appState && appState.friends && appState.friends.list) || []; }
+  function friendsConnect() {
+    var me = myUsername();
+    if (!me || friendsWs) return;
+    var ws;
+    try { ws = new WebSocket(FRIENDS_BROKERS[friendsBrokerIdx % FRIENDS_BROKERS.length], 'mqtt'); }
+    catch (e) { return; }
+    friendsWs = ws;
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = function () {
+      var cid = 'jarvis-' + me + '-' + Math.random().toString(36).slice(2, 8);
+      var body = mqttStr('MQTT').concat([4, 0x02, 0, 60], mqttStr(cid));
+      ws.send(mqttPacket(0x10, body));
+    };
+    ws.onmessage = function (ev) {
+      var buf = new Uint8Array(ev.data);
+      if (!buf.length) return;
+      var type = buf[0] & 0xf0;
+      if (type === 0x20) { // CONNACK -> subscribe to my topic
+        var sub = [0, 1].concat(mqttStr(friendsTopic(me)), [0]);
+        ws.send(mqttPacket(0x82, sub));
+        friendsReady = true;
+        friendsRetryMs = 3000;
+        var q = friendsQueue; friendsQueue = [];
+        q.forEach(function (item) { friendsPublish(item.to, item.text, item.done); });
+      } else if (type === 0x30) { // PUBLISH
+        var i = 1, mult = 1, len = 0;
+        while (i < buf.length) { var b = buf[i++]; len += (b & 127) * mult; mult *= 128; if (!(b & 128)) break; }
+        var tlen = buf[i] * 256 + buf[i + 1]; i += 2 + tlen;
+        var payload = new TextDecoder().decode(buf.slice(i));
+        try {
+          var msg = JSON.parse(payload);
+          if (!msg || msg.to !== me) return;
+          if (myFriends().indexOf(msg.from) < 0) return; // only added friends
+          var text = String(msg.text || '').slice(0, 300);
+          if (!text) return;
+          var spoken = 'Your friend ' + msg.from + ' told me to tell you: ' + text;
+          showReply(spoken, 'Friends Talk');
+          speak(spoken);
+        } catch (e) { /* ignore bad payloads */ }
+      }
+    };
+    ws.onclose = function () {
+      friendsWs = null; friendsReady = false;
+      if (!friendsReady) friendsBrokerIdx++; // try the other free relay
+      setTimeout(friendsConnect, friendsRetryMs);
+      friendsRetryMs = Math.min(60000, friendsRetryMs * 2);
+    };
+    ws.onerror = function () { try { ws.close(); } catch (e) { /* ignore */ } };
+    // keepalive ping
+    var ping = setInterval(function () {
+      if (friendsWs !== ws) { clearInterval(ping); return; }
+      if (ws.readyState === 1) { try { ws.send(mqttPacket(0xc0, [])); } catch (e) { /* ignore */ } }
+    }, 30000);
+  }
+  function friendsPublish(to, text, done) {
+    if (!friendsReady || !friendsWs || friendsWs.readyState !== 1) {
+      friendsQueue.push({ to: to, text: text, done: done });
+      friendsConnect();
+      setTimeout(function () {
+        var idx = friendsQueue.findIndex(function (q) { return q.to === to && q.text === text; });
+        if (idx >= 0) { friendsQueue.splice(idx, 1); if (done) done(false); }
+      }, 12000);
       return;
     }
-    startMicAnalyser();
-    window.jarvisState.set('listening');
-    btnMicSettings.classList.add('on');
-    btnMicSettings.textContent = 'Stop listening';
-    showAction('Listening…');
-    if (recog && !recogDisabled) {
-      listeningUi = true;
-      try { recog.start(); } catch (e) { listeningUi = false; stopListeningUi(); }
+    var payload = JSON.stringify({ from: myUsername(), to: to, text: String(text).slice(0, 300), ts: Date.now() });
+    var body = mqttStr(friendsTopic(to)).concat(Array.from(new TextEncoder().encode(payload)));
+    try {
+      friendsWs.send(mqttPacket(0x30, body));
+      if (done) done(true);
+    } catch (e) { if (done) done(false); }
+  }
+  function resolveFriend(who) {
+    var w = String(who || '').trim().toLowerCase();
+    var list = myFriends();
+    if (!list.length) return null;
+    var exact = list.find(function (f) { return f === w; });
+    if (exact) return exact;
+    var partial = list.filter(function (f) { return f.indexOf(w) === 0 || f.split('-')[0] === w; });
+    if (partial.length === 1) return partial[0];
+    if (/^(my )?(brother|sister|friend)$/.test(w) && list.length === 1) return list[0];
+    return null;
+  }
+  function tellFriend(who, message) {
+    var to = resolveFriend(who);
+    if (!to) {
+      var msg = myFriends().length
+        ? 'I do not know which friend "' + who + '" is. Your friends: ' + myFriends().join(', ') + '.'
+        : 'No friends added yet. Add your brother or friend in Settings, under Friends Talk — they add your username back on their Jarvis.';
+      showReply(msg, 'Friends Talk');
+      speak(msg);
+      return;
     }
-  });
-  initRecognition();
+    friendsPublish(to, message, function (ok) {
+      var msg = ok
+        ? 'Sent to ' + to + ': "' + message + '". Their Jarvis will say it out loud.'
+        : 'I could not reach the Friends Talk relay. Check the internet and try again.';
+      showReply(msg, 'Friends Talk');
+      speak(ok ? 'Message sent to ' + to + addr() + '.' : msg);
+    });
+  }
 
   // ------------------------------------------------------- settings ----
   var currentProvider = 'gemini';
@@ -1856,6 +2009,33 @@
       if (notFocused(ledOffInput)) ledOffInput.value = s.led.offUrl || '';
     }
     if (notFocused(folderInput)) folderInput.value = s.projectFolder || '';
+    // v2.4: auto-listen + Friends Talk + daily briefing (once)
+    autoListenWanted = s.autoListen !== false;
+    var autoEl = document.getElementById('permAutoListen');
+    if (autoEl) autoEl.checked = autoListenWanted;
+    if (autoListenWanted) startAutoListen(); else stopAutoListen();
+    renderFriends(s.friends);
+    friendsConnect();
+    if (s.briefing && s.briefing.show && !briefingShown && s.setup && s.setup.done) {
+      briefingShown = true;
+      var nowD = new Date();
+      var lines = fmtDate(nowD) + ' — ' + fmtTime(nowD);
+      if (s.briefing.learning) lines += '\nToday I learned: ' + s.briefing.learning;
+      showCards([{ head: 'Daily briefing', text: lines }], { holdMs: 20000 });
+      speak('Good day' + addr() + '. ' + (s.briefing.learning ? 'Today I learned: ' + s.briefing.learning : 'I am ready.'));
+    }
+  }
+  var briefingShown = false;
+  function renderFriends(f) {
+    var userEl = document.getElementById('friendUsernameInput');
+    var listEl = document.getElementById('friendsList');
+    if (!f) return;
+    if (userEl && document.activeElement !== userEl) userEl.value = f.username || '';
+    if (listEl) {
+      listEl.textContent = (f.list && f.list.length)
+        ? 'Friends: ' + f.list.join(', ')
+        : 'No friends added yet.';
+    }
   }
 
   function openSettings() { settingsEl.classList.add('open'); }
@@ -1914,6 +2094,42 @@
       showAction('Opening the ' + site + ' login page in your browser…');
       if (API && API.openConnect) API.openConnect(site);
     });
+  });
+
+  // ---- v2.4 friends talk + auto-listen ----
+  var friendsResult = document.getElementById('friendsResult');
+  document.getElementById('btnSaveUsername').addEventListener('click', function () {
+    var name = document.getElementById('friendUsernameInput').value.trim().toLowerCase();
+    if (!name) { friendsResult.textContent = 'Type a username first.'; friendsResult.className = 'miniResult bad'; return; }
+    if (API && API.saveFriends) {
+      API.saveFriends({ username: name }).then(function (s) {
+        if (s) applyState(s);
+        friendsResult.textContent = 'Username saved. Share it only with friends.';
+        friendsResult.className = 'miniResult ok';
+        if (friendsWs) { try { friendsWs.close(); } catch (e) { /* reconnects */ } friendsWs = null; }
+        friendsConnect();
+      });
+    }
+  });
+  document.getElementById('btnAddFriend').addEventListener('click', function () {
+    var input = document.getElementById('friendAddInput');
+    var name = input.value.trim().toLowerCase();
+    if (!name) { friendsResult.textContent = 'Type your friend username first.'; friendsResult.className = 'miniResult bad'; return; }
+    var list = myFriends().slice();
+    if (list.indexOf(name) < 0) list.push(name);
+    if (API && API.saveFriends) {
+      API.saveFriends({ list: list }).then(function (s) {
+        input.value = '';
+        if (s) applyState(s);
+        friendsResult.textContent = 'Friend added: ' + name + '. They must add your username too.';
+        friendsResult.className = 'miniResult ok';
+      });
+    }
+  });
+  document.getElementById('permAutoListen').addEventListener('change', function (e) {
+    autoListenWanted = !!e.target.checked;
+    if (autoListenWanted) startAutoListen(); else stopAutoListen();
+    if (API && API.saveAutoListen) API.saveAutoListen(autoListenWanted).then(applyState).catch(function () {});
   });
 
   // ---- devices ----
@@ -2063,7 +2279,7 @@
       btnUpgrade.classList.add('hasUpdate');
       showAction('Downloading update…' + (st.percent != null ? ' ' + Math.round(st.percent) + '%' : ''));
     } else if (st.phase === 'downloaded') {
-      showAction('Update downloaded — restarting to install…');
+      showAction('Update downloaded — it installs when Jarvis restarts, or tap Upgrade now');
     } else if (st.phase === 'checking') {
       showAction('Checking for updates…');
     } else if (st.phase === 'error') {
@@ -2168,6 +2384,8 @@
       rokuIp: '',
       led: { note: '', onUrl: '', offUrl: '' },
       projectFolder: '',
+      autoListen: true,
+      friends: { username: '', list: [] },
       memory: { facts: 0, history: 0 }
     });
   }

@@ -1,12 +1,12 @@
 # Jarvis — Live AI Assistant for Windows
 
-A full-screen Windows desktop app: a detailed rose-red HUD emblem on a
+A full-screen Windows desktop app: a detailed red-pink HUD emblem on a
 completely black screen (with a faint grid of squares behind it), wired to
 a real AI brain you choose — Gemini, OpenAI, or Claude — with a natural
 speaking voice, long-term memory, camera vision, and (only if you enable
 them) PC control powers.
 
-Modeled on the reference look Dodava picked (huwprosser's "ROSE" screen),
+Built to the reference look Dodava picked,
 with **JARVIS** in red stylized lettering in the center.
 
 ## The look
@@ -16,7 +16,7 @@ with **JARVIS** in red stylized lettering in the center.
 - The emblem is built in layers: a neon core tube with baked bloom
   (#FF2D55 → #FF5C8A), an inner echo tube and thin rings, faint crosshair,
   corner brackets — plus two counter-rotating detail layers: broken
-  white/rose arc segments with node dots and a red tick ring, and a
+  white/red-pink arc segments with node dots and a red tick ring, and a
   120-notch degree ring with tiny numerals, a dashed ring, and satellite
   HUD marks (dots, double-dashes, squares) floating outside.
 - The detail layers are **pre-rendered once** to offscreen canvases; each

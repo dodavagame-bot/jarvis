@@ -29,7 +29,7 @@
     display: none !important;
   }
 
-  /* ---------- info cards (ROSE-style white cards) ---------- */
+  /* ---------- info cards (white cards) ---------- */
   #cards {
     position: fixed; inset: 0; z-index: 8;
     display: flex; align-items: center; justify-content: center;
@@ -346,6 +346,9 @@
     font-size: 20px; cursor: pointer; padding: 4px 8px;
   }
   #settingsClose:hover { color: #fff; }
+  /* v2.4: no visible white scrollbar anywhere — scrolling still works */
+  * { scrollbar-width: none; -ms-overflow-style: none; }
+  *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
   .hint { font-size: 11.5px; color: rgba(255,255,255,.40); line-height: 1.5; margin-top: 8px; }
   .connRow {
     display: flex; align-items: center; justify-content: space-between;
@@ -493,14 +496,14 @@
     <div class="hint" id="bgImageName">No picture chosen yet.</div>
     <label for="emblemSelect">Emblem &amp; logo color</label>
     <select id="emblemSelect">
-      <option value="rose">Rose (default)</option>
+      <option value="rose">Red pink (default)</option>
       <option value="blue">Blue</option>
       <option value="white">White</option>
       <option value="green">Green</option>
       <option value="purple">Purple</option>
       <option value="orange">Orange</option>
     </select>
-    <div class="hint">Your rose setup stays the default — this is for anyone
+    <div class="hint">Your red-pink setup stays the default — this is for anyone
       who wants their Jarvis to look different.</div>
 
     <h2>Connections</h2>
@@ -518,16 +521,36 @@
       are not part of this — the apps only allow that through their own
       developer systems.</div>
 
-    <h2>Talk &amp; Look</h2>
+    <h2>Friends Talk</h2>
+    <label for="friendUsernameInput">Your username (only share it with friends)</label>
+    <input id="friendUsernameInput" type="text" placeholder="your-name-123abc" autocomplete="off" spellcheck="false">
     <div class="btnRow">
-      <button id="btnMicSettings" type="button" class="jbtn">Start listening</button>
-      <button id="btnLookSettings" type="button" class="jbtn">Look through the camera</button>
+      <button id="btnSaveUsername" type="button" class="jbtn primary">Save username</button>
     </div>
-    <div class="hint">"Start listening" turns the microphone on so you can talk
-      to Jarvis (the ring reacts to your voice). "Look" opens the camera
-      full-screen: Jarvis docks in the corner, scans what you show him and
-      tells you what it is — it needs the Camera permission below.
-      Nothing is recorded or saved.</div>
+    <label for="friendAddInput">Add a friend by their username</label>
+    <input id="friendAddInput" type="text" placeholder="friend username" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnAddFriend" type="button" class="jbtn primary">Add friend</button>
+    </div>
+    <div id="friendsList" style="font-size:13px;color:rgba(255,255,255,.75);margin-top:8px">No friends added yet.</div>
+    <div class="miniResult" id="friendsResult"></div>
+    <div class="hint">Every Jarvis gets its own username. Add your brother or
+      friends, they add you back, then say "tell my brother hey" and their
+      Jarvis says it out loud. Messages go through a free public relay, so
+      only share your username with people you trust. Jarvis only accepts
+      messages from usernames in your friends list.</div>
+
+    <h2>Talk &amp; Look</h2>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Listen automatically</div>
+        <div class="tDesc">Microphone turns on by itself when Jarvis opens, so you can just talk. The camera never streams in the background — say "open camera" and it opens right away.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
+    </div>
+    <div class="hint" id="listenHint">Listening starts by itself. If voice
+      typing is not available in this app, the ring still reacts to your
+      voice and typing always works.</div>
 
     <h2>Voice</h2>
     <label for="voiceSelect">Speaking voice</label>
