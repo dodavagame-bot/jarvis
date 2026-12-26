@@ -3,7 +3,7 @@
  * preload.js — the ONLY bridge between the renderer and the main process.
  * Exposes a small, explicit API as window.jarvis. No keys ever cross this
  * bridge (the renderer can save a key and ask whether one exists, but can
- * never read one back).
+ * never read one back). No passwords of any kind cross it either.
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -28,5 +28,24 @@ contextBridge.exposeInMainWorld('jarvis', {
   chat: userText => ipcRenderer.invoke('jarvis:chat', userText),
   vision: (imageBase64, question, userText) =>
     ipcRenderer.invoke('jarvis:vision', imageBase64, question, userText),
-  onAction: cb => ipcRenderer.on('jarvis:action', (_e, label) => cb(label))
+  onAction: cb => ipcRenderer.on('jarvis:action', (_e, label) => cb(label)),
+
+  // ---- v2.3 ----
+  saveSetup: setup => ipcRenderer.invoke('jarvis:save-setup', setup),
+  saveTalk: amount => ipcRenderer.invoke('jarvis:save-talk', amount),
+  saveTheme: theme => ipcRenderer.invoke('jarvis:save-theme', theme),
+  pickBgImage: () => ipcRenderer.invoke('jarvis:pick-bg-image'),
+  saveDevices: dev => ipcRenderer.invoke('jarvis:save-devices', dev),
+  rokuTest: () => ipcRenderer.invoke('jarvis:roku-test'),
+  pickFolder: () => ipcRenderer.invoke('jarvis:pick-folder'),
+  openConnect: site => ipcRenderer.invoke('jarvis:open-connect', site),
+  openRouter: () => ipcRenderer.invoke('jarvis:open-router'),
+  openQuest: () => ipcRenderer.invoke('jarvis:open-quest'),
+  pickModel: () => ipcRenderer.invoke('jarvis:pick-model'),
+  readModel: p => ipcRenderer.invoke('jarvis:read-model', p),
+  sendToSlicer: p => ipcRenderer.invoke('jarvis:send-to-slicer', p),
+  debugSample: () => ipcRenderer.invoke('jarvis:debug-sample'),
+  onConfirmRequest: cb => ipcRenderer.on('jarvis:confirm-request', (_e, req) => cb(req)),
+  confirmAnswer: (id, yes) => ipcRenderer.send('jarvis:confirm-answer', id, !!yes),
+  onDeviceAlert: cb => ipcRenderer.on('jarvis:device-alert', (_e, dev) => cb(dev))
 });
