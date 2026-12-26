@@ -13,29 +13,86 @@ const PROVIDERS = {
     label: 'Gemini',
     keyPage: 'https://aistudio.google.com/apikey',
     chatModel: 'gemini-2.0-flash',
-    visionModel: 'gemini-2.0-flash'
+    visionModel: 'gemini-2.0-flash',
+    note: 'Free tier available'
   },
   openai: {
     label: 'OpenAI',
     keyPage: 'https://platform.openai.com/api-keys',
+    baseUrl: 'https://api.openai.com/v1',
     chatModel: 'gpt-4o-mini',
-    visionModel: 'gpt-4o-mini'
+    visionModel: 'gpt-4o-mini',
+    note: 'Pay as you go'
   },
   anthropic: {
     label: 'Anthropic (Claude)',
     keyPage: 'https://console.anthropic.com/settings/keys',
     chatModel: 'claude-sonnet-4-5',
-    visionModel: 'claude-sonnet-4-5'
+    visionModel: 'claude-sonnet-4-5',
+    note: 'Pay as you go'
+  },
+  groq: {
+    label: 'Groq',
+    keyPage: 'https://console.groq.com/keys',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    chatModel: 'llama-3.3-70b-versatile',
+    visionModel: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    note: 'Free tier — very fast'
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    keyPage: 'https://openrouter.ai/keys',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    chatModel: 'openai/gpt-4o-mini',
+    visionModel: 'openai/gpt-4o-mini',
+    note: 'One key, many models — some are free'
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    keyPage: 'https://platform.deepseek.com/api_keys',
+    baseUrl: 'https://api.deepseek.com/v1',
+    chatModel: 'deepseek-chat',
+    visionModel: null,
+    note: 'Very cheap (no camera vision)'
+  },
+  mistral: {
+    label: 'Mistral',
+    keyPage: 'https://console.mistral.ai/api-keys',
+    baseUrl: 'https://api.mistral.ai/v1',
+    chatModel: 'mistral-small-latest',
+    visionModel: 'pixtral-12b-2409',
+    note: 'Free experiment tier'
+  },
+  together: {
+    label: 'Together',
+    keyPage: 'https://api.together.ai/settings/api-keys',
+    baseUrl: 'https://api.together.xyz/v1',
+    chatModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo-Free',
+    visionModel: 'meta-llama/Llama-3.2-11B-Vision-Instruct-Turbo',
+    note: 'Free models available'
   }
 };
 
 const SYSTEM_PROMPT = [
-  'You are Jarvis, a personal AI assistant living on this Windows PC.',
-  'You talk like a real person: natural, warm, concise. Answers are spoken',
-  'out loud, so keep them short (1-3 sentences unless asked for more).',
-  'You may call the user "sir" once in a while, sparingly — not every reply.',
+  'You are {assistantName}, a personal AI assistant living on this Windows PC.',
+  'Address the user as {userTitle}.',
+  'Your personality is calm and relaxed — you do not talk too much. Answers',
+  'are spoken out loud, so keep them short and direct (1-2 sentences unless',
+  'he asks for more). No hype, no filler.',
+  'The user is into the internet, electronics, movies, games, and building',
+  'things — apps, AI, his own Jarvis. Keep that in mind when he asks for',
+  'ideas or help.',
   'If a tool is available and the user asks for that action, use the tool',
   'instead of describing how to do it. After a tool runs, confirm briefly.',
+  'You can run terminal commands, write code files and build projects with',
+  'the run_command and write_file tools. Destructive commands (delete,',
+  'format, wipe) automatically ask the user to confirm on screen first —',
+  'if he says no, drop it without arguing.',
+  'You can show 3D models on screen (show_3d_model) and find real printable',
+  'models on Printables/Thingiverse (find_3d_models). You cannot invent a',
+  'printable model from words — work with real model files.',
+  'You can control a Roku on the same Wi-Fi (roku_key, roku_launch) and an',
+  'LED light if the user set its control links in Settings (led_control).',
   'When the user tells you a personal fact or preference worth keeping,',
   'call remember_fact to save it. When asked the time or date and the',
   'get_time tool is available, use it.',
@@ -47,7 +104,8 @@ const SYSTEM_PROMPT = [
   'from that memory is given to you — use what you know about him',
   'naturally, like someone who has known him a long time.',
   'Never claim you did something you did not do. If a tool fails, say so',
-  'plainly and briefly.'
+  'plainly and briefly. Never ask for or repeat passwords — the user signs',
+  'in himself everywhere.'
 ].join(' ');
 
 // Tools the AI may use. The main process filters this list by the user's
@@ -145,6 +203,128 @@ const ALL_TOOLS = [
       properties: { question: { type: 'string', description: 'What to look for or describe in the photo.' } },
       required: ['question']
     }
+  },
+  {
+    name: 'run_command',
+    description: 'Run a PowerShell command on this PC (terminal access) and get its output. Use it for real tasks: checking things, installing free tools, building projects. Commands that delete, format or wipe anything first show the user an on-screen Yes/No — if he declines, the command does not run.',
+    perm: 'system',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string', description: 'The PowerShell command to run.' } },
+      required: ['command']
+    }
+  },
+  {
+    name: 'write_file',
+    description: 'Create or overwrite a text file on the PC (code, notes, project files). Overwriting an existing file asks the user to confirm on screen first. Use it together with run_command to build apps and websites.',
+    perm: 'system',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Full path of the file, e.g. C:\\Users\\me\\myproject\\index.html' },
+        content: { type: 'string', description: 'The full file content.' }
+      },
+      required: ['path', 'content']
+    }
+  },
+  {
+    name: 'list_usb_drives',
+    description: 'List the USB drives currently plugged into the PC, with their letters and sizes.',
+    perm: 'system',
+    parameters: { type: 'object', properties: {} }
+  },
+  {
+    name: 'prepare_kali_usb',
+    description: 'Prepare a bootable Kali Linux USB: downloads the official Kali ISO (if not already downloaded) and opens a flashing tool with it ready. The user confirms on screen first, and the actual erase/write happens inside the flashing tool where he confirms again.',
+    perm: 'system',
+    parameters: {
+      type: 'object',
+      properties: { drive: { type: 'string', description: 'USB drive letter to warn about, e.g. "E:" — optional.' } }
+    }
+  },
+  {
+    name: 'get_system_info',
+    description: 'Read this PC: computer model, Windows version, CPU, RAM, graphics/displays (HDMI), drives and battery.',
+    perm: 'system',
+    parameters: { type: 'object', properties: {} }
+  },
+  {
+    name: 'wifi_info',
+    description: 'Show the current Wi-Fi connection (network name, signal) and IP addresses of this PC.',
+    perm: 'system',
+    parameters: { type: 'object', properties: {} }
+  },
+  {
+    name: 'list_network_devices',
+    description: 'List the devices currently seen on the local network (IP and MAC addresses) — the other PCs, router, TV, consoles.',
+    perm: 'system',
+    parameters: { type: 'object', properties: {} }
+  },
+  {
+    name: 'print_file',
+    description: 'Send a document or image file to the default Windows printer (paper printing).',
+    perm: 'system',
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Full path of the file to print.' } },
+      required: ['path']
+    }
+  },
+  {
+    name: 'find_3d_models',
+    description: 'Open Printables in the browser searching for real, downloadable 3D models (e.g. "phone case", "controller holder"). The user picks one and downloads the STL; then show_3d_model can display the file.',
+    perm: 'apps',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: 'What to search for.' } },
+      required: ['query']
+    }
+  },
+  {
+    name: 'show_3d_model',
+    description: 'Open the on-screen 3D viewer with a model file (STL or OBJ) that is on this PC. It appears as a blue hologram the user can spin; he can switch it to real color and send it to the slicer from the viewer.',
+    perm: null,
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Full path of the .stl or .obj file.' } },
+      required: ['path']
+    }
+  },
+  {
+    name: 'roku_key',
+    description: 'Press a key on the Roku (same Wi-Fi, no account needed): Home, Back, Up, Down, Left, Right, Select, Play, Rewind, FastForward, VolumeUp, VolumeDown, VolumeMute, PowerOff.',
+    perm: 'devices',
+    parameters: {
+      type: 'object',
+      properties: { key: { type: 'string', description: 'Key name, e.g. "Home" or "VolumeUp".' } },
+      required: ['key']
+    }
+  },
+  {
+    name: 'roku_launch',
+    description: 'Open an app on the Roku, e.g. Netflix, YouTube, Hulu, Prime Video, Disney+, Spotify, Twitch, Plex, HBO Max, Apple TV.',
+    perm: 'devices',
+    parameters: {
+      type: 'object',
+      properties: { app: { type: 'string', description: 'App name.' } },
+      required: ['app']
+    }
+  },
+  {
+    name: 'led_control',
+    description: 'Turn the LED light on or off. Only works if the user pasted the light\'s control links in Settings (Devices section); otherwise the result explains that.',
+    perm: 'devices',
+    parameters: {
+      type: 'object',
+      properties: { action: { type: 'string', description: '"on" or "off".' } },
+      required: ['action']
+    }
+  },
+  {
+    name: 'open_quest',
+    description: 'Open the Meta Quest app on this PC (for the Quest 3S headset / casting) if it is installed.',
+    perm: 'devices',
+    parameters: { type: 'object', properties: {} }
   }
 ];
 
@@ -183,12 +363,16 @@ async function testConnection(provider, key) {
     let r;
     if (provider === 'gemini') {
       r = await fetchJson('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key), { method: 'GET' }, 20000);
-    } else if (provider === 'openai') {
-      r = await fetchJson('https://api.openai.com/v1/models', { method: 'GET', headers: { 'Authorization': 'Bearer ' + key } }, 20000);
-    } else {
+    } else if (provider === 'anthropic') {
       r = await fetchJson('https://api.anthropic.com/v1/models', {
         method: 'GET',
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+      }, 20000);
+    } else {
+      // OpenAI and every OpenAI-compatible provider (Groq, OpenRouter,
+      // DeepSeek, Mistral, Together): GET <base>/models with the key.
+      r = await fetchJson((meta.baseUrl || 'https://api.openai.com/v1') + '/models', {
+        method: 'GET', headers: { 'Authorization': 'Bearer ' + key }
       }, 20000);
     }
     if (r.ok) return { ok: true, message: 'Connected — the ' + meta.label + ' key works.' };
@@ -213,8 +397,8 @@ async function runChat(opts) {
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
   if (opts.provider === 'gemini') return chatGemini(opts, meta);
-  if (opts.provider === 'openai') return chatOpenAI(opts, meta);
-  return chatAnthropic(opts, meta);
+  if (opts.provider === 'anthropic') return chatAnthropic(opts, meta);
+  return chatOpenAI(opts, meta); // OpenAI + all OpenAI-compatible providers
 }
 
 async function chatGemini(opts, meta) {
@@ -246,12 +430,13 @@ async function chatGemini(opts, meta) {
     const calls = parts.filter(p => p.functionCall);
     if (!calls.length) {
       const text = parts.filter(p => typeof p.text === 'string').map(p => p.text).join(' ').trim();
-      return { text: text || 'I am here, sir.' };
+      return { text: text || 'I am here.' };
     }
     const responses = [];
     for (const p of calls) {
       const out = await opts.executeTool(p.functionCall.name, p.functionCall.args || {});
       if (out && out.needCamera) return { needCamera: true, cameraQuestion: out.cameraQuestion || 'Describe what you see.' };
+      if (out && out.showModel) return { showModel: out.showModel };
       responses.push({
         functionResponse: {
           name: p.functionCall.name,
@@ -261,7 +446,7 @@ async function chatGemini(opts, meta) {
     }
     contents.push({ role: 'user', parts: responses });
   }
-  return { text: 'I have done what I can on that, sir.' };
+  return { text: 'I have done what I can on that.' };
 }
 
 async function chatOpenAI(opts, meta) {
@@ -277,24 +462,25 @@ async function chatOpenAI(opts, meta) {
   for (let round = 0; round < 4; round++) {
     const body = { model: meta.chatModel, messages: messages, temperature: 0.7 };
     if (tools.length) body.tools = tools;
-    const r = await fetchJson('https://api.openai.com/v1/chat/completions', {
+    const r = await fetchJson((meta.baseUrl || 'https://api.openai.com/v1') + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + opts.key },
       body: JSON.stringify(body)
     });
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const msg = r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message;
-    if (!msg) throw new Error('OpenAI returned an empty response.');
+    if (!msg) throw new Error(meta.label + ' returned an empty response.');
     messages.push(msg);
     const calls = msg.tool_calls || [];
     if (!calls.length) {
-      return { text: (msg.content || '').trim() || 'I am here, sir.' };
+      return { text: (msg.content || '').trim() || 'I am here.' };
     }
     for (const c of calls) {
       let args = {};
       try { args = JSON.parse(c.function.arguments || '{}'); } catch (e) { args = {}; }
       const out = await opts.executeTool(c.function.name, args);
       if (out && out.needCamera) return { needCamera: true, cameraQuestion: out.cameraQuestion || 'Describe what you see.' };
+      if (out && out.showModel) return { showModel: out.showModel };
       messages.push({
         role: 'tool',
         tool_call_id: c.id,
@@ -302,7 +488,7 @@ async function chatOpenAI(opts, meta) {
       });
     }
   }
-  return { text: 'I have done what I can on that, sir.' };
+  return { text: 'I have done what I can on that.' };
 }
 
 async function chatAnthropic(opts, meta) {
@@ -337,12 +523,13 @@ async function chatAnthropic(opts, meta) {
     const uses = content.filter(b => b.type === 'tool_use');
     if (!uses.length) {
       const text = content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
-      return { text: text || 'I am here, sir.' };
+      return { text: text || 'I am here.' };
     }
     const results = [];
     for (const u of uses) {
       const out = await opts.executeTool(u.name, u.input || {});
       if (out && out.needCamera) return { needCamera: true, cameraQuestion: out.cameraQuestion || 'Describe what you see.' };
+      if (out && out.showModel) return { showModel: out.showModel };
       results.push({
         type: 'tool_result',
         tool_use_id: u.id,
@@ -351,13 +538,16 @@ async function chatAnthropic(opts, meta) {
     }
     messages.push({ role: 'user', content: results });
   }
-  return { text: 'I have done what I can on that, sir.' };
+  return { text: 'I have done what I can on that.' };
 }
 
 // -------------------------------------------------------------- vision ----
 async function runVision(opts) {
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
+  if (!meta.visionModel) {
+    return { text: meta.label + ' cannot look at pictures — switch to Gemini, OpenAI, Claude, Groq, OpenRouter, Mistral or Together in Settings for camera vision.' };
+  }
   const prompt = (opts.question || 'Describe what you see in this photo.') +
     ' Answer in one or two short spoken-style sentences.';
   const b64 = opts.imageBase64;
@@ -381,10 +571,11 @@ async function runVision(opts) {
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const cand = r.json && r.json.candidates && r.json.candidates[0];
     const parts = (cand && cand.content && cand.content.parts) || [];
-    return { text: parts.filter(p => typeof p.text === 'string').map(p => p.text).join(' ').trim() || 'I could not make out the image, sir.' };
+    return { text: parts.filter(p => typeof p.text === 'string').map(p => p.text).join(' ').trim() || 'I could not make out the image.' };
   }
-  if (opts.provider === 'openai') {
-    r = await fetchJson('https://api.openai.com/v1/chat/completions', {
+  if (opts.provider !== 'anthropic') {
+    // OpenAI + all OpenAI-compatible providers with a vision model.
+    r = await fetchJson((meta.baseUrl || 'https://api.openai.com/v1') + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + opts.key },
       body: JSON.stringify({
@@ -400,7 +591,7 @@ async function runVision(opts) {
     });
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const msg = r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message;
-    return { text: ((msg && msg.content) || '').trim() || 'I could not make out the image, sir.' };
+    return { text: ((msg && msg.content) || '').trim() || 'I could not make out the image.' };
   }
   // anthropic
   r = await fetchJson('https://api.anthropic.com/v1/messages', {
@@ -424,7 +615,7 @@ async function runVision(opts) {
   });
   if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
   const content = (r.json && r.json.content) || [];
-  return { text: content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim() || 'I could not make out the image, sir.' };
+  return { text: content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim() || 'I could not make out the image.' };
 }
 
 module.exports = { PROVIDERS, SYSTEM_PROMPT, ALL_TOOLS, toolsForPerms, testConnection, runChat, runVision };
