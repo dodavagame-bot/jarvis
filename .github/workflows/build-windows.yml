@@ -1,0 +1,115 @@
+name: Build Windows Installer
+
+# Builds the REAL standalone Windows installer (Jarvis-Setup-v<version>.exe)
+# with electron-builder on a Windows runner and attaches it to the GitHub
+# Release for the version in package.json (tag "v<version>"), creating that
+# release first when it does not exist yet. Modeled on the App Church
+# project's workflow (same pattern Dodava already uses).
+#
+# It also attaches the auto-updater metadata the build emits (latest.yml and
+# the installer's .exe.blockmap), plus a STABLE ALIAS copy of the installer,
+# Jarvis-Setup.exe, so the link
+#   https://github.com/dodavagame-bot/jarvis/releases/latest/download/Jarvis-Setup.exe
+# always serves the newest installer. The alias is deliberately NOT
+# referenced in latest.yml.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "main.js"
+      - "preload.js"
+      - "providers.js"
+      - "control.js"
+      - "index.html"
+      - "renderer.js"
+      - "package.json"
+      - "build/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Resolve the release version from package.json
+        id: ver
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $tag = "v$($pkg.version)"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$($pkg.version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building Jarvis $tag (installer Jarvis-Setup-$tag.exe)"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the NSIS installer (electron-builder)
+        run: npm run dist:win -- --publish never
+
+      - name: Verify the installer and updater metadata exist
+        shell: pwsh
+        run: |
+          $exe = "dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Error "BUILD FAILED: $exe was not produced by electron-builder. Check the dist:win step log above."
+            exit 1
+          }
+          Get-Item $exe | Select-Object Name, Length, FullName
+          $yml = "dist/latest.yml"
+          if (-not (Test-Path $yml)) {
+            Write-Error "BUILD FAILED: $yml was not produced by electron-builder. Check the publish config in package.json."
+            exit 1
+          }
+          Get-Item $yml | Select-Object Name, Length, FullName
+          Get-ChildItem "dist/*.exe.blockmap" | Select-Object Name, Length, FullName
+
+      - name: Create the stable alias installer (Jarvis-Setup.exe)
+        shell: pwsh
+        run: |
+          $versioned = Get-ChildItem "dist/Jarvis-Setup-v*.exe" | Select-Object -First 1
+          if (-not $versioned) {
+            Write-Error "BUILD FAILED: no versioned installer (Jarvis-Setup-v*.exe) found in dist to alias."
+            exit 1
+          }
+          Copy-Item $versioned.FullName "dist/Jarvis-Setup.exe" -Force
+          Get-Item "dist/Jarvis-Setup.exe" | Select-Object Name, Length, FullName
+
+      - name: Upload installer + alias + updater metadata as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Setup-${{ steps.ver.outputs.tag }}
+          path: |
+            dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe
+            dist/Jarvis-Setup.exe
+            dist/latest.yml
+            dist/*.exe.blockmap
+          if-no-files-found: error
+
+      - name: Publish the installer + alias + updater metadata to the version's GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $existingTags = gh release list --json tagName --jq ".[].tagName"
+          if ($existingTags -notcontains $tag) {
+            gh release create "$tag" --title "Jarvis $tag" --notes-file RELEASE_NOTES.md
+            if ($LASTEXITCODE -ne 0) { Write-Error "RELEASE FAILED: could not create GitHub Release $tag."; exit 1 }
+          }
+          $assets = @("dist/Jarvis-Setup-$tag.exe", "dist/Jarvis-Setup.exe", "dist/latest.yml")
+          $assets += Get-ChildItem "dist/*.exe.blockmap" | ForEach-Object { $_.FullName }
+          gh release upload "$tag" $assets --clobber
