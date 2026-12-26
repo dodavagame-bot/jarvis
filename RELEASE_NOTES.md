@@ -1,74 +1,103 @@
-# Jarvis v2.2.0
+# Jarvis v2.3.0 — Release Notes
 
-Built from Dodava's reference screenshots of the ROSE videos (creator
-huwprosser) — the white info cards, the multi-card research display, and
-the camera scan mode below are modeled on what he pointed at.
+The big one: Jarvis learns your names, gains a 3D hologram viewer, more
+brains, real terminal power (with a safety ask), and control of the house.
 
-## Info cards — white, like the reference
+## NEW in v2.3.0 — everything that was added
 
-- The rose info panel is gone. Answers now appear as **ROSE-style white
-  cards**: thin **white border**, see-through black background, **white
-  text**, squared corners, and a small caps header line at the top of
-  each card (for example `WEATHER // TAMPA, FLORIDA` or `TIME`).
-- **No close button anywhere.** Jarvis dismisses the cards himself — a
-  few seconds after he finishes speaking the answer, or when you ask
-  something new.
-- The main screen is unchanged: rose emblem, red script "Jarvis", black
-  screen with the faint grid. Only the info cards went white-on-black.
+### Setup wizard (first open)
+- Jarvis asks two questions: **"What should I call you?"** (Sir / Boss /
+  Bro / your own) and **"What should you call me?"** (Jarvis / Ultron /
+  Robot / your own).
+- The name you pick for him becomes the big name in the middle of the
+  screen and the name he uses for himself. Then a "Setup complete" card —
+  everything is ready on your laptop.
+- Change either name any time in Settings → Names & Personality.
 
-## More than one card
+### 3D model viewer (his favorite part)
+- Ask for a project ("give me a phone case project") and Jarvis searches
+  **Printables** for a real model; or open any **STL/OBJ** file from the PC.
+- The model appears as a **glowing blue blueprint hologram** — exactly
+  like the reference videos — on the black screen. Drag to spin it 360°,
+  scroll to zoom.
+- One tap (or "turn it to real color") switches the same model to
+  **solid real color**; also **Transparent** and **Cubes** styles.
+- **Send to printer** opens your slicer (Bambu Studio / Cura /
+  PrusaSlicer / OrcaSlicer) with the model loaded. Honest note: Jarvis
+  works with real model files — what you see is what prints; a printable
+  model can't be invented from words alone.
 
-- When an answer has parts, Jarvis shows **several cards at once** on
-  the black screen, like the research dashboard in the reference:
-  - **Weather** — main card with the conditions and temperature, plus a
-    `DETAILS` side card: high/low, rain chance, humidity, wind.
-  - **Time** — one card with the big clock (same behavior, white now).
-  - **General answers** — the reply in the main card; if it contains a
-    list or distinct sections, the rest goes into a `// DETAILS` (or
-    `// MORE`) side card.
-- The layout is fixed and simple — no generated layouts — and all cards
-  fade in and out together while the emblem stays hidden.
+### More AI brains (Settings → AI Brain)
+- Now **8 providers**: Gemini, OpenAI, Claude, **Groq** (free tier),
+  **OpenRouter** (free models), **DeepSeek** (very cheap), **Mistral**,
+  **Together** (free models). If one asks for a subscription, switch to
+  one you can afford — each has its own key box, "Get an API key" button
+  and Test connection.
 
-## Camera mode — new
+### Connections (Settings → Connections)
+- Connect buttons for **Instagram, TikTok, YouTube, X, Facebook, Gmail,
+  Google Calendar**. Connect opens the real login page in your browser —
+  you sign in yourself; Jarvis never sees or types your password. After
+  that, "open Instagram / open TikTok" and he works the signed-in site
+  with your mouse and keyboard.
+- Honest scope: background message alerts are NOT included — the apps
+  only allow that through their own developer systems, not a login.
 
-- Say or type **"activate the camera"**, **"scan this"**, **"look at
-  this"** or **"what is this"** — or use Settings → "Look through the
-  camera" — and Jarvis goes into camera mode:
-  - The **camera feed fills the screen**.
-  - The emblem **shrinks to the mini corner** (bottom-right), still
-    spinning, exactly like when he is working the PC.
-  - He **auto-scans once** about a second after the view opens, and
-    there is a **Scan** button in the camera view to scan again.
-  - A scan sends one frame to your AI provider with "What is this
-    object/device? What can it connect to?" — the answer appears in a
-    **white card over the camera view** and is spoken out loud.
-  - **"Close camera"** (say it, type it, or tap the button) stops the
-    camera and brings the emblem back to the center.
-- If no API key is set, the camera view still opens — the scan card
-  honestly says a key is needed in Settings before he can identify
-  things. **Frames are never saved to disk.**
+### Terminal & system (new permission: Terminal & system)
+- Jarvis can run **PowerShell commands**, write code files and build
+  projects with you (Settings → Building picks the project folder).
+- **Safety ask:** any command that deletes, formats or wipes — and any
+  file overwrite — first shows an on-screen **Yes/No card**. No = it
+  never runs.
+- **USB:** "what's plugged in" lists USB drives. "Put Kali Linux on my
+  USB" downloads the official Kali ISO and opens Rufus/Etcher with it
+  ready — the erase step happens inside the flashing tool, confirmed by
+  you there.
+- **System info:** PC model, Windows, CPU, RAM, graphics/displays
+  (HDMI), drives, battery — just ask.
+- **Wi-Fi watcher:** if a new device joins your Wi-Fi, a card pops up
+  and Jarvis tells you. Ask "what's on my network" for the device list.
+- **Paper printing:** "print this file" sends documents/images to your
+  default Windows printer.
 
-## Your data stays yours
+### Home devices (new permission: Home devices)
+- **Roku over Wi-Fi** — no account, no key: put the Roku's IP in
+  Settings → Devices, then "Roku go home", "volume up", "open Netflix
+  on the Roku". Power, arrows, OK, back, play, volume, app launching.
+- **Meta Quest 3S:** "open Meta Quest" opens the Meta Quest PC app
+  (Link/casting) if it's installed.
+- **LED light:** if your light or smart plug gives you simple on/off
+  web links, paste them in Settings → Devices and Jarvis switches it
+  for real. If it only works in its phone app, the note field still
+  records what you have — no fake protocol is invented.
+- **Router:** Settings → Devices → "Open router page" opens your
+  router's admin page (you sign in yourself).
 
-- **Everything personal lives only on your own PC**, in the app's
-  private data folder (Electron `userData`): your API keys (encrypted
-  with Windows safe storage), your settings, and Jarvis's memory of
-  **you**.
-- Nothing about you is inside the app itself. **Anyone who installs
-  Jarvis starts with their own empty memory and their own settings on
-  their own computer** — a friend who downloads Jarvis gets a fresh
-  Jarvis who learns about *them*, never your data.
-- The only place your words ever go is the AI provider **you** picked
-  (Gemini, OpenAI, or Claude), using **your** key. Weather goes to
-  Open-Meteo (city name only, no key, no account).
+### Make it yours (Settings → Appearance)
+- **Backgrounds:** black + faint grid (default), plain black, **blue
+  HUD**, or **your own picture** from the PC.
+- **Emblem colors:** Rose (default), Blue, White, Green, Purple, Orange.
+- Dodava's rose setup stays the default for everyone.
 
-## Unchanged from v2.1.0
+### Personality
+- Calm and short by default — Jarvis doesn't talk too much. Settings →
+  Names & Personality → **Talk amount**: Calm / Normal.
+- He knows the vibe: internet, electronics, movies, games, building
+  apps and AI.
 
-Smaller emblem with no square frame and no status text, script wordmark,
-transparent answers behavior (now white cards), real Open-Meteo weather
-with no key, the natural-voice picker, the learning brain (facts + daily
-log + profile), the Upgrade button with in-app updates, permissions
-starting ON (your word — still switchable in Settings), Settings gear
-top-right, Look/Mic inside Settings, mini mode while Jarvis works the
-PC, and the safe PowerShell tool set (no shell commands, no file
-deletion, ever).
+### Your data stays yours
+- Everything Jarvis learns and every setting lives in a private folder
+  on YOUR PC only (Windows user data). Nothing about you is inside the
+  app files. A friend who installs Jarvis starts with their own empty
+  memory and their own setup wizard.
+
+## Not in this version (on purpose)
+- Jarvis having his own phone number / calling your phone — Dodava said
+  "don't put it yet", so it is NOT built. It comes only when he says go.
+
+## Still to prove on a real Windows PC
+The installer, the wizard on first launch, Windows voices, mic/camera,
+live provider calls with a real key, PowerShell tools, the Roku on a
+real network, the Wi-Fi watcher, the Kali download/flasher handoff, and
+the 3D viewer's slicer handoff are all verified by code + screenshots
+here — final proof is using them on the ThinkCentre.
