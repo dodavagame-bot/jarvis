@@ -1,0 +1,141 @@
+# Jarvis — Live AI Assistant for Windows
+
+A full-screen Windows desktop app: a detailed rose-red HUD emblem on a
+completely black screen (with a faint grid of squares behind it), wired to
+a real AI brain you choose — Gemini, OpenAI, or Claude — with a natural
+speaking voice, long-term memory, camera vision, and (only if you enable
+them) PC control powers.
+
+Modeled on the reference look Dodava picked (huwprosser's "ROSE" screen),
+with **JARVIS** in red stylized lettering in the center.
+
+## The look
+
+- Pure black background + a faint, slowly drifting grid
+  (rgba(255,255,255,0.05) lines — barely visible on purpose).
+- The emblem is built in layers: a neon core tube with baked bloom
+  (#FF2D55 → #FF5C8A), an inner echo tube and thin rings, faint crosshair,
+  corner brackets — plus two counter-rotating detail layers: broken
+  white/rose arc segments with node dots and a red tick ring, and a
+  120-notch degree ring with tiny numerals, a dashed ring, and satellite
+  HUD marks (dots, double-dashes, squares) floating outside.
+- The detail layers are **pre-rendered once** to offscreen canvases; each
+  frame only rotates/scales them, so it stays at full detail without
+  costing frames.
+
+## It's live — four states
+
+| State | Behavior |
+|---|---|
+| **idle** | Slow breathing pulse, gentle rotation. |
+| **listening** | Pulses with your real voice via the microphone (WebAudio analyser). Falls back to a gentle breath if the mic is off — never a dead screen. |
+| **thinking** | Faster counter-rotation + shimmer while the AI works. |
+| **talking** | Heartbeat (double-thump) pulse — ring and JARVIS lettering swell together while he speaks. |
+
+Ask **"what time is it"** (voice or typed) and a big clock + date pops up
+above the ring while he answers, then fades.
+
+## The brain
+
+- **Settings** (gear, bottom right) → pick **Gemini / OpenAI / Claude**,
+  paste an API key, **Test connection**. "Get an API key" opens the
+  provider's official page in your browser:
+  Gemini → aistudio.google.com/apikey ·
+  OpenAI → platform.openai.com/api-keys ·
+  Anthropic → console.anthropic.com/settings/keys
+- Keys are encrypted with Electron **safeStorage** (Windows DPAPI) and
+  stored in `userData/config.json`. They are never written to this
+  project, never logged, and never exposed to the renderer — all provider
+  calls happen in the main process (`providers.js`).
+- **Chat**: type in the bottom bar, or press **Mic** and talk.
+  Speech recognition is attempted honestly — in Electron it may be
+  unavailable (Google's speech service needs a Google API key); when it
+  is, the mic still animates the ring and typing always works.
+- **Voice**: the most natural `speechSynthesis` voice is picked by
+  default (Microsoft Aria/Jenny/Guy, Google US English preferred);
+  change voice/speed/pitch in Settings.
+- **Memory**: `userData/memory.json` — conversation history (last 60
+  entries kept, last 20 used as context) + a facts list. "Remember …"
+  saves a fact instantly; the AI can also save facts with its
+  `remember_fact` tool, and facts are fed back into its system prompt.
+  Because memory lives in userData, **app updates never erase it**.
+- **No key saved?** Jarvis still opens, looks alive, and answers
+  time/date offline — and politely tells you to add a key in Settings.
+
+## PC control (Settings toggles, all OFF by default)
+
+Implemented in the main process via short PowerShell helpers
+(`control.js`) — a small, fixed tool set the AI may call:
+
+- `open_app` / `open_url` (toggle: **Open apps**)
+- `type_text` / `press_key` (SendKeys) / `mouse_move` / `mouse_click`
+  (user32 SetCursorPos/mouse_event) (toggle: **Mouse & keyboard**)
+- `request_camera` (toggle: **Camera**) — the renderer captures one
+  webcam frame (small preview shown, nothing recorded/saved) and the
+  selected provider's vision model describes it.
+- Always available: `get_time`, `remember_fact`.
+
+There is deliberately **no shell tool and no file-deletion tool** — the
+AI can never run arbitrary commands. Every control action is flashed on
+screen ("Opening Chrome…") while it happens.
+
+## Files
+
+- `main.js` — Electron window, encrypted config store, memory store, IPC,
+  tool execution. (Also holds a dev-only screenshot hook: set
+  `JARVIS_CAPTURE_DIR` + `JARVIS_SCENARIO` = idle|settings|clock|talking|icon.)
+- `preload.js` — the only renderer↔main bridge (`window.jarvis`).
+- `providers.js` — Gemini / OpenAI / Anthropic: test, chat with tools, vision.
+- `control.js` — PowerShell PC-control helpers (Windows).
+- `index.html` — screen layout: canvas, clock overlay, chat bar, camera
+  preview, settings panel, memory viewer.
+- `renderer.js` — the emblem, states, mic, TTS, chat flow, settings wiring.
+- `build/icon.png` — app/installer icon (the detailed emblem on black,
+  rendered from the app itself).
+- `preview/` — verification screenshots from the real app (headless Electron).
+- `.github/workflows/build-windows.yml` — Windows installer build + release.
+
+## Run it (developer)
+
+```powershell
+npm install
+npm start
+```
+
+## Build the Windows installer
+
+The `.exe` is built by GitHub Actions on a Windows runner (same pattern
+as the App Church project) — it cannot be built in a Linux VM:
+
+1. Push this project to the GitHub repo **`dodavagame-bot/jarvis`**
+   (if the repo gets a different name, update the `publish` block in
+   `package.json` and the alias link comment in the workflow).
+2. The **Build Windows Installer** workflow runs automatically on pushes
+   that touch the app files, or start it manually (workflow_dispatch).
+3. It builds with electron-builder (`npm run dist:win -- --publish never`)
+   and publishes to the GitHub Release for the `package.json` version:
+   - `Jarvis-Setup-v2.0.0.exe` — the real NSIS installer
+   - `Jarvis-Setup.exe` — stable alias of the same installer
+   - `latest.yml` + `*.exe.blockmap` — auto-updater metadata
+
+Installing puts a desktop shortcut named **Jarvis** on the desktop.
+
+## Status / honesty box
+
+Verified in headless Electron on Linux (see `preview/v2-*.png`): the main
+screen, the detailed emblem up close, the settings panel, the clock
+overlay, and the no-key startup path (the app reaches the main screen
+with zero errors and no key saved).
+
+Still needs Dodava's Windows PC to prove:
+
+- The installer `.exe` itself (built by GitHub Actions after publishing).
+- A real API call with his own key (Test connection / first chat).
+- Microphone, camera, and `speechSynthesis` voices on his hardware
+  (headless Linux has none of these).
+- Speech recognition availability inside Electron on Windows.
+- PowerShell mouse/keyboard control on Windows (returns "only works on
+  Windows" when run elsewhere, by design).
+- The Anthropic model name in `providers.js` (`claude-sonnet-4-5`) —
+  if Anthropic has renamed it by install time, the Test connection error
+  message will say so and it's a one-line fix.

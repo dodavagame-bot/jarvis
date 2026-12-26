@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #000; overflow: hidden;
+    font-family: "Segoe UI", Arial, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    cursor: default; color: #eee;
+  }
+  #scene { position: fixed; inset: 0; display: block; }
+  /* icon-capture mode: emblem only, no UI chrome */
+  body.icon #controls, body.icon #chatBar, body.icon #status,
+  body.icon #camWrap, body.icon #clock, body.icon #reply, body.icon #actionLog {
+    display: none !important;
+  }
+
+  /* ---------- clock overlay ---------- */
+  #clock {
+    position: fixed; left: 50%; top: 13%;
+    transform: translateX(-50%) translateY(-8px);
+    text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .45s ease, transform .45s ease;
+    z-index: 4;
+  }
+  #clock.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #clockTime {
+    font-size: 92px; font-weight: 200; letter-spacing: .04em; color: #fff;
+    text-shadow: 0 0 18px rgba(255,45,85,.55), 0 0 60px rgba(255,45,85,.30);
+    line-height: 1;
+  }
+  #clockDate {
+    margin-top: 8px; font-size: 19px; font-weight: 300;
+    letter-spacing: .22em; text-transform: uppercase;
+    color: rgba(255,180,198,.85);
+  }
+
+  /* ---------- reply + action log ---------- */
+  #reply {
+    position: fixed; left: 50%; bottom: 15.5%;
+    transform: translateX(-50%);
+    max-width: 62%; text-align: center;
+    font-size: 19px; font-weight: 300; line-height: 1.45;
+    color: rgba(255,225,232,.92);
+    text-shadow: 0 0 12px rgba(255,45,85,.35);
+    opacity: 0; transition: opacity .5s ease;
+    pointer-events: none; z-index: 4;
+  }
+  #reply.show { opacity: 1; }
+  #actionLog {
+    position: fixed; left: 50%; bottom: 11%;
+    transform: translateX(-50%);
+    font-size: 13px; letter-spacing: .14em; text-transform: uppercase;
+    color: rgba(255,150,175,.75);
+    opacity: 0; transition: opacity .4s ease;
+    pointer-events: none; z-index: 4; white-space: nowrap;
+  }
+  #actionLog.show { opacity: 1; }
+
+  /* ---------- bottom bar ---------- */
+  #status {
+    position: fixed; left: 16px; bottom: 14px; z-index: 6;
+    color: rgba(255,255,255,.34); font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; pointer-events: none;
+  }
+  #controls {
+    position: fixed; right: 14px; bottom: 12px; z-index: 6;
+    display: flex; gap: 8px;
+  }
+  #controls button, .jbtn {
+    background: rgba(255,255,255,.045); color: #fff;
+    border: 1px solid rgba(255,45,85,.38); border-radius: 6px;
+    font-size: 12.5px; padding: 6px 12px; cursor: pointer;
+    opacity: .28; transition: opacity .2s, border-color .2s;
+    font-family: inherit;
+  }
+  #controls:hover button { opacity: .9; }
+  #controls button:hover, .jbtn:hover { border-color: rgba(255,45,85,.95); opacity: 1; }
+  #controls button.on { opacity: 1; border-color: #FF2D55; box-shadow: 0 0 10px rgba(255,45,85,.45); }
+
+  /* ---------- chat bar ---------- */
+  #chatBar {
+    position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+    z-index: 6; display: flex; gap: 8px; align-items: center;
+    opacity: .30; transition: opacity .2s;
+  }
+  #chatBar:hover, #chatBar:focus-within { opacity: 1; }
+  #chatInput {
+    width: 380px; max-width: 44vw;
+    background: rgba(10,4,8,.72); color: #ffe9ee;
+    border: 1px solid rgba(255,45,85,.40); border-radius: 20px;
+    padding: 8px 16px; font-size: 14.5px; outline: none;
+    font-family: inherit; -webkit-user-select: text; user-select: text;
+  }
+  #chatInput:focus { border-color: rgba(255,45,85,.9); }
+  #chatBar button {
+    background: rgba(255,45,85,.16); color: #ffd7e0;
+    border: 1px solid rgba(255,45,85,.5); border-radius: 20px;
+    padding: 8px 16px; font-size: 13.5px; cursor: pointer; font-family: inherit;
+  }
+  #chatBar button:hover { background: rgba(255,45,85,.30); }
+
+  /* ---------- camera preview ---------- */
+  #camWrap {
+    position: fixed; left: 16px; bottom: 46px; z-index: 6;
+    display: none; border: 1px solid rgba(255,45,85,.5); border-radius: 8px;
+    overflow: hidden; background: #000;
+    box-shadow: 0 0 18px rgba(255,45,85,.25);
+  }
+  #camWrap.show { display: block; }
+  #camVideo { display: block; width: 240px; height: 180px; object-fit: cover; }
+  #camClose {
+    position: absolute; top: 4px; right: 4px;
+    background: rgba(0,0,0,.65); color: #fff; border: 1px solid rgba(255,45,85,.6);
+    border-radius: 50%; width: 22px; height: 22px; cursor: pointer;
+    font-size: 12px; line-height: 1; padding: 0;
+  }
+  #camLabel {
+    position: absolute; left: 6px; bottom: 4px;
+    font-size: 10px; letter-spacing: .18em; color: rgba(255,180,198,.9);
+    text-transform: uppercase; pointer-events: none;
+  }
+
+  /* ---------- settings panel ---------- */
+  #settings {
+    position: fixed; top: 0; right: 0; height: 100%; width: 372px;
+    max-width: 92vw; z-index: 20;
+    background: rgba(8,5,9,.96);
+    border-left: 1px solid rgba(255,45,85,.35);
+    box-shadow: -18px 0 50px rgba(0,0,0,.7);
+    transform: translateX(105%); transition: transform .32s ease;
+    overflow-y: auto; padding: 22px 22px 30px;
+    box-sizing: border-box;
+    -webkit-user-select: text; user-select: text;
+  }
+  #settings.open { transform: translateX(0); }
+  #settings h1 {
+    font-size: 17px; font-weight: 600; letter-spacing: .28em;
+    color: #FF5C8A; margin: 0 0 4px; text-transform: uppercase;
+  }
+  #settings .sub { font-size: 12px; color: rgba(255,255,255,.45); margin-bottom: 18px; }
+  #settings h2 {
+    font-size: 12px; font-weight: 600; letter-spacing: .18em;
+    text-transform: uppercase; color: rgba(255,255,255,.75);
+    margin: 24px 0 10px; border-bottom: 1px solid rgba(255,45,85,.22);
+    padding-bottom: 6px;
+  }
+  #settings label { display: block; font-size: 12.5px; color: rgba(255,255,255,.65); margin: 10px 0 5px; }
+  #settings input[type="password"], #settings select {
+    width: 100%; box-sizing: border-box;
+    background: rgba(255,255,255,.06); color: #fff;
+    border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
+    padding: 8px 10px; font-size: 13.5px; outline: none; font-family: inherit;
+  }
+  #settings input[type="password"]:focus, #settings select:focus { border-color: rgba(255,45,85,.8); }
+  #settings select option { background: #14101a; }
+  .provTabs { display: flex; gap: 6px; }
+  .provTabs button {
+    flex: 1; padding: 8px 4px; font-size: 12.5px; cursor: pointer;
+    background: rgba(255,255,255,.05); color: rgba(255,255,255,.7);
+    border: 1px solid rgba(255,255,255,.16); border-radius: 6px; font-family: inherit;
+  }
+  .provTabs button.active {
+    background: rgba(255,45,85,.20); color: #fff;
+    border-color: #FF2D55; box-shadow: 0 0 10px rgba(255,45,85,.35);
+  }
+  .btnRow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .btnRow .jbtn { opacity: 1; }
+  .btnRow .jbtn.primary { background: rgba(255,45,85,.28); border-color: #FF2D55; }
+  #testResult { font-size: 12.5px; margin-top: 9px; min-height: 16px; color: rgba(255,255,255,.7); }
+  #testResult.ok { color: #7be495; }
+  #testResult.bad { color: #ff8296; }
+  .toggleRow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06);
+  }
+  .toggleRow .tText { font-size: 13.5px; color: rgba(255,255,255,.88); }
+  .toggleRow .tDesc { font-size: 11.5px; color: rgba(255,255,255,.42); margin-top: 2px; max-width: 250px; }
+  .switch { position: relative; width: 42px; height: 23px; flex: none; margin-left: 12px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; cursor: pointer; border-radius: 23px;
+    background: rgba(255,255,255,.14); transition: background .2s;
+  }
+  .slider:before {
+    content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%;
+    left: 3px; top: 3px; background: #cfcfcf; transition: transform .2s, background .2s;
+  }
+  .switch input:checked + .slider { background: rgba(255,45,85,.65); }
+  .switch input:checked + .slider:before { transform: translateX(19px); background: #fff; }
+  input[type="range"] { width: 100%; accent-color: #FF2D55; }
+  #settingsClose {
+    position: absolute; top: 14px; right: 16px;
+    background: none; border: none; color: rgba(255,255,255,.6);
+    font-size: 20px; cursor: pointer; padding: 4px 8px;
+  }
+  #settingsClose:hover { color: #fff; }
+  .hint { font-size: 11.5px; color: rgba(255,255,255,.40); line-height: 1.5; margin-top: 8px; }
+
+  /* ---------- memory viewer ---------- */
+  #memViewer {
+    position: fixed; inset: 0; z-index: 30; display: none;
+    background: rgba(0,0,0,.78);
+    align-items: center; justify-content: center;
+  }
+  #memViewer.show { display: flex; }
+  #memBox {
+    width: 520px; max-width: 90vw; max-height: 76vh; overflow-y: auto;
+    background: rgba(10,6,12,.98); border: 1px solid rgba(255,45,85,.45);
+    border-radius: 10px; padding: 22px 24px; box-sizing: border-box;
+    -webkit-user-select: text; user-select: text;
+  }
+  #memBox h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: .2em; color: #FF5C8A; text-transform: uppercase; }
+  #memBox ul { margin: 0; padding-left: 18px; }
+  #memBox li { font-size: 14px; line-height: 1.55; color: rgba(255,255,255,.88); }
+  #memBox .empty { font-size: 13.5px; color: rgba(255,255,255,.5); }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="clock">
+    <div id="clockTime">00:00</div>
+    <div id="clockDate"></div>
+  </div>
+
+  <div id="reply"></div>
+  <div id="actionLog"></div>
+
+  <div id="camWrap">
+    <video id="camVideo" autoplay playsinline muted></video>
+    <div id="camLabel">Camera</div>
+    <button id="camClose" type="button" title="Close camera">&times;</button>
+  </div>
+  <canvas id="camCanvas" width="512" height="384" style="display:none"></canvas>
+
+  <div id="status">idle</div>
+
+  <div id="chatBar">
+    <input id="chatInput" type="text" placeholder="Type to Jarvis…" autocomplete="off" spellcheck="false">
+    <button id="btnSend" type="button">Send</button>
+  </div>
+
+  <div id="controls">
+    <button id="btnLook" type="button" title="Use the camera (needs the camera permission in Settings)">Look</button>
+    <button id="btnMic" type="button" title="Talk to Jarvis">Mic</button>
+    <button id="btnSettings" type="button" title="Settings">&#9881; Settings</button>
+  </div>
+
+  <!-- ======================= SETTINGS ======================= -->
+  <div id="settings">
+    <button id="settingsClose" type="button" title="Close">&times;</button>
+    <h1>Jarvis</h1>
+    <div class="sub">Settings — everything is saved on this PC only.</div>
+
+    <h2>AI Brain</h2>
+    <label>Choose the AI Jarvis uses:</label>
+    <div class="provTabs">
+      <button type="button" data-prov="gemini">Gemini</button>
+      <button type="button" data-prov="openai">OpenAI</button>
+      <button type="button" data-prov="anthropic">Claude</button>
+    </div>
+    <label id="keyLabel" for="keyInput">API key</label>
+    <input id="keyInput" type="password" placeholder="Paste your API key here" autocomplete="off">
+    <div class="btnRow">
+      <button id="btnSaveKey" type="button" class="jbtn primary">Save key</button>
+      <button id="btnGetKey" type="button" class="jbtn">Get an API key</button>
+      <button id="btnTestKey" type="button" class="jbtn">Test connection</button>
+    </div>
+    <div id="testResult"></div>
+    <div class="hint">Your key is encrypted on this PC (Windows safe storage) and
+      never leaves it except to talk to the AI you picked. It is never put in
+      the app files.</div>
+
+    <h2>Voice</h2>
+    <label for="voiceSelect">Speaking voice</label>
+    <select id="voiceSelect"></select>
+    <label for="rateRange">Speed: <span id="rateVal">1.00</span></label>
+    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="1">
+    <label for="pitchRange">Pitch: <span id="pitchVal">0.90</span></label>
+    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="0.9">
+    <div class="btnRow">
+      <button id="btnVoiceTest" type="button" class="jbtn">Hear this voice</button>
+    </div>
+
+    <h2>Permissions</h2>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Open apps</div>
+        <div class="tDesc">Jarvis can open apps and web pages when you ask.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permApps"><span class="slider"></span></label>
+    </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Mouse &amp; keyboard control</div>
+        <div class="tDesc">Jarvis can type, press keys, move and click the mouse when you ask.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permControl"><span class="slider"></span></label>
+    </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Camera</div>
+        <div class="tDesc">Jarvis can look through the webcam when you ask "what do you see". Nothing is recorded or saved.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permCamera"><span class="slider"></span></label>
+    </div>
+
+    <h2>Memory</h2>
+    <div id="memInfo" style="font-size:13px;color:rgba(255,255,255,.7)">—</div>
+    <div class="btnRow">
+      <button id="btnMemView" type="button" class="jbtn">View memory</button>
+      <button id="btnMemClear" type="button" class="jbtn">Clear memory</button>
+    </div>
+    <div class="hint">Jarvis remembers your conversations and facts you tell
+      him, saved in a file on this PC. Updates to the app never erase it.</div>
+
+    <h2>Keys</h2>
+    <div class="hint">Esc — leave full screen / quit &nbsp;•&nbsp; F11 — full screen
+      &nbsp;•&nbsp; 1/2/3/4 — demo the ring states (idle / listening / thinking / talking)</div>
+  </div>
+
+  <!-- ======================= MEMORY VIEWER ======================= -->
+  <div id="memViewer">
+    <div id="memBox">
+      <h2>What Jarvis remembers</h2>
+      <div id="memList"></div>
+      <div class="btnRow" style="margin-top:16px">
+        <button id="btnMemClose" type="button" class="jbtn primary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
