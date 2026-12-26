@@ -17,7 +17,7 @@
  * saves a PNG. JARVIS_SAMPLE_STL points at a test model for the viewer
  * scenarios.
  */
-const { app, BrowserWindow, ipcMain, shell, safeStorage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
@@ -87,7 +87,13 @@ const DEFAULT_CONFIG = {
   autoListen: true,
   friends: { username: '', list: [] },
   lastBriefingDate: '',
-  lastLearningDate: ''
+  lastLearningDate: '',
+  // v2.4.1: which services are signed in inside Jarvis (the sign-in
+  // itself lives in that service's own persistent Electron session
+  // partition on this PC — never a password in config), and the
+  // chosen camera deviceId ('' = Windows default camera).
+  connections: {},
+  cameraId: ''
 };
 
 let permMigrationDone = false;
@@ -114,7 +120,14 @@ function loadConfig() {
       list: cfg.friends && Array.isArray(cfg.friends.list) ? cfg.friends.list.filter(x => typeof x === 'string').slice(0, 50) : []
     },
     lastBriefingDate: typeof cfg.lastBriefingDate === 'string' ? cfg.lastBriefingDate : '',
-    lastLearningDate: typeof cfg.lastLearningDate === 'string' ? cfg.lastLearningDate : ''
+    lastLearningDate: typeof cfg.lastLearningDate === 'string' ? cfg.lastLearningDate : '',
+    connections: (function () {
+      const out = {};
+      const raw = cfg.connections && typeof cfg.connections === 'object' ? cfg.connections : {};
+      for (const k of Object.keys(raw)) if (raw[k]) out[k] = true;
+      return out;
+    })(),
+    cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : ''
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
@@ -250,8 +263,10 @@ function publicState() {
     led: cfg.led,
     projectFolder: cfg.projectFolder,
     memory: { facts: mem.facts.length, history: mem.history.length, log: mem.log.length },
-    autoListen: cfg.autoListen,
+    autoListen: cfg.autoListen !== false,
     friends: cfg.friends,
+    connections: cfg.connections,
+    cameraId: cfg.cameraId,
     briefing: briefingForRenderer
   };
 }
@@ -436,6 +451,11 @@ async function executeTool(name, args, cfg) {
       if (!perms.apps) return deny('opening apps');
       notifyMini(true);
       notifyAction('Opening web page…');
+      const svcSite = serviceForUrl(args.url);
+      if (svcSite && isConnected(svcSite)) {
+        openServiceWindow(svcSite, String(args.url));
+        return { result: 'Opened ' + SERVICES[svcSite].label + ' inside Jarvis.' };
+      }
       const r = await control.openUrl(args.url);
       return { result: r.result };
     }
@@ -640,6 +660,227 @@ ipcMain.handle('jarvis:set-city', (_e, city) => {
   return publicState();
 });
 
+// ------------------------------------------------- connections (v2.4.1)
+// Connect really connects INSIDE Jarvis: each service gets its own
+// Electron BrowserWindow with its own persistent session partition
+// (persist:jarvis-<service>), so the user signs in on the official
+// login page himself and the sign-in stays in Jarvis on this PC only.
+// Jarvis never sees, types, or stores a password — config only keeps a
+// true/false "connected" flag per service. Disconnect wipes that
+// partition's cookies/storage; Reconnect wipes then opens login again
+// so he can switch email/username. Honest limit: no background DM or
+// email alerts are promised.
+const SERVICES = {
+  instagram: {
+    label: 'Instagram',
+    loginUrl: 'https://www.instagram.com/accounts/login/',
+    homeUrl: 'https://www.instagram.com/',
+    domains: ['instagram.com'],
+    authCookies: ['sessionid', 'ds_user_id'],
+    // Logged-out instagram.com/ redirects to /accounts/login/, so the
+    // feed root (or direct inbox) outside login/challenge = signed in.
+    successUrl: /^https:\/\/(www\.)?instagram\.com\/(direct\/.*)?(\?.*)?$/i
+  },
+  tiktok: {
+    label: 'TikTok',
+    loginUrl: 'https://www.tiktok.com/login',
+    homeUrl: 'https://www.tiktok.com/',
+    domains: ['tiktok.com'],
+    authCookies: ['sessionid', 'sid_tt', 'sessionid_ss'],
+    // TikTok's home page works logged out, so URL alone proves
+    // nothing — only an auth cookie (or the profile/inbox pages) does.
+    successUrl: /^https:\/\/(www\.)?tiktok\.com\/(@|inbox|upload)/i
+  },
+  youtube: {
+    label: 'YouTube',
+    loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F',
+    homeUrl: 'https://www.youtube.com/',
+    domains: ['youtube.com', 'google.com'],
+    authCookies: ['LOGIN_INFO', 'SID', 'HSID', 'SSID'],
+    successUrl: null // home works logged out; cookie decides
+  },
+  x: {
+    label: 'X (Twitter)',
+    loginUrl: 'https://x.com/i/flow/login',
+    homeUrl: 'https://x.com/home',
+    domains: ['x.com', 'twitter.com'],
+    authCookies: ['auth_token'],
+    successUrl: /^https:\/\/(www\.)?(x|twitter)\.com\/(home|notifications|messages|explore)(\/|\?|$)/i
+  },
+  facebook: {
+    label: 'Facebook',
+    loginUrl: 'https://www.facebook.com/login',
+    homeUrl: 'https://www.facebook.com/',
+    domains: ['facebook.com'],
+    authCookies: ['c_user'],
+    successUrl: null // logged-out root shows a login form; cookie decides
+  },
+  gmail: {
+    label: 'Gmail',
+    loginUrl: 'https://accounts.google.com/ServiceLogin?service=mail&continue=https%3A%2F%2Fmail.google.com%2Fmail%2F',
+    homeUrl: 'https://mail.google.com/mail/u/0/#inbox',
+    domains: ['mail.google.com', 'google.com'],
+    authCookies: ['SID', 'HSID', 'SSID'],
+    successUrl: /^https:\/\/mail\.google\.com\/mail\//i
+  },
+  calendar: {
+    label: 'Google Calendar',
+    loginUrl: 'https://accounts.google.com/ServiceLogin?service=cl&continue=https%3A%2F%2Fcalendar.google.com%2Fcalendar%2F',
+    homeUrl: 'https://calendar.google.com/calendar/u/0/r',
+    domains: ['calendar.google.com', 'google.com'],
+    authCookies: ['SID', 'HSID', 'SSID'],
+    successUrl: /^https:\/\/calendar\.google\.com\/calendar\//i
+  }
+};
+// "open X" names that mean a connected service.
+const SERVICE_ALIASES = {
+  instagram: 'instagram', tiktok: 'tiktok', youtube: 'youtube',
+  x: 'x', twitter: 'x', facebook: 'facebook', gmail: 'gmail',
+  calendar: 'calendar', 'google calendar': 'calendar'
+};
+const serviceWindows = {}; // site -> BrowserWindow (one per service)
+
+function serviceSession(site) {
+  return session.fromPartition('persist:jarvis-' + site);
+}
+function isConnected(site) {
+  return !!loadConfig().connections[site];
+}
+function setConnected(site, on) {
+  const cfg = loadConfig();
+  if (!!cfg.connections[site] === !!on) return;
+  if (on) cfg.connections[site] = true;
+  else delete cfg.connections[site];
+  saveConfig(cfg);
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('jarvis:connections', publicState());
+  }
+}
+function isLoginUrl(url) {
+  return /accounts\.google\.com|service ?login|\/login\b|\/accounts\/login|\/i\/flow\/login|\/challenge|\/checkpoint|\/signin|oauth|\/auth\b/i.test(String(url || ''));
+}
+// Signed in = an auth cookie for the service exists in its partition,
+// or the window landed on a page only a signed-in user reaches.
+async function detectSignedIn(site, url) {
+  const svc = SERVICES[site];
+  if (!svc) return false;
+  if (url && !isLoginUrl(url) && svc.successUrl && svc.successUrl.test(url)) return true;
+  try {
+    const cookies = await serviceSession(site).cookies.get({});
+    return cookies.some(c =>
+      svc.authCookies.indexOf(c.name) >= 0 &&
+      svc.domains.some(d => String(c.domain || '').replace(/^\./, '').endsWith(d)));
+  } catch (e) {
+    return false;
+  }
+}
+async function checkServiceWindow(site, url) {
+  if (await detectSignedIn(site, url)) { setConnected(site, true); return; }
+  // Landed back on a login page with no auth cookie left = signed out
+  // inside the window, so the button flips back to Connect.
+  if (url && isLoginUrl(url) && isConnected(site)) setConnected(site, false);
+}
+function openServiceWindow(site, startUrl) {
+  const svc = SERVICES[site];
+  if (!svc) return null;
+  const existing = serviceWindows[site];
+  if (existing && !existing.isDestroyed()) {
+    if (startUrl) existing.loadURL(startUrl).catch(() => {});
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return existing;
+  }
+  const w = new BrowserWindow({
+    width: 1100,
+    height: 800,
+    title: 'Jarvis — ' + svc.label,
+    autoHideMenuBar: true,
+    backgroundColor: '#000000',
+    webPreferences: {
+      partition: 'persist:jarvis-' + site,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true
+    }
+  });
+  serviceWindows[site] = w;
+  // Auth popups (Google etc.) stay inside Jarvis with the same
+  // partition; anything non-web is refused.
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520, height: 720, autoHideMenuBar: true,
+          webPreferences: {
+            partition: 'persist:jarvis-' + site,
+            nodeIntegration: false, contextIsolation: true, sandbox: true
+          }
+        }
+      };
+    }
+    return { action: 'deny' };
+  });
+  const onNav = (_e, url) => { checkServiceWindow(site, url); };
+  w.webContents.on('did-navigate', onNav);
+  w.webContents.on('did-navigate-in-page', onNav);
+  w.webContents.on('did-finish-load', () => checkServiceWindow(site, w.webContents.getURL()));
+  w.on('closed', () => {
+    // Closed before sign-in finished: button stays "Connect".
+    if (serviceWindows[site] === w) delete serviceWindows[site];
+    checkServiceWindow(site, '');
+  });
+  w.loadURL(startUrl || svc.homeUrl).catch(() => {});
+  return w;
+}
+// Connect button / "open X" when not connected: official login inside
+// Jarvis. Already connected: open the service home in its window.
+function connectService(site) {
+  const svc = SERVICES[site];
+  if (!svc) return { ok: false, connected: false };
+  const connected = isConnected(site);
+  openServiceWindow(site, connected ? svc.homeUrl : svc.loginUrl);
+  return { ok: true, connected: connected, state: publicState() };
+}
+async function clearServiceSession(site) {
+  const ses = serviceSession(site);
+  try { await ses.clearStorageData(); } catch (e) { /* best effort */ }
+  try { await ses.clearCache(); } catch (e) { /* best effort */ }
+}
+async function disconnectService(site) {
+  if (!SERVICES[site]) return { ok: false, state: publicState() };
+  const w = serviceWindows[site];
+  if (w && !w.isDestroyed()) w.close();
+  delete serviceWindows[site];
+  await clearServiceSession(site);
+  setConnected(site, false);
+  return { ok: true, connected: false, state: publicState() };
+}
+async function reconnectService(site) {
+  const svc = SERVICES[site];
+  if (!svc) return { ok: false, state: publicState() };
+  const w = serviceWindows[site];
+  if (w && !w.isDestroyed()) w.close();
+  delete serviceWindows[site];
+  await clearServiceSession(site);
+  setConnected(site, false);
+  openServiceWindow(site, svc.loginUrl);
+  return { ok: true, connected: false, state: publicState() };
+}
+// If the AI asks to open a connected service's site, keep it inside
+// Jarvis instead of the external browser.
+function serviceForUrl(url) {
+  let host = '';
+  try { host = new URL(String(url || '')).hostname.replace(/^www\./, ''); } catch (e) { return null; }
+  const map = {
+    'instagram.com': 'instagram', 'tiktok.com': 'tiktok',
+    'youtube.com': 'youtube', 'x.com': 'x', 'twitter.com': 'x',
+    'facebook.com': 'facebook', 'mail.google.com': 'gmail',
+    'calendar.google.com': 'calendar'
+  };
+  return map[host] || null;
+}
+
 // Direct "open X" from a chat message — no AI key needed. Known site
 // names go to the browser; anything else is tried as a PC app.
 const KNOWN_SITES = {
@@ -675,6 +916,18 @@ ipcMain.handle('jarvis:open', async (_e, target) => {
   notifyMini(true);
   notifyAction('Opening ' + t + '…');
   const key = t.toLowerCase().replace(/[.!\s]+$/, '');
+  // Connected services open inside Jarvis (their own signed-in
+  // window); not connected yet opens the Connect login flow instead.
+  const svcSite = SERVICE_ALIASES[key];
+  if (svcSite) {
+    const was = isConnected(svcSite);
+    connectService(svcSite);
+    return {
+      result: was
+        ? 'Opening ' + SERVICES[svcSite].label + ' inside Jarvis.'
+        : 'Opening the ' + SERVICES[svcSite].label + ' login inside Jarvis — sign in there and it stays connected.'
+    };
+  }
   if (KNOWN_SITES[key]) {
     const r = await control.openUrl(KNOWN_SITES[key]);
     return { result: r.result };
@@ -788,23 +1041,20 @@ ipcMain.handle('jarvis:pick-folder', async () => {
   return publicState();
 });
 
-// Connections: each button opens the official login page in the user's
-// own browser. He signs in himself — Jarvis never sees or types a
-// password. After that, the open/control tools work the signed-in sites.
-const CONNECT_URLS = {
-  instagram: 'https://www.instagram.com/accounts/login/',
-  tiktok: 'https://www.tiktok.com/login',
-  youtube: 'https://accounts.google.com/ServiceLogin?service=youtube',
-  x: 'https://x.com/i/flow/login',
-  facebook: 'https://www.facebook.com/login',
-  gmail: 'https://mail.google.com',
-  calendar: 'https://calendar.google.com'
-};
-ipcMain.handle('jarvis:open-connect', async (_e, site) => {
-  const url = CONNECT_URLS[String(site || '')];
-  if (!url) return { ok: false };
-  await shell.openExternal(url);
-  return { ok: true };
+// Connections (v2.4.1): Connect opens the official login inside a
+// Jarvis window with that service's own persistent session — he signs
+// in himself, Jarvis never sees or types a password, and the button
+// flips to Disconnect (+ Reconnect / switch account) once signed in.
+ipcMain.handle('jarvis:open-connect', async (_e, site) => connectService(String(site || '')));
+ipcMain.handle('jarvis:disconnect-connect', async (_e, site) => disconnectService(String(site || '')));
+ipcMain.handle('jarvis:reconnect-connect', async (_e, site) => reconnectService(String(site || '')));
+
+// Camera picker (v2.4.1): chosen deviceId, '' = Windows default.
+ipcMain.handle('jarvis:save-camera', (_e, deviceId) => {
+  const cfg = loadConfig();
+  cfg.cameraId = String(deviceId || '').slice(0, 300);
+  saveConfig(cfg);
+  return publicState();
 });
 
 ipcMain.handle('jarvis:open-quest', async () => {

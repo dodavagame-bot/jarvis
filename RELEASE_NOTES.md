@@ -1,3 +1,51 @@
+# Jarvis v2.4.1 — Release Notes
+
+Connections now really connect inside Jarvis, you hear each voice when
+you pick it, and you can choose your camera.
+
+## NEW in v2.4.1
+
+### Connections really connect (Settings → Connections)
+- Instagram, TikTok, YouTube, X, Facebook, Gmail and Google Calendar:
+  tap Connect and the real login page opens inside a Jarvis window.
+  You sign in yourself — Jarvis never sees or types your password, and
+  there are no email/password boxes in Settings.
+- When you are signed in, the button changes to **Disconnect** with
+  "Connected ✓" next to the name. Disconnect signs that service out
+  of Jarvis completely.
+- **Reconnect / switch account** appears when connected: it clears
+  the old sign-in and opens login again, so you can switch to a
+  different email or username.
+- Say "open Instagram", "open Gmail" or "open Calendar" and it opens
+  inside Jarvis, already signed in. Not connected yet? It opens the
+  login instead.
+- Your sign-in stays in Jarvis on this PC only — a friend who installs
+  Jarvis signs in with their own accounts. Honest note: background
+  message/email alerts are still not promised; the apps only allow
+  that through their own developer systems.
+- Closing the login window before you finish signing in is fine — the
+  button just stays on Connect.
+
+### Hear the voice when you pick it (Settings → Voice)
+- Pick a different voice and Jarvis speaks a sample right away:
+  "Hello, I am Jarvis. This is my voice."
+- Moving the Speed or Pitch sliders plays a sample too, so you can
+  hear the change before you keep it.
+
+### Choose your camera (Settings → Talk & Look)
+- A camera list shows every camera connected to your laptop. Pick
+  one and Jarvis uses it when you say "open camera".
+- Plug in a new camera and tap "Refresh camera list". If your picked
+  camera is unplugged, Jarvis falls back to the default camera.
+
+## Still to prove on a real Windows PC
+Signing in to each service inside Jarvis, Disconnect/Reconnect
+switching accounts, the voice sample on your Windows voices, and the
+camera list with your real cameras are verified by code here — final
+proof is using them on the ThinkCentre. Tell Jarvis what breaks.
+
+---
+
 # Jarvis v2.4.0 — Release Notes
 
 Jarvis now listens by himself, talks to your friends' Jarvis, and

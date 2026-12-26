@@ -356,6 +356,8 @@
   }
   .connRow .cName { font-size: 13.5px; color: rgba(255,255,255,.88); }
   .connRow .jbtn { opacity: 1; }
+  .connRow .cStatus { font-size: 11.5px; color: #7ee2a0; margin-left: 8px; }
+  .connBtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
   /* ---------- memory viewer ---------- */
   #memViewer {
@@ -507,19 +509,21 @@
       who wants their Jarvis to look different.</div>
 
     <h2>Connections</h2>
-    <div class="connRow"><span class="cName">Instagram</span><button type="button" class="jbtn" data-connect="instagram">Connect</button></div>
-    <div class="connRow"><span class="cName">TikTok</span><button type="button" class="jbtn" data-connect="tiktok">Connect</button></div>
-    <div class="connRow"><span class="cName">YouTube</span><button type="button" class="jbtn" data-connect="youtube">Connect</button></div>
-    <div class="connRow"><span class="cName">X (Twitter)</span><button type="button" class="jbtn" data-connect="x">Connect</button></div>
-    <div class="connRow"><span class="cName">Facebook</span><button type="button" class="jbtn" data-connect="facebook">Connect</button></div>
-    <div class="connRow"><span class="cName">Gmail</span><button type="button" class="jbtn" data-connect="gmail">Connect</button></div>
-    <div class="connRow"><span class="cName">Google Calendar</span><button type="button" class="jbtn" data-connect="calendar">Connect</button></div>
-    <div class="hint">Connect opens the real login page in your browser — you
-      sign in yourself (Jarvis never sees your password). After that, just
-      say "open Instagram" or "open TikTok" and Jarvis works the site with
-      your mouse and keyboard. Heads-up: message alerts in the background
-      are not part of this — the apps only allow that through their own
-      developer systems.</div>
+    <div class="connRow"><span class="cName">Instagram<span class="cStatus" data-conn-status="instagram"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="instagram">Connect</button><button type="button" class="jbtn" data-reconnect="instagram" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">TikTok<span class="cStatus" data-conn-status="tiktok"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="tiktok">Connect</button><button type="button" class="jbtn" data-reconnect="tiktok" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">YouTube<span class="cStatus" data-conn-status="youtube"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="youtube">Connect</button><button type="button" class="jbtn" data-reconnect="youtube" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">X (Twitter)<span class="cStatus" data-conn-status="x"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="x">Connect</button><button type="button" class="jbtn" data-reconnect="x" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Facebook<span class="cStatus" data-conn-status="facebook"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="facebook">Connect</button><button type="button" class="jbtn" data-reconnect="facebook" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Gmail<span class="cStatus" data-conn-status="gmail"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="gmail">Connect</button><button type="button" class="jbtn" data-reconnect="gmail" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Google Calendar<span class="cStatus" data-conn-status="calendar"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="calendar">Connect</button><button type="button" class="jbtn" data-reconnect="calendar" hidden>Reconnect / switch account</button></span></div>
+    <div class="hint">Connect opens the real login page inside Jarvis —
+      you sign in yourself (Jarvis never sees your password). When you
+      are signed in, the button changes to Disconnect, and Reconnect /
+      switch account lets you change to a different email or username.
+      Your sign-in stays in Jarvis on this PC only. Say "open Instagram"
+      or "open Gmail" and it opens here, already signed in. Heads-up:
+      message alerts in the background are not part of this — the apps
+      only allow that through their own developer systems.</div>
 
     <h2>Friends Talk</h2>
     <label for="friendUsernameInput">Your username (only share it with friends)</label>
@@ -551,6 +555,15 @@
     <div class="hint" id="listenHint">Listening starts by itself. If voice
       typing is not available in this app, the ring still reacts to your
       voice and typing always works.</div>
+    <label for="cameraSelect">Camera Jarvis looks through</label>
+    <select id="cameraSelect">
+      <option value="">Default camera</option>
+    </select>
+    <div class="btnRow">
+      <button id="btnCameraRefresh" type="button" class="jbtn">Refresh camera list</button>
+    </div>
+    <div class="hint" id="cameraHint">Pick which camera Jarvis uses when you
+      say "open camera". If you plug in a new camera, tap Refresh.</div>
 
     <h2>Voice</h2>
     <label for="voiceSelect">Speaking voice</label>
@@ -564,7 +577,8 @@
     </div>
     <div class="hint">On first run Jarvis automatically picks the most
       natural voice Windows offers (the "Natural" voices first). Pick a
-      different one here any time.</div>
+      different one here and Jarvis speaks a sample right away so you can
+      hear it. Moving Speed or Pitch plays a sample too.</div>
 
     <h2>Weather</h2>
     <label for="cityInput">Your city (for weather answers)</label>

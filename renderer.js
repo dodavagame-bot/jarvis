@@ -68,6 +68,7 @@
 
   var appState = null; // last publicState() from main
   var voiceCfg = { name: '', rate: 0.98, pitch: 1.0 };
+  var selectedCameraId = ''; // v2.4.1 camera picker ('' = default)
 
   // info-panel + mini-mode animation state
   var emblemAlpha = 1, emblemTarget = 1;
@@ -992,7 +993,16 @@
   function startCamera() {
     if (camStream) return Promise.resolve(true);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
-    return navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false })
+    var base = { width: 1280, height: 720 };
+    var withId = selectedCameraId
+      ? { width: 1280, height: 720, deviceId: { exact: selectedCameraId } }
+      : base;
+    return navigator.mediaDevices.getUserMedia({ video: withId, audio: false })
+      .catch(function () {
+        // Chosen camera unplugged/gone: fall back to the default one.
+        if (!selectedCameraId) throw new Error('no camera');
+        return navigator.mediaDevices.getUserMedia({ video: base, audio: false });
+      })
       .then(function (stream) {
         camStream = stream;
         camVideo.srcObject = stream;
@@ -2015,6 +2025,12 @@
     if (autoEl) autoEl.checked = autoListenWanted;
     if (autoListenWanted) startAutoListen(); else stopAutoListen();
     renderFriends(s.friends);
+    renderConnections(s.connections);
+    if (typeof s.cameraId === 'string') {
+      selectedCameraId = s.cameraId;
+      var camSel = document.getElementById('cameraSelect');
+      if (camSel && camSel.value !== selectedCameraId) camSel.value = selectedCameraId;
+    }
     friendsConnect();
     if (s.briefing && s.briefing.show && !briefingShown && s.setup && s.setup.done) {
       briefingShown = true;
@@ -2044,6 +2060,7 @@
     if (settingsEl.classList.contains('open')) closeSettings();
     else {
       openSettings();
+      refreshCameraList(false);
       if (API) API.getState().then(applyState).catch(function () { /* keep last state */ });
     }
   });
@@ -2087,14 +2104,130 @@
     if (API && API.pickBgImage) API.pickBgImage().then(applyState).catch(function () {});
   });
 
-  // ---- connections ----
+  // ---- connections (v2.4.1: real sign-in inside Jarvis) ----
+  var CONN_LABELS = {
+    instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube',
+    x: 'X (Twitter)', facebook: 'Facebook', gmail: 'Gmail',
+    calendar: 'Google Calendar'
+  };
+  function renderConnections(connections) {
+    var conns = connections || {};
+    document.querySelectorAll('[data-connect]').forEach(function (b) {
+      var site = b.getAttribute('data-connect');
+      b.textContent = conns[site] ? 'Disconnect' : 'Connect';
+    });
+    document.querySelectorAll('[data-reconnect]').forEach(function (b) {
+      b.hidden = !conns[b.getAttribute('data-reconnect')];
+    });
+    document.querySelectorAll('[data-conn-status]').forEach(function (el) {
+      el.textContent = conns[el.getAttribute('data-conn-status')] ? 'Connected ✓' : '';
+    });
+  }
   document.querySelectorAll('[data-connect]').forEach(function (b) {
     b.addEventListener('click', function () {
       var site = b.getAttribute('data-connect');
-      showAction('Opening the ' + site + ' login page in your browser…');
-      if (API && API.openConnect) API.openConnect(site);
+      var label = CONN_LABELS[site] || site;
+      var connected = !!(appState && appState.connections && appState.connections[site]);
+      if (!API) { showAction('Connections are not available in this preview'); return; }
+      if (connected) {
+        showAction('Disconnecting ' + label + '…');
+        if (API.disconnectConnect) {
+          API.disconnectConnect(site).then(function (res) {
+            if (res && res.state) applyState(res.state);
+            showAction(label + ' disconnected');
+          }).catch(function () { showAction('Could not disconnect ' + label); });
+        }
+      } else {
+        showAction('Opening the ' + label + ' login inside Jarvis — sign in there…');
+        if (API.openConnect) {
+          API.openConnect(site).then(function (res) {
+            if (res && res.state) applyState(res.state);
+          }).catch(function () { /* window may still open */ });
+        }
+      }
     });
   });
+  document.querySelectorAll('[data-reconnect]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var site = b.getAttribute('data-reconnect');
+      var label = CONN_LABELS[site] || site;
+      if (!API || !API.reconnectConnect) return;
+      showAction('Reconnecting ' + label + ' — sign in with the other account…');
+      API.reconnectConnect(site).then(function (res) {
+        if (res && res.state) applyState(res.state);
+      }).catch(function () { /* window may still open */ });
+    });
+  });
+  if (API && API.onConnections) {
+    API.onConnections(function (s) { if (s) applyState(s); });
+  }
+
+  // ---- camera picker (v2.4.1) ----
+  var cameraSelect = document.getElementById('cameraSelect');
+  var cameraHint = document.getElementById('cameraHint');
+  function refreshCameraList(askPermission) {
+    if (!cameraSelect) return Promise.resolve();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      if (cameraHint) cameraHint.textContent = 'No camera list available on this PC.';
+      return Promise.resolve();
+    }
+    var list = function () {
+      return navigator.mediaDevices.enumerateDevices().then(function (devices) {
+        var cams = devices.filter(function (d) { return d.kind === 'videoinput'; });
+        var keep = selectedCameraId;
+        cameraSelect.innerHTML = '';
+        var def = document.createElement('option');
+        def.value = ''; def.textContent = 'Default camera';
+        cameraSelect.appendChild(def);
+        cams.forEach(function (d, i) {
+          var opt = document.createElement('option');
+          opt.value = d.deviceId;
+          opt.textContent = d.label || ('Camera ' + (i + 1));
+          cameraSelect.appendChild(opt);
+        });
+        var ids = cams.map(function (d) { return d.deviceId; });
+        cameraSelect.value = (keep && ids.indexOf(keep) >= 0) ? keep : '';
+        if (cameraHint) {
+          cameraHint.textContent = !cams.length
+            ? 'No camera found. Plug one in, then tap Refresh.'
+            : (cams[0].label
+              ? 'Pick which camera Jarvis uses when you say "open camera".'
+              : 'Tap Refresh and allow the camera once to see camera names.');
+        }
+      }).catch(function () { /* keep current list */ });
+    };
+    if (askPermission && navigator.mediaDevices.getUserMedia) {
+      // One brief permission ask (only when he taps Refresh) so Windows
+      // reveals real camera names; the stream stops right away.
+      return navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+        .then(function (stream) {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          return list();
+        })
+        .catch(function () { return list(); });
+    }
+    return list();
+  }
+  if (cameraSelect) {
+    cameraSelect.addEventListener('change', function () {
+      selectedCameraId = cameraSelect.value || '';
+      if (API && API.saveCamera) API.saveCamera(selectedCameraId).then(applyState).catch(function () {});
+      showAction(selectedCameraId ? 'Camera saved' : 'Using the default camera');
+      if (cameraMode) { // switch live feed to the newly picked camera
+        stopCamera();
+        startCamera().then(function (ok) {
+          if (!ok) showAction('That camera could not be opened — using default');
+        });
+      }
+    });
+  }
+  var btnCameraRefresh = document.getElementById('btnCameraRefresh');
+  if (btnCameraRefresh) {
+    btnCameraRefresh.addEventListener('click', function () { refreshCameraList(true); });
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', function () { refreshCameraList(false); });
+  }
 
   // ---- v2.4 friends talk + auto-listen ----
   var friendsResult = document.getElementById('friendsResult');
@@ -2215,6 +2348,11 @@
     });
   });
 
+  function previewVoice() {
+    // speak() cancels any prior speech first, and uses voiceCfg
+    // (selected voice + rate + pitch) — exactly what he will hear.
+    speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice.');
+  }
   function saveVoiceFromUi() {
     voiceCfg = {
       name: voiceSelect.value || '',
@@ -2225,11 +2363,33 @@
     pitchVal.textContent = voiceCfg.pitch.toFixed(2);
     if (API) API.saveVoice(voiceCfg).then(applyState).catch(function () { /* ignore */ });
   }
-  voiceSelect.addEventListener('change', saveVoiceFromUi);
-  rateRange.addEventListener('input', saveVoiceFromUi);
-  pitchRange.addEventListener('input', saveVoiceFromUi);
+  // Picking a different voice speaks a sample right away.
+  voiceSelect.addEventListener('change', function () {
+    saveVoiceFromUi();
+    previewVoice();
+  });
+  // Sliders: update labels live, then save + preview once he stops
+  // dragging (debounced, so it does not talk over itself).
+  var voicePreviewTimer = null;
+  function onVoiceSlider() {
+    voiceCfg = {
+      name: voiceSelect.value || '',
+      rate: parseFloat(rateRange.value) || 0.98,
+      pitch: parseFloat(pitchRange.value) || 1.0
+    };
+    rateVal.textContent = voiceCfg.rate.toFixed(2);
+    pitchVal.textContent = voiceCfg.pitch.toFixed(2);
+    clearTimeout(voicePreviewTimer);
+    voicePreviewTimer = setTimeout(function () {
+      saveVoiceFromUi();
+      previewVoice();
+    }, 600);
+  }
+  rateRange.addEventListener('input', onVoiceSlider);
+  pitchRange.addEventListener('input', onVoiceSlider);
   document.getElementById('btnVoiceTest').addEventListener('click', function () {
-    speak('Hello ' + userTitle + ', this is how I sound.');
+    saveVoiceFromUi();
+    previewVoice();
   });
 
   function savePermsFromUi() {
