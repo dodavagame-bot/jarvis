@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Jarvis</title>
 <style>
+  :root { --acc: 255,45,85; }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: #000; overflow: hidden;
@@ -12,20 +13,23 @@
     -webkit-user-select: none; user-select: none;
     cursor: default; color: #eee;
   }
+  /* the user's own background picture (Settings → Appearance) */
+  #bgImg {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; z-index: 1; display: none;
+  }
   /* z-index above #camFull (3) so the docked mini emblem stays visible
      over the camera feed; the canvas is transparent everywhere except
      the emblem while in mini/camera mode. */
   #scene { position: fixed; inset: 0; display: block; z-index: 4; }
   /* icon-capture mode: emblem only, no UI chrome */
   body.icon #controls, body.icon #chatBar, body.icon #btnUpgrade,
-  body.icon #camFull, body.icon #cards, body.icon #actionLog {
+  body.icon #camFull, body.icon #cards, body.icon #actionLog,
+  body.icon #wizard, body.icon #viewer3d, body.icon #confirmOverlay {
     display: none !important;
   }
 
   /* ---------- info cards (ROSE-style white cards) ---------- */
-  /* When Jarvis answers, the emblem fades out and white-bordered cards
-     show the answer on the black screen. No close button — Jarvis
-     dismisses the cards himself. */
   #cards {
     position: fixed; inset: 0; z-index: 8;
     display: flex; align-items: center; justify-content: center;
@@ -83,7 +87,7 @@
     position: fixed; left: 50%; bottom: 11%;
     transform: translateX(-50%);
     font-size: 13px; letter-spacing: .14em; text-transform: uppercase;
-    color: rgba(255,150,175,.75);
+    color: rgba(var(--acc),.75);
     opacity: 0; transition: opacity .4s ease;
     pointer-events: none; z-index: 4; white-space: nowrap;
   }
@@ -93,20 +97,20 @@
   #btnUpgrade {
     position: fixed; left: 14px; bottom: 12px; z-index: 6;
     background: rgba(255,255,255,.045); color: #fff;
-    border: 1px solid rgba(255,45,85,.38); border-radius: 6px;
+    border: 1px solid rgba(var(--acc),.38); border-radius: 6px;
     font-size: 12.5px; padding: 6px 12px; cursor: pointer;
     opacity: .30; transition: opacity .2s, border-color .2s;
     font-family: inherit;
   }
-  #btnUpgrade:hover { border-color: rgba(255,45,85,.95); opacity: 1; }
+  #btnUpgrade:hover { border-color: rgba(var(--acc),.95); opacity: 1; }
   #btnUpgrade.hasUpdate {
-    opacity: 1; color: #FFD7E0; border-color: #FF2D55;
-    box-shadow: 0 0 12px rgba(255,45,85,.55);
+    opacity: 1; border-color: rgb(var(--acc));
+    box-shadow: 0 0 12px rgba(var(--acc),.55);
   }
   #btnUpgrade .dot {
     display: none; width: 7px; height: 7px; border-radius: 50%;
-    background: #FF2D55; margin-left: 7px; vertical-align: middle;
-    box-shadow: 0 0 8px rgba(255,45,85,.9);
+    background: rgb(var(--acc)); margin-left: 7px; vertical-align: middle;
+    box-shadow: 0 0 8px rgba(var(--acc),.9);
   }
   #btnUpgrade.hasUpdate .dot { display: inline-block; }
 
@@ -117,14 +121,14 @@
   }
   #controls button, .jbtn {
     background: rgba(255,255,255,.045); color: #fff;
-    border: 1px solid rgba(255,45,85,.38); border-radius: 6px;
+    border: 1px solid rgba(var(--acc),.38); border-radius: 6px;
     font-size: 12.5px; padding: 6px 12px; cursor: pointer;
     opacity: .28; transition: opacity .2s, border-color .2s;
     font-family: inherit;
   }
   #controls:hover button { opacity: .9; }
-  #controls button:hover, .jbtn:hover { border-color: rgba(255,45,85,.95); opacity: 1; }
-  #controls button.on { opacity: 1; border-color: #FF2D55; box-shadow: 0 0 10px rgba(255,45,85,.45); }
+  #controls button:hover, .jbtn:hover { border-color: rgba(var(--acc),.95); opacity: 1; }
+  #controls button.on { opacity: 1; border-color: rgb(var(--acc)); box-shadow: 0 0 10px rgba(var(--acc),.45); }
 
   /* ---------- chat bar ---------- */
   #chatBar {
@@ -136,17 +140,17 @@
   #chatInput {
     width: 290px; max-width: 38vw;
     background: rgba(10,4,8,.72); color: #ffe9ee;
-    border: 1px solid rgba(255,45,85,.40); border-radius: 16px;
+    border: 1px solid rgba(var(--acc),.40); border-radius: 16px;
     padding: 5px 12px; font-size: 12.5px; outline: none;
     font-family: inherit; -webkit-user-select: text; user-select: text;
   }
-  #chatInput:focus { border-color: rgba(255,45,85,.9); }
+  #chatInput:focus { border-color: rgba(var(--acc),.9); }
   #chatBar button {
-    background: rgba(255,45,85,.16); color: #ffd7e0;
-    border: 1px solid rgba(255,45,85,.5); border-radius: 16px;
+    background: rgba(var(--acc),.16); color: #ffd7e0;
+    border: 1px solid rgba(var(--acc),.5); border-radius: 16px;
     padding: 5px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
   }
-  #chatBar button:hover { background: rgba(255,45,85,.30); }
+  #chatBar button:hover { background: rgba(var(--acc),.30); }
 
   /* ---------- camera mode (fullscreen feed) ---------- */
   #camFull {
@@ -182,12 +186,107 @@
   }
   #camBar button:hover { background: rgba(255,255,255,.16); }
 
+  /* ---------- first-run wizard ---------- */
+  #wizard {
+    position: fixed; inset: 0; z-index: 40; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.35);
+  }
+  #wizard.show { display: flex; }
+  #wizard .jcard { width: 520px; max-width: 88vw; }
+  #wizardQ {
+    font-size: 24px; font-weight: 300; line-height: 1.35; margin: 2px 0 18px;
+  }
+  .wizChoices { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .wizChoices button {
+    background: rgba(255,255,255,.06); color: #fff;
+    border: 1px solid rgba(255,255,255,.55); border-radius: 4px;
+    font-size: 16px; padding: 10px 22px; cursor: pointer; font-family: inherit;
+  }
+  .wizChoices button:hover { background: rgba(255,255,255,.16); }
+  .wizChoices button.sel {
+    border-color: rgb(var(--acc)); background: rgba(var(--acc),.22);
+    box-shadow: 0 0 12px rgba(var(--acc),.4);
+  }
+  #wizardCustom {
+    width: 100%; box-sizing: border-box;
+    background: rgba(255,255,255,.06); color: #fff;
+    border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
+    padding: 10px 12px; font-size: 15px; outline: none; font-family: inherit;
+    -webkit-user-select: text; user-select: text;
+  }
+  #wizardCustom:focus { border-color: rgba(var(--acc),.85); }
+  #wizardNext {
+    margin-top: 18px; background: rgba(var(--acc),.25); color: #fff;
+    border: 1px solid rgb(var(--acc)); border-radius: 4px;
+    font-size: 14px; letter-spacing: .1em; text-transform: uppercase;
+    padding: 10px 26px; cursor: pointer; font-family: inherit;
+  }
+  #wizardNext:hover { background: rgba(var(--acc),.4); }
+
+  /* ---------- confirm card (destructive actions) ---------- */
+  #confirmOverlay {
+    position: fixed; inset: 0; z-index: 45; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.45);
+  }
+  #confirmOverlay.show { display: flex; }
+  #confirmOverlay .jcard { width: 540px; max-width: 88vw; }
+  #confirmText { font-size: 15.5px; line-height: 1.55; white-space: pre-line; }
+  .confirmRow { display: flex; gap: 12px; margin-top: 20px; }
+  .confirmRow button {
+    flex: 1; padding: 11px 0; font-size: 14px; cursor: pointer;
+    letter-spacing: .12em; text-transform: uppercase; font-family: inherit;
+    border-radius: 4px; color: #fff;
+  }
+  #btnConfirmYes { background: rgba(200,30,60,.35); border: 1px solid #ff4d6d; }
+  #btnConfirmYes:hover { background: rgba(200,30,60,.55); }
+  #btnConfirmNo { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.6); }
+  #btnConfirmNo:hover { background: rgba(255,255,255,.16); }
+
+  /* ---------- 3D viewer ---------- */
+  #viewer3d {
+    position: fixed; inset: 0; z-index: 15; display: none; background: #000;
+  }
+  #viewer3d.show { display: block; }
+  #viewer3d canvas { display: block; }
+  #viewerHead {
+    position: absolute; top: 16px; left: 18px; z-index: 5;
+    font-size: 11px; letter-spacing: .3em; color: rgba(255,255,255,.85);
+    text-transform: uppercase; pointer-events: none;
+    text-shadow: 0 1px 8px rgba(0,0,0,.9);
+  }
+  #viewerName {
+    position: absolute; top: 38px; left: 18px; z-index: 5;
+    font-size: 15px; font-weight: 300; color: rgba(255,255,255,.92);
+    pointer-events: none; text-shadow: 0 1px 8px rgba(0,0,0,.9);
+  }
+  #viewerBar {
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; gap: 8px; z-index: 5; flex-wrap: wrap; justify-content: center;
+    max-width: 94vw;
+  }
+  #viewerBar button {
+    background: rgba(0,0,0,.55); color: #fff;
+    border: 1px solid rgba(255,255,255,.6); border-radius: 4px;
+    font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
+    padding: 8px 14px; cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  #viewerBar button:hover { background: rgba(255,255,255,.16); }
+  #viewerBar button.on { border-color: #4dc3ff; color: #bfe9ff; box-shadow: 0 0 10px rgba(77,195,255,.4); }
+  #viewerMsg {
+    position: absolute; left: 50%; bottom: 122px; transform: translateX(-50%);
+    z-index: 5; font-size: 13.5px; color: rgba(255,255,255,.85);
+    text-shadow: 0 1px 8px rgba(0,0,0,.95); pointer-events: none;
+    max-width: 80vw; text-align: center;
+  }
+
   /* ---------- settings panel ---------- */
   #settings {
     position: fixed; top: 0; right: 0; height: 100%; width: 372px;
     max-width: 92vw; z-index: 20;
     background: rgba(8,5,9,.96);
-    border-left: 1px solid rgba(255,45,85,.35);
+    border-left: 1px solid rgba(var(--acc),.35);
     box-shadow: -18px 0 50px rgba(0,0,0,.7);
     transform: translateX(105%); transition: transform .32s ease;
     overflow-y: auto; padding: 22px 22px 30px;
@@ -197,13 +296,14 @@
   #settings.open { transform: translateX(0); }
   #settings h1 {
     font-size: 17px; font-weight: 600; letter-spacing: .28em;
-    color: #FF5C8A; margin: 0 0 4px; text-transform: uppercase;
+    color: rgb(var(--acc)); margin: 0 0 4px; text-transform: uppercase;
+    filter: brightness(1.35);
   }
   #settings .sub { font-size: 12px; color: rgba(255,255,255,.45); margin-bottom: 18px; }
   #settings h2 {
     font-size: 12px; font-weight: 600; letter-spacing: .18em;
     text-transform: uppercase; color: rgba(255,255,255,.75);
-    margin: 24px 0 10px; border-bottom: 1px solid rgba(255,45,85,.22);
+    margin: 24px 0 10px; border-bottom: 1px solid rgba(var(--acc),.22);
     padding-bottom: 6px;
   }
   #settings label { display: block; font-size: 12.5px; color: rgba(255,255,255,.65); margin: 10px 0 5px; }
@@ -213,24 +313,14 @@
     border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
     padding: 8px 10px; font-size: 13.5px; outline: none; font-family: inherit;
   }
-  #settings input[type="password"]:focus, #settings input[type="text"]:focus, #settings select:focus { border-color: rgba(255,45,85,.8); }
+  #settings input[type="password"]:focus, #settings input[type="text"]:focus, #settings select:focus { border-color: rgba(var(--acc),.8); }
   #settings select option { background: #14101a; }
-  .provTabs { display: flex; gap: 6px; }
-  .provTabs button {
-    flex: 1; padding: 8px 4px; font-size: 12.5px; cursor: pointer;
-    background: rgba(255,255,255,.05); color: rgba(255,255,255,.7);
-    border: 1px solid rgba(255,255,255,.16); border-radius: 6px; font-family: inherit;
-  }
-  .provTabs button.active {
-    background: rgba(255,45,85,.20); color: #fff;
-    border-color: #FF2D55; box-shadow: 0 0 10px rgba(255,45,85,.35);
-  }
   .btnRow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .btnRow .jbtn { opacity: 1; }
-  .btnRow .jbtn.primary { background: rgba(255,45,85,.28); border-color: #FF2D55; }
-  #testResult { font-size: 12.5px; margin-top: 9px; min-height: 16px; color: rgba(255,255,255,.7); }
-  #testResult.ok { color: #7be495; }
-  #testResult.bad { color: #ff8296; }
+  .btnRow .jbtn.primary { background: rgba(var(--acc),.28); border-color: rgb(var(--acc)); }
+  #testResult, .miniResult { font-size: 12.5px; margin-top: 9px; min-height: 16px; color: rgba(255,255,255,.7); }
+  #testResult.ok, .miniResult.ok { color: #7be495; }
+  #testResult.bad, .miniResult.bad { color: #ff8296; }
   .toggleRow {
     display: flex; align-items: center; justify-content: space-between;
     padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06);
@@ -247,9 +337,9 @@
     content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%;
     left: 3px; top: 3px; background: #cfcfcf; transition: transform .2s, background .2s;
   }
-  .switch input:checked + .slider { background: rgba(255,45,85,.65); }
+  .switch input:checked + .slider { background: rgba(var(--acc),.65); }
   .switch input:checked + .slider:before { transform: translateX(19px); background: #fff; }
-  input[type="range"] { width: 100%; accent-color: #FF2D55; }
+  input[type="range"] { width: 100%; accent-color: rgb(var(--acc)); }
   #settingsClose {
     position: absolute; top: 14px; right: 16px;
     background: none; border: none; color: rgba(255,255,255,.6);
@@ -257,6 +347,12 @@
   }
   #settingsClose:hover { color: #fff; }
   .hint { font-size: 11.5px; color: rgba(255,255,255,.40); line-height: 1.5; margin-top: 8px; }
+  .connRow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.06);
+  }
+  .connRow .cName { font-size: 13.5px; color: rgba(255,255,255,.88); }
+  .connRow .jbtn { opacity: 1; }
 
   /* ---------- memory viewer ---------- */
   #memViewer {
@@ -267,17 +363,18 @@
   #memViewer.show { display: flex; }
   #memBox {
     width: 520px; max-width: 90vw; max-height: 76vh; overflow-y: auto;
-    background: rgba(10,6,12,.98); border: 1px solid rgba(255,45,85,.45);
+    background: rgba(10,6,12,.98); border: 1px solid rgba(var(--acc),.45);
     border-radius: 10px; padding: 22px 24px; box-sizing: border-box;
     -webkit-user-select: text; user-select: text;
   }
-  #memBox h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: .2em; color: #FF5C8A; text-transform: uppercase; }
+  #memBox h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: .2em; color: rgb(var(--acc)); filter: brightness(1.35); text-transform: uppercase; }
   #memBox ul { margin: 0; padding-left: 18px; }
   #memBox li { font-size: 14px; line-height: 1.55; color: rgba(255,255,255,.88); }
   #memBox .empty { font-size: 13.5px; color: rgba(255,255,255,.5); }
 </style>
 </head>
 <body>
+  <img id="bgImg" alt="">
   <canvas id="scene"></canvas>
 
   <div id="cards"></div>
@@ -293,6 +390,46 @@
     </div>
   </div>
   <canvas id="camCanvas" width="512" height="384" style="display:none"></canvas>
+
+  <!-- ======================= 3D VIEWER ======================= -->
+  <div id="viewer3d">
+    <div id="viewerHead">3D Viewer</div>
+    <div id="viewerName"></div>
+    <div id="viewerMsg"></div>
+    <div id="viewerBar">
+      <button type="button" data-vstyle="blueprint" class="on">Blueprint</button>
+      <button type="button" data-vstyle="color">Real color</button>
+      <button type="button" data-vstyle="transparent">Transparent</button>
+      <button type="button" data-vstyle="cubes">Cubes</button>
+      <button id="btnViewerOpen" type="button">Open model…</button>
+      <button id="btnViewerFind" type="button">Find models</button>
+      <button id="btnViewerPrint" type="button">Send to printer</button>
+      <button id="btnViewerClose" type="button">Close</button>
+    </div>
+  </div>
+
+  <!-- ======================= FIRST-RUN WIZARD ======================= -->
+  <div id="wizard">
+    <div class="jcard">
+      <div class="cardHead" id="wizardHead">Welcome</div>
+      <div id="wizardQ">What should I call you?</div>
+      <div class="wizChoices" id="wizardChoices"></div>
+      <input id="wizardCustom" type="text" placeholder="Or type your own…" autocomplete="off" spellcheck="false">
+      <button id="wizardNext" type="button">Continue</button>
+    </div>
+  </div>
+
+  <!-- ======================= CONFIRM CARD ======================= -->
+  <div id="confirmOverlay">
+    <div class="jcard">
+      <div class="cardHead">Jarvis is asking first</div>
+      <div id="confirmText"></div>
+      <div class="confirmRow">
+        <button id="btnConfirmYes" type="button">Yes, do it</button>
+        <button id="btnConfirmNo" type="button">No</button>
+      </div>
+    </div>
+  </div>
 
   <button id="btnUpgrade" type="button" title="Check for a newer Jarvis and install it">Upgrade<span class="dot"></span></button>
 
@@ -312,12 +449,9 @@
     <div class="sub">Settings — everything is saved on this PC only.</div>
 
     <h2>AI Brain</h2>
-    <label>Choose the AI Jarvis uses:</label>
-    <div class="provTabs">
-      <button type="button" data-prov="gemini">Gemini</button>
-      <button type="button" data-prov="openai">OpenAI</button>
-      <button type="button" data-prov="anthropic">Claude</button>
-    </div>
+    <label for="provSelect">Choose the AI Jarvis uses:</label>
+    <select id="provSelect"></select>
+    <div class="hint" id="provNote"></div>
     <label id="keyLabel" for="keyInput">API key</label>
     <input id="keyInput" type="password" placeholder="Paste your API key here" autocomplete="off">
     <div class="btnRow">
@@ -326,9 +460,63 @@
       <button id="btnTestKey" type="button" class="jbtn">Test connection</button>
     </div>
     <div id="testResult"></div>
-    <div class="hint">Your key is encrypted on this PC (Windows safe storage) and
-      never leaves it except to talk to the AI you picked. It is never put in
-      the app files.</div>
+    <div class="hint">Eight brains to choose from — if one asks for money, pick
+      another: Groq, OpenRouter and Together have free models. Your key is
+      encrypted on this PC (Windows safe storage) and never leaves it except
+      to talk to the AI you picked. It is never put in the app files.</div>
+
+    <h2>Names &amp; Personality</h2>
+    <label for="userTitleInput">Jarvis calls you</label>
+    <input id="userTitleInput" type="text" placeholder="Sir" autocomplete="off" spellcheck="false">
+    <label for="assistantNameInput">You call Jarvis (this becomes the name on screen)</label>
+    <input id="assistantNameInput" type="text" placeholder="Jarvis" autocomplete="off" spellcheck="false">
+    <label for="talkSelect">Talk amount</label>
+    <select id="talkSelect">
+      <option value="calm">Calm — short answers</option>
+      <option value="normal">Normal — fuller answers</option>
+    </select>
+    <div class="btnRow">
+      <button id="btnSaveNames" type="button" class="jbtn primary">Save names</button>
+    </div>
+
+    <h2>Appearance</h2>
+    <label for="bgSelect">Background behind Jarvis</label>
+    <select id="bgSelect">
+      <option value="grid">Black + faint grid (default)</option>
+      <option value="plain">Plain black</option>
+      <option value="blue">Blue HUD</option>
+      <option value="image">My own picture</option>
+    </select>
+    <div class="btnRow">
+      <button id="btnPickBg" type="button" class="jbtn">Choose a picture…</button>
+    </div>
+    <div class="hint" id="bgImageName">No picture chosen yet.</div>
+    <label for="emblemSelect">Emblem &amp; logo color</label>
+    <select id="emblemSelect">
+      <option value="rose">Rose (default)</option>
+      <option value="blue">Blue</option>
+      <option value="white">White</option>
+      <option value="green">Green</option>
+      <option value="purple">Purple</option>
+      <option value="orange">Orange</option>
+    </select>
+    <div class="hint">Your rose setup stays the default — this is for anyone
+      who wants their Jarvis to look different.</div>
+
+    <h2>Connections</h2>
+    <div class="connRow"><span class="cName">Instagram</span><button type="button" class="jbtn" data-connect="instagram">Connect</button></div>
+    <div class="connRow"><span class="cName">TikTok</span><button type="button" class="jbtn" data-connect="tiktok">Connect</button></div>
+    <div class="connRow"><span class="cName">YouTube</span><button type="button" class="jbtn" data-connect="youtube">Connect</button></div>
+    <div class="connRow"><span class="cName">X (Twitter)</span><button type="button" class="jbtn" data-connect="x">Connect</button></div>
+    <div class="connRow"><span class="cName">Facebook</span><button type="button" class="jbtn" data-connect="facebook">Connect</button></div>
+    <div class="connRow"><span class="cName">Gmail</span><button type="button" class="jbtn" data-connect="gmail">Connect</button></div>
+    <div class="connRow"><span class="cName">Google Calendar</span><button type="button" class="jbtn" data-connect="calendar">Connect</button></div>
+    <div class="hint">Connect opens the real login page in your browser — you
+      sign in yourself (Jarvis never sees your password). After that, just
+      say "open Instagram" or "open TikTok" and Jarvis works the site with
+      your mouse and keyboard. Heads-up: message alerts in the background
+      are not part of this — the apps only allow that through their own
+      developer systems.</div>
 
     <h2>Talk &amp; Look</h2>
     <div class="btnRow">
@@ -362,6 +550,48 @@
       city — live data from Open-Meteo, free, no key needed. Weather works
       even before you add an AI key.</div>
 
+    <h2>Devices</h2>
+    <label for="rokuIpInput">Roku IP address (on your Wi-Fi)</label>
+    <input id="rokuIpInput" type="text" placeholder="e.g. 192.168.1.45" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnRokuSave" type="button" class="jbtn primary">Save devices</button>
+      <button id="btnRokuTest" type="button" class="jbtn">Test Roku</button>
+      <button id="btnRouter" type="button" class="jbtn">Open router page</button>
+    </div>
+    <div class="miniResult" id="rokuResult"></div>
+    <div class="hint">Find the Roku's IP in its Settings → Network → About.
+      Then say "Roku, go home" or "open Netflix on the Roku" — control runs
+      over your Wi-Fi, free, no account or key. "Open router page" opens
+      your router's admin page in the browser (you sign in yourself).</div>
+    <label for="ledNoteInput">LED light — brand / app (note for Jarvis)</label>
+    <input id="ledNoteInput" type="text" placeholder="e.g. Govee strip, Govee Home app" autocomplete="off" spellcheck="false">
+    <label for="ledOnInput">LED light — "turn on" link (only if your light has one)</label>
+    <input id="ledOnInput" type="text" placeholder="http://…" autocomplete="off" spellcheck="false">
+    <label for="ledOffInput">LED light — "turn off" link</label>
+    <input id="ledOffInput" type="text" placeholder="http://…" autocomplete="off" spellcheck="false">
+    <div class="hint">Some lights and smart plugs give you a simple web link
+      that switches them. If yours does, paste the links and Jarvis can say
+      "lights on/off" for real. If it only works inside its phone app, there
+      is no honest link to use — the note above still helps Jarvis know what
+      you have.</div>
+    <div class="btnRow">
+      <button id="btnQuest" type="button" class="jbtn">Open Meta Quest app</button>
+    </div>
+    <div class="hint">Opens the Meta Quest PC app for your Quest 3S if it is
+      installed (Link / casting). Jarvis can also list the devices on your
+      network — ask "what's on my network".</div>
+
+    <h2>Building</h2>
+    <label for="folderInput">Folder where Jarvis builds projects</label>
+    <input id="folderInput" type="text" placeholder="Not set" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnPickFolder" type="button" class="jbtn">Choose folder…</button>
+    </div>
+    <div class="hint">With the Terminal permission on, Jarvis can write code
+      and build apps and websites with you — say "build me a website" and he
+      creates the files here and opens the tools. You always sign in
+      yourself; he never types your passwords.</div>
+
     <h2>Permissions</h2>
     <div class="toggleRow">
       <div>
@@ -384,6 +614,20 @@
       </div>
       <label class="switch"><input type="checkbox" id="permCamera"><span class="slider"></span></label>
     </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Terminal &amp; system</div>
+        <div class="tDesc">Jarvis can run PowerShell commands, write files, read USB/system/network info. Anything destructive asks you Yes/No on screen first.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permSystem"><span class="slider"></span></label>
+    </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Home devices</div>
+        <div class="tDesc">Jarvis can control the Roku, the LED light links, and open the Meta Quest app.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="permDevices"><span class="slider"></span></label>
+    </div>
     <div class="hint">These start ON — you gave Jarvis permission for all of
       them. Turn any of them off here whenever you want to stop him.</div>
 
@@ -394,7 +638,9 @@
       <button id="btnMemClear" type="button" class="jbtn">Clear memory</button>
     </div>
     <div class="hint">Jarvis remembers your conversations and facts you tell
-      him, saved in a file on this PC. Updates to the app never erase it.</div>
+      him, saved in a file on this PC. Updates to the app never erase it.
+      Your memory is yours — if a friend installs Jarvis on their PC, they
+      start with their own empty memory.</div>
 
     <h2>Keys</h2>
     <div class="hint">Esc — leave full screen / quit &nbsp;•&nbsp; F11 — full screen
@@ -412,6 +658,7 @@
     </div>
   </div>
 
+  <script src="three.min.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
