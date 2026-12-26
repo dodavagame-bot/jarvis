@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Jarvis v2 renderer.
+ * Jarvis v2.2 renderer.
  *
  * Display: one canvas + one requestAnimationFrame loop. The detailed HUD
  * emblem is pre-rendered into three offscreen layers (outer / mid / core)
@@ -18,20 +18,15 @@
   // ------------------------------------------------------------ dom ----
   var canvas = document.getElementById('scene');
   var ctx = canvas.getContext('2d');
-  var statusEl = document.getElementById('status');
-  var clockEl = document.getElementById('clock');
-  var clockTimeEl = document.getElementById('clockTime');
-  var clockDateEl = document.getElementById('clockDate');
-  var replyEl = document.getElementById('reply');
+  var cardsEl = document.getElementById('cards');
   var actionEl = document.getElementById('actionLog');
   var chatInput = document.getElementById('chatInput');
   var btnSend = document.getElementById('btnSend');
-  var btnMic = document.getElementById('btnMic');
-  var btnLook = document.getElementById('btnLook');
+  var btnUpgrade = document.getElementById('btnUpgrade');
   var btnSettings = document.getElementById('btnSettings');
   var settingsEl = document.getElementById('settings');
-  var camWrap = document.getElementById('camWrap');
-  var camVideo = document.getElementById('camVideo');
+  var camFull = document.getElementById('camFull');
+  var camVideo = document.getElementById('camVideoFull');
   var camCanvas = document.getElementById('camCanvas');
 
   var params = new URLSearchParams(window.location.search);
@@ -56,22 +51,22 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 1.0, pitch: 0.9 };
+  var voiceCfg = { name: '', rate: 0.98, pitch: 1.0 };
 
-  function setStatus(s) { statusEl.textContent = s; }
+  // info-panel + mini-mode animation state
+  var emblemAlpha = 1, emblemTarget = 1;
+  var miniMode = false, miniT = 0;
 
   window.jarvisState = {
     set: function (s) {
       if (['idle', 'listening', 'thinking', 'talking'].indexOf(s) >= 0) {
         state = s;
-        setStatus(s);
       }
       return state;
     },
     get: function () { return state; },
     states: ['idle', 'listening', 'thinking', 'talking']
   };
-  setStatus(state);
 
   window.addEventListener('keydown', function (e) {
     var tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -311,30 +306,6 @@
     g.beginPath(); g.arc(0, 0, 1.6, 0, Math.PI * 2);
     g.fillStyle = 'rgba(' + ROSE_PALE + ',0.55)'; g.fill();
 
-    // corner brackets on an outer square frame (low opacity)
-    var B = R * 1.66, arm = R * 0.24;
-    g.strokeStyle = 'rgba(' + ROSE_LT + ',0.30)';
-    g.lineWidth = 2;
-    var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    for (var c = 0; c < 4; c++) {
-      var cx = corners[c][0] * B, cy = corners[c][1] * B;
-      g.beginPath();
-      g.moveTo(cx - corners[c][0] * arm, cy);
-      g.lineTo(cx, cy);
-      g.lineTo(cx, cy - corners[c][1] * arm);
-      g.stroke();
-    }
-    // mid-edge ticks on the frame
-    g.strokeStyle = 'rgba(' + ROSE_LT + ',0.25)';
-    g.lineWidth = 1.5;
-    var mids = [[0, -B, 0, -1], [0, B, 0, 1], [-B, 0, -1, 0], [B, 0, 1, 0]];
-    for (var m = 0; m < 4; m++) {
-      g.beginPath();
-      g.moveTo(mids[m][0], mids[m][1]);
-      g.lineTo(mids[m][0] + mids[m][2] * R * 0.09, mids[m][1] + mids[m][3] * R * 0.09);
-      g.stroke();
-    }
-
     // micro dot row under the emblem
     for (var d = 0; d < 25; d++) {
       var dx = -R * 0.80 + (d / 24) * R * 1.60;
@@ -371,7 +342,7 @@
     canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
-    R = Math.min(W, H) * (document.body.classList.contains('icon') ? 0.27 : 0.205);
+    R = Math.min(W, H) * (document.body.classList.contains('icon') ? 0.27 : 0.16);
     buildLayers();
   }
   window.addEventListener('resize', resize);
@@ -400,17 +371,22 @@
   }
 
   // ------------------------------------------------------ JARVIS text --
-  function drawName(cx, cy, p) {
-    var targetW = R * 1.52;
-    var fs = R * 0.40;
+  // Flowing script signature — "Jarvis" in a script typeface (Segoe Script
+  // on Windows), red gradient + glow, stretched slightly wide, swelling
+  // with the pulse. Deliberately NOT block capitals.
+  var NAME_FONT_STACK = '"Segoe Script","Brush Script MT","Segoe Print","Apple Chancery",cursive';
+  function drawName(cx, cy, p, s) {
+    s = s || 1;
+    var word = 'Jarvis';
+    var targetW = R * 1.34 * s;
+    var fs = R * 0.52 * s;
     ctx.save();
-    ctx.font = 'italic 900 ' + fs + 'px "Arial Black","Segoe UI Black","Segoe UI",Arial,sans-serif';
-    var w0 = ctx.measureText('JARVIS').width || 1;
-    fs = fs * (targetW / (w0 * 1.22));
-    ctx.font = 'italic 900 ' + fs + 'px "Arial Black","Segoe UI Black","Segoe UI",Arial,sans-serif';
-    try { ctx.letterSpacing = Math.max(1, fs * 0.03) + 'px'; } catch (e) { /* older engines */ }
-    ctx.translate(cx, cy + R * 0.015);
-    ctx.scale(1.22 * (1 + p * 0.05), 1 + p * 0.05);
+    ctx.font = fs + 'px ' + NAME_FONT_STACK;
+    var w0 = ctx.measureText(word).width || 1;
+    fs = fs * (targetW / (w0 * 1.15));
+    ctx.font = fs + 'px ' + NAME_FONT_STACK;
+    ctx.translate(cx, cy + R * 0.02 * s);
+    ctx.scale(1.15 * (1 + p * 0.05), 1 + p * 0.05);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     var grad = ctx.createLinearGradient(0, -fs * 0.55, 0, fs * 0.60);
@@ -418,14 +394,13 @@
     grad.addColorStop(0.45, '#FF2D55');
     grad.addColorStop(1, '#C40E35');
     ctx.shadowColor = 'rgba(' + ROSE + ',0.85)';
-    ctx.shadowBlur = R * (0.07 + p * 0.08);
-    ctx.lineWidth = Math.max(1, fs * 0.02);
-    ctx.strokeStyle = 'rgba(110,0,24,0.65)';
-    ctx.strokeText('JARVIS', 0, 0);
+    ctx.shadowBlur = R * s * (0.07 + p * 0.08);
+    ctx.lineWidth = Math.max(1, fs * 0.012);
+    ctx.strokeStyle = 'rgba(110,0,24,0.45)';
+    ctx.strokeText(word, 0, 0);
     ctx.fillStyle = grad;
-    ctx.fillText('JARVIS', 0, 0);
+    ctx.fillText(word, 0, 0);
     ctx.restore();
-    try { ctx.letterSpacing = '0px'; } catch (e) { /* ignore */ }
   }
 
   // --------------------------------------------------------- frame -----
@@ -442,13 +417,26 @@
     var glowTarget = state === 'idle' ? 0.35 : (state === 'listening' ? 0.4 + pulse * 0.5 : 0.55 + pulse * 0.45);
     glow += (glowTarget - glow) * 0.08;
 
+    // animate the info-mode fade and the mini-mode docking
+    emblemAlpha += (emblemTarget - emblemAlpha) * 0.07;
+    if (Math.abs(emblemTarget - emblemAlpha) < 0.01) emblemAlpha = emblemTarget;
+    miniT += ((miniMode ? 1 : 0) - miniT) * 0.075;
+    if (Math.abs((miniMode ? 1 : 0) - miniT) < 0.01) miniT = miniMode ? 1 : 0;
+    var ease = miniT * miniT * (3 - 2 * miniT);
+    var ghost = ease > 0.35; // window mostly transparent — desktop shows through
+    var drawAlpha = miniT > 0.02 ? 1 : emblemAlpha;
+
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (ghost) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     ctx.scale(DPR, DPR);
 
-    // faint drifting grid
-    if (gridPattern) {
+    // faint drifting grid (not while the window is transparent)
+    if (gridPattern && !ghost) {
       var gx = (now * 0.004) % 56, gy = (now * 0.0027) % 56;
       ctx.save();
       ctx.translate(-gx, -gy);
@@ -457,19 +445,27 @@
       ctx.restore();
     }
 
-    var cx = W / 2, cy = H / 2;
+    // emblem center: screen center normally, bottom-right dock in mini mode
+    var miniR = R * 0.32;
+    var cx = W / 2 + ((W - miniR * 2.3) - W / 2) * ease;
+    var cy = H / 2 + ((H - miniR * 2.3) - H / 2) * ease;
 
-    // pulse halo
-    var haloR = R * (2.0 + pulse * 0.45);
-    var halo = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, haloR);
-    halo.addColorStop(0, 'rgba(' + ROSE + ',' + (0.10 + glow * 0.15) + ')');
-    halo.addColorStop(0.55, 'rgba(' + ROSE + ',' + (0.04 + glow * 0.06) + ')');
-    halo.addColorStop(1, 'rgba(' + ROSE + ',0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(cx, cy, haloR, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = drawAlpha;
+
+    // pulse halo (not in mini mode)
+    if (!ghost) {
+      var haloR = R * (2.0 + pulse * 0.45);
+      var halo = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, haloR);
+      halo.addColorStop(0, 'rgba(' + ROSE + ',' + (0.10 + glow * 0.15) + ')');
+      halo.addColorStop(0.55, 'rgba(' + ROSE + ',' + (0.04 + glow * 0.06) + ')');
+      halo.addColorStop(1, 'rgba(' + ROSE + ',0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(cx, cy, haloR, 0, Math.PI * 2); ctx.fill();
+    }
 
     // emblem layers
-    var sAll = 1 + pulse * 0.045;
+    var sAll = (1 + pulse * 0.045) * (1 - ease * 0.68);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sAll, sAll);
@@ -505,7 +501,8 @@
     }
     ctx.restore();
 
-    drawName(cx, cy, pulse);
+    drawName(cx, cy, pulse, 1 - ease * 0.68);
+    ctx.restore();
 
     requestAnimationFrame(frame);
   }
@@ -545,21 +542,54 @@
     if (!('speechSynthesis' in window)) return;
     voices = window.speechSynthesis.getVoices() || [];
     populateVoiceSelect();
+    ensureBestVoice();
   }
+  // Most natural voices first — exact names, in priority order.
+  var VOICE_PRIORITY = [
+    'Microsoft Aria Online (Natural)',
+    'Microsoft Jenny Online (Natural)',
+    'Microsoft Guy Online (Natural)',
+    'Google US English',
+    'Microsoft Aria',
+    'Microsoft Jenny',
+    'Microsoft Guy',
+    'Microsoft Zira'
+  ];
   function pickVoice() {
     if (!voices.length) return null;
+    var i, p;
     if (voiceCfg.name) {
-      for (var i = 0; i < voices.length; i++) if (voices[i].name === voiceCfg.name) return voices[i];
+      for (i = 0; i < voices.length; i++) if (voices[i].name === voiceCfg.name) return voices[i];
     }
-    var prefs = [/Aria/i, /Jenny/i, /Guy/i, /Google US English/i, /Natural/i, /Samantha/i];
-    for (var p = 0; p < prefs.length; p++) {
-      for (var j = 0; j < voices.length; j++) {
-        if (prefs[p].test(voices[j].name) && /^en/i.test(voices[j].lang || '')) return voices[j];
+    // exact-name pass
+    for (p = 0; p < VOICE_PRIORITY.length; p++) {
+      for (i = 0; i < voices.length; i++) if (voices[i].name === VOICE_PRIORITY[p]) return voices[i];
+    }
+    // contains pass (some builds append " - English (United States)")
+    for (p = 0; p < VOICE_PRIORITY.length; p++) {
+      for (i = 0; i < voices.length; i++) {
+        if (voices[i].name.indexOf(VOICE_PRIORITY[p]) >= 0) return voices[i];
       }
     }
-    for (var k = 0; k < voices.length; k++) if (/^en[-_]US/i.test(voices[k].lang || '')) return voices[k];
-    for (var m = 0; m < voices.length; m++) if (/^en/i.test(voices[m].lang || '')) return voices[m];
+    for (i = 0; i < voices.length; i++) if (/^en[-_]US/i.test(voices[i].lang || '')) return voices[i];
+    for (i = 0; i < voices.length; i++) if (/^en/i.test(voices[i].lang || '')) return voices[i];
     return voices[0];
+  }
+  // First run (no voice chosen yet): actively select the best available
+  // voice and SAVE the choice, instead of leaving the robotic default.
+  var bestVoiceTried = false;
+  function ensureBestVoice() {
+    if (bestVoiceTried || !voices.length || !appState) return;
+    if (voiceCfg.name) { bestVoiceTried = true; return; }
+    var v = pickVoice();
+    if (!v) return;
+    bestVoiceTried = true;
+    voiceCfg.name = v.name;
+    populateVoiceSelect();
+    if (API) {
+      API.saveVoice(voiceCfg).then(function (s) { if (s) applyState(s); })
+        .catch(function () { /* keep the local choice */ });
+    }
   }
 
   var simTimer = null;
@@ -572,49 +602,89 @@
     }, ms || 2400);
   }
 
+  // Strip markdown symbols and URLs so they are never read aloud.
+  function sanitizeForSpeech(text) {
+    return String(text || '')
+      .replace(/https?:\/\/[^\s)]+/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[*_#`>~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  // Split into sentence chunks so speech flows naturally instead of one
+  // long monotone utterance. Very short fragments merge with the previous.
+  function splitSentences(text) {
+    var parts = text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text];
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      if (!p) continue;
+      if (out.length && out[out.length - 1].length < 40) out[out.length - 1] += ' ' + p;
+      else out.push(p);
+    }
+    return out.length ? out : [text];
+  }
+
+  // Runs when a spoken reply fully ends: the info panel (if open) starts
+  // its dismiss countdown, and mini mode (if active) hands the screen back.
+  function speechFinished() {
+    if (cardsEl.classList.contains('show')) scheduleCardsDismiss(3500);
+    if (miniMode && !cameraMode) setMini(false);
+  }
+
+  var speakToken = 0;
   function speak(text, done) {
     var finish = function () { if (done) done(); };
-    if (!text) { finish(); return; }
+    var clean = sanitizeForSpeech(text);
+    if (!clean) { finish(); return; }
     speaking = true;
+    var my = ++speakToken;
     if ('speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(text);
+        var chunks = splitSentences(clean);
         var v = pickVoice();
-        if (v) u.voice = v;
-        u.rate = voiceCfg.rate || 1.0;
-        u.pitch = voiceCfg.pitch == null ? 0.9 : voiceCfg.pitch;
-        u.onstart = function () { window.jarvisState.set('talking'); };
-        u.onend = function () {
-          speaking = false;
-          if (!busy) window.jarvisState.set('idle');
-          finish();
-        };
-        u.onerror = function () {
-          speaking = false;
-          simulateTalking(1800);
-          setTimeout(finish, 300);
-        };
-        window.speechSynthesis.speak(u);
+        var remaining = chunks.length;
+        chunks.forEach(function (chunk, idx) {
+          var u = new SpeechSynthesisUtterance(chunk);
+          if (v) u.voice = v;
+          u.rate = voiceCfg.rate || 0.98;
+          u.pitch = voiceCfg.pitch == null ? 1.0 : voiceCfg.pitch;
+          if (idx === 0) {
+            u.onstart = function () {
+              if (my === speakToken) window.jarvisState.set('talking');
+            };
+          }
+          var counted = false;
+          var doneChunk = function () {
+            if (counted || my !== speakToken) return;
+            counted = true;
+            remaining--;
+            if (remaining <= 0) {
+              speaking = false;
+              if (!busy) window.jarvisState.set('idle');
+              speechFinished();
+              finish();
+            }
+          };
+          u.onend = doneChunk;
+          u.onerror = doneChunk;
+          window.speechSynthesis.speak(u);
+        });
         setTimeout(function () {
-          if (window.speechSynthesis.speaking && state !== 'talking') window.jarvisState.set('talking');
+          if (my === speakToken && window.speechSynthesis.speaking && state !== 'talking') {
+            window.jarvisState.set('talking');
+          }
         }, 250);
         return;
       } catch (e) { /* fall through */ }
     }
-    simulateTalking(Math.min(6000, 900 + text.length * 45));
-    setTimeout(finish, 400);
+    var dur = Math.min(6000, 900 + clean.length * 45);
+    simulateTalking(dur);
+    setTimeout(function () { speechFinished(); finish(); }, Math.min(dur, 1200));
   }
 
   // ---------------------------------------------------- on-screen text -
-  var replyTimer = null;
-  function showReply(text, holdMs) {
-    replyEl.textContent = text || '';
-    replyEl.classList.add('show');
-    clearTimeout(replyTimer);
-    var hold = holdMs || Math.min(12000, 3200 + (text ? text.length * 55 : 0));
-    replyTimer = setTimeout(function () { replyEl.classList.remove('show'); }, hold);
-  }
   var actionTimer = null;
   function showAction(text) {
     actionEl.textContent = text || '';
@@ -623,41 +693,252 @@
     actionTimer = setTimeout(function () { actionEl.classList.remove('show'); }, 2600);
   }
 
-  // ---------------------------------------------------------- clock ----
-  var clockTimer = null, clockInterval = null;
   function fmtTime(d) {
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
   function fmtDate(d) {
     return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   }
+
+  // ------------------------------------------------------ info cards ---
+  // ROSE-style white cards: when Jarvis answers, the emblem fades out
+  // and one or two white-bordered cards (thin white border, see-through
+  // black, white text, small caps header) show the answer. There is NO
+  // close button — Jarvis dismisses the cards himself: a few seconds
+  // after the spoken answer ends (speechFinished restarts the countdown),
+  // or when a new question arrives.
+  var cardsTimer = null, cardsClockInterval = null, cardsClockEls = null;
+  function stopCardsClock() {
+    if (cardsClockInterval) { clearInterval(cardsClockInterval); cardsClockInterval = null; }
+    cardsClockEls = null;
+  }
+  function buildCard(spec) {
+    var card = document.createElement('div');
+    card.className = 'jcard' + (spec.side ? ' side' : ' main');
+    if (spec.head) {
+      var h = document.createElement('div');
+      h.className = 'cardHead';
+      h.textContent = spec.head;
+      card.appendChild(h);
+    }
+    var big = null;
+    if (spec.big) {
+      big = document.createElement('div');
+      big.className = 'cardBig';
+      big.textContent = spec.big;
+      card.appendChild(big);
+    }
+    var body = null;
+    if (spec.text) {
+      body = document.createElement('div');
+      body.className = 'cardText';
+      body.textContent = spec.text;
+      card.appendChild(body);
+    }
+    return { el: card, big: big, body: body };
+  }
+  function showCards(specs, opts) {
+    opts = opts || {};
+    stopCardsClock();
+    cardsEl.innerHTML = '';
+    var built = [];
+    specs.forEach(function (spec) {
+      var b = buildCard(spec);
+      built.push(b);
+      cardsEl.appendChild(b.el);
+    });
+    cardsEl.classList.add('show');
+    if (!miniMode) emblemTarget = 0;
+    if (opts.clock && built.length) {
+      cardsClockEls = built[0];
+      var tick = function () {
+        var now = new Date();
+        if (cardsClockEls.big) cardsClockEls.big.textContent = fmtTime(now);
+        if (cardsClockEls.body) cardsClockEls.body.textContent = fmtDate(now);
+      };
+      tick();
+      cardsClockInterval = setInterval(tick, 1000);
+    }
+    scheduleCardsDismiss(opts.holdMs || 9000);
+  }
+  function scheduleCardsDismiss(ms) {
+    clearTimeout(cardsTimer);
+    cardsTimer = setTimeout(hideCards, ms);
+  }
+  function hideCards() {
+    clearTimeout(cardsTimer);
+    stopCardsClock();
+    cardsEl.classList.remove('show');
+    if (!miniMode) emblemTarget = 1;
+  }
+  // Deterministic split: a reply with a list / several lines puts the
+  // first line in the main card and the rest in a DETAILS side card; a
+  // long single-block reply splits at a sentence boundary into a MORE
+  // card. Short replies stay in one card. No AI-generated layout.
+  function splitAnswerCards(title, text) {
+    var head = String(title || 'Jarvis').toUpperCase();
+    var lines = String(text || '').split('\n')
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return !!s; });
+    if (lines.length >= 3) {
+      return [
+        { head: head, text: lines[0] },
+        { head: head + ' // DETAILS', text: lines.slice(1).join('\n'), side: true }
+      ];
+    }
+    var t = lines.join('\n');
+    if (t.length > 340) {
+      var mid = Math.floor(t.length / 2);
+      var cut = -1, m;
+      var re = /[.!?]\s+/g;
+      while ((m = re.exec(t))) {
+        if (m.index <= mid) cut = m.index + 1; else break;
+      }
+      if (cut > 80 && cut < t.length - 40) {
+        return [
+          { head: head, text: t.slice(0, cut).trim() },
+          { head: head + ' // MORE', text: t.slice(cut).trim(), side: true }
+        ];
+      }
+    }
+    return [{ head: head, text: t }];
+  }
+  function showInfo(opts) {
+    opts = opts || {};
+    if (opts.clock) {
+      showCards(
+        [{ head: String(opts.title || 'Time').toUpperCase(), big: fmtTime(new Date()), text: fmtDate(new Date()) }],
+        { clock: true, holdMs: opts.holdMs || 30000 });
+      return;
+    }
+    if (opts.cards) { showCards(opts.cards, opts); return; }
+    showCards(splitAnswerCards(opts.title || 'Jarvis', opts.text || ''), opts);
+  }
+  function hideInfo() { hideCards(); }
+  function showReply(text, title) {
+    showInfo({ title: title || 'Jarvis', text: text || '' });
+  }
   function showClock() {
-    var tick = function () {
-      var now = new Date();
-      clockTimeEl.textContent = fmtTime(now);
-      clockDateEl.textContent = fmtDate(now);
-    };
-    tick();
-    clockEl.classList.add('show');
-    clearInterval(clockInterval);
-    clockInterval = setInterval(tick, 1000);
-    clearTimeout(clockTimer);
-    clockTimer = setTimeout(function () {
-      clockEl.classList.remove('show');
-      clearInterval(clockInterval);
-    }, 6000);
+    showInfo({ title: 'Time', clock: true, holdMs: 30000 });
+  }
+
+  // ------------------------------------------------------- mini mode ---
+  // While Jarvis works the PC, the emblem shrinks to a small docked
+  // emblem (bottom-right) and the window goes transparent + click-through
+  // so the app he opened fills the screen. Exits when the reply is spoken.
+  function setMini(on) {
+    if (miniMode === on) return;
+    miniMode = on;
+    document.body.classList.toggle('mini', on);
+    if (on) {
+      hideInfo();
+      emblemTarget = 1;
+    }
+    if (API && API.setMini) API.setMini(on);
+  }
+
+  // --------------------------------------------------------- weather ---
+  // Open-Meteo: free, no API key. Works with no AI key at all.
+  var WEATHER_CODES = {
+    0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+    45: 'Foggy', 48: 'Foggy', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Drizzle',
+    56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain',
+    65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow',
+    73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Light showers',
+    81: 'Showers', 82: 'Violent showers', 85: 'Snow showers', 86: 'Snow showers',
+    95: 'Thunderstorm', 96: 'Thunderstorm with hail', 99: 'Thunderstorm with hail'
+  };
+  function isWeatherQuestion(t) {
+    return /\b(weather|forecast|radar|temperature outside|how (hot|cold|warm) (is it|outside)|will it rain|is it (raining|snowing))\b/i.test(t);
+  }
+  function fetchJsonLocal(url, timeoutMs) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 12000);
+    return fetch(url, { signal: ctrl.signal })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+  function answerWeather(text) {
+    var city = (appState && appState.city) || 'Tampa';
+    var m = String(text || '').match(/\bin\s+([A-Za-z][A-Za-z .'-]{1,40})\s*[?.!]*$/i);
+    if (m) city = m[1].trim();
+    var isRadar = /\bradar\b/i.test(text || '');
+    showInfo({ title: 'Weather', text: 'Checking the weather for ' + city + '…' });
+    window.jarvisState.set('thinking');
+    fetchJsonLocal('https://geocoding-api.open-meteo.com/v1/search?name=' +
+      encodeURIComponent(city) + '&count=1&language=en&format=json')
+      .then(function (g) {
+        if (!g || !g.results || !g.results.length) throw new Error('city not found');
+        var place = g.results[0];
+        var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude +
+          '&longitude=' + place.longitude +
+          '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m' +
+          '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=1';
+        return fetchJsonLocal(url).then(function (w) { return { place: place, w: w }; });
+      })
+      .then(function (data) {
+        var place = data.place, w = data.w;
+        if (!w || !w.current || !w.daily) throw new Error('no data');
+        var c = w.current, d = w.daily;
+        var desc = WEATHER_CODES[c.weather_code] || '—';
+        var hi = Math.round(d.temperature_2m_max[0]);
+        var lo = Math.round(d.temperature_2m_min[0]);
+        var rain = (d.precipitation_probability_max && d.precipitation_probability_max[0] != null)
+          ? Math.round(d.precipitation_probability_max[0]) : null;
+        var placeName = place.name + (place.admin1 ? ', ' + place.admin1 : '');
+        var mainText = desc + ' right now\n' +
+          Math.round(c.temperature_2m) + '°F — feels like ' + Math.round(c.apparent_temperature) + '°F';
+        if (isRadar) mainText += '\n\nLive radar maps are not built in — these are the fullest current conditions for ' + placeName + '.';
+        var detailLines = [
+          'High ' + hi + '°F · Low ' + lo + '°F',
+          'Humidity: ' + Math.round(c.relative_humidity_2m) + '%',
+          'Wind: ' + Math.round(c.wind_speed_10m) + ' mph'
+        ];
+        if (rain != null) detailLines.splice(1, 0, 'Rain chance: ' + rain + '%');
+        window.jarvisState.set('idle');
+        showCards([
+          { head: (isRadar ? 'CONDITIONS' : 'WEATHER') + ' // ' + placeName.toUpperCase(), text: mainText },
+          { head: 'DETAILS', text: detailLines.join('\n'), side: true }
+        ]);
+        speak('Right now in ' + place.name + ' it is ' + Math.round(c.temperature_2m) +
+          ' degrees and ' + desc.toLowerCase() + '. Today the high is ' + hi +
+          ' and the low is ' + lo + (rain != null ? ', with a ' + rain + ' percent chance of rain.' : '.'));
+      })
+      .catch(function () {
+        window.jarvisState.set('idle');
+        showInfo({
+          title: 'Weather',
+          text: 'I could not get the weather for ' + city + ' — the weather service did not answer. Check the internet connection and try again.'
+        });
+        speak('I could not get the weather, sir. The weather service did not answer.');
+      });
   }
 
   // --------------------------------------------------------- camera ----
+  // Camera MODE (v2.2): the feed fills the Jarvis screen, the emblem
+  // docks MINI at the bottom-right (the v2.1 mini machinery), and white
+  // cards overlay the view. Entered from Settings ("Look through the
+  // camera"), from typed commands ("activate the camera", "scan this",
+  // "look at this", "what is this"), or when the AI asks to look.
+  // "Close camera" (command or the on-screen button) stops the feed and
+  // brings the emblem back to the center. Frames are NEVER saved.
   var camStream = null;
+  var cameraMode = false;
+  var camAutoTimer = null;
+  var scanQuestion = 'What is this object/device? What can it connect to? Answer briefly.';
+  var scanUserText = '';
+
   function startCamera() {
-    if (camStream) { camWrap.classList.add('show'); return Promise.resolve(true); }
+    if (camStream) return Promise.resolve(true);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
-    return navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false })
+    return navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false })
       .then(function (stream) {
         camStream = stream;
         camVideo.srcObject = stream;
-        camWrap.classList.add('show');
         return true;
       })
       .catch(function () { return false; });
@@ -667,9 +948,48 @@
       camStream.getTracks().forEach(function (t) { t.stop(); });
       camStream = null;
     }
-    camWrap.classList.remove('show');
+    if (camVideo) camVideo.srcObject = null;
   }
-  document.getElementById('camClose').addEventListener('click', stopCamera);
+
+  function enterCameraMode(question, userText) {
+    if (cameraMode) { scanCamera(); return; }
+    if (!appState || !appState.perms.camera) {
+      showReply('Turn on the Camera permission in Settings first.', 'Camera');
+      speak('The camera permission is off, sir. You can turn it on in Settings.');
+      return;
+    }
+    scanQuestion = question || 'What is this object/device? What can it connect to? Answer briefly.';
+    scanUserText = userText || '';
+    showAction('Opening the camera…');
+    startCamera().then(function (ok) {
+      if (!ok) {
+        showReply('Camera could not be opened.', 'Camera');
+        speak('I could not open the camera, sir.');
+        return;
+      }
+      cameraMode = true;
+      document.body.classList.add('camera');
+      camFull.classList.add('show');
+      setMini(true); // docks the emblem bottom-right + hides the chrome
+      if (API && API.setCameraMode) API.setCameraMode(true); // buttons stay clickable
+      hideCards();
+      clearTimeout(camAutoTimer);
+      camAutoTimer = setTimeout(function () { if (cameraMode) scanCamera(); }, 1500);
+    });
+  }
+
+  function exitCameraMode(silent) {
+    if (!cameraMode && !camStream) return;
+    clearTimeout(camAutoTimer);
+    cameraMode = false;
+    document.body.classList.remove('camera');
+    camFull.classList.remove('show');
+    stopCamera();
+    hideCards();
+    if (API && API.setCameraMode) API.setCameraMode(false);
+    setMini(false);
+    if (!silent) showAction('Camera closed');
+  }
 
   function captureFrame() {
     if (!camStream || !camVideo.videoWidth) return null;
@@ -684,70 +1004,88 @@
     return url.split(',')[1] || null;
   }
 
-  function lookWithCamera(question, userText) {
-    if (!API) { speak('The camera is not available in this preview, sir.'); return; }
-    showAction('Looking through the camera…');
-    window.jarvisState.set('thinking');
-    startCamera().then(function (ok) {
-      if (!ok) {
-        window.jarvisState.set('idle');
-        speak('I could not open the camera, sir.');
-        showReply('Camera could not be opened.');
-        return;
-      }
-      setTimeout(function () {
-        var frameData = captureFrame();
-        if (!frameData) {
-          window.jarvisState.set('idle');
-          speak('The camera did not give me a picture, sir.');
-          return;
-        }
-        API.vision(frameData, question || 'Describe what you see.', userText || '')
-          .then(function (res) {
-            window.jarvisState.set('idle');
-            if (res && res.noKey) {
-              speak('I need an API key before I can see, sir. Please add one in Settings.');
-              showReply('Add an API key in Settings so Jarvis can use vision.');
-              return;
-            }
-            var text = (res && res.text) || 'I could not make anything out, sir.';
-            showReply(text);
-            speak(text);
-          })
-          .catch(function (err) {
-            window.jarvisState.set('idle');
-            var msg = 'Vision failed: ' + (err && err.message ? err.message : 'unknown error');
-            showReply(msg);
-            speak('Something went wrong with the camera, sir.');
-          });
-      }, 500);
-    });
-  }
-
-  btnLook.addEventListener('click', function () {
-    if (!appState || !appState.perms.camera) {
-      showReply('Turn on the Camera permission in Settings first.');
-      speak('The camera permission is off, sir. You can turn it on in Settings.');
+  // Scan: capture one frame, send it to the configured vision provider,
+  // show the answer in a white card over the camera view and speak it.
+  function scanCamera() {
+    if (!cameraMode) return;
+    if (!API) {
+      showCards([{ head: 'SCAN', text: 'Scanning is not available in this preview.' }]);
       return;
     }
-    lookWithCamera('Describe what you see.', 'What do you see?');
+    window.jarvisState.set('thinking');
+    showAction('Scanning…');
+    setTimeout(function () {
+      var frameData = captureFrame();
+      window.jarvisState.set('idle');
+      if (!frameData) {
+        showCards([{ head: 'SCAN', text: 'The camera did not give me a picture. Give it a second and tap Scan again.' }]);
+        return;
+      }
+      API.vision(frameData, scanQuestion, scanUserText)
+        .then(function (res) {
+          if (res && res.noKey) {
+            showCards([{
+              head: 'SCAN // SETUP NEEDED',
+              text: 'To scan and identify what the camera sees, add an API key in Settings — pick Gemini, OpenAI or Claude and paste a key. The camera view still works without one.'
+            }]);
+            speak('I need an API key in Settings before I can scan, sir. The camera view still works.');
+            return;
+          }
+          var text = (res && res.text) || 'I could not make anything out.';
+          showCards([{ head: 'SCAN RESULT', text: text }]);
+          speak(text);
+        })
+        .catch(function (err) {
+          showCards([{ head: 'SCAN', text: 'Scanning failed: ' + (err && err.message ? err.message : 'connection problem') + '. Check the key in Settings with Test connection.' }]);
+          speak('Something went wrong with the scan, sir.');
+        });
+    }, 350);
+  }
+
+  // The AI tool path ("what do you see") uses the same camera mode.
+  function lookWithCamera(question, userText) {
+    enterCameraMode(question, userText);
+  }
+
+  document.getElementById('btnCamScan').addEventListener('click', function () { scanCamera(); });
+  document.getElementById('btnCamClose').addEventListener('click', function () { exitCameraMode(); });
+
+  // "Look" lives in Settings (the main screen keeps only the emblem, the
+  // type bar, Upgrade, and the gear) and enters this same camera mode.
+  document.getElementById('btnLookSettings').addEventListener('click', function () {
+    if (!appState || !appState.perms.camera) {
+      speak('The camera permission is off, sir. It is in the Permissions section below.');
+      var row = document.getElementById('permCamera').closest('.toggleRow');
+      if (row) {
+        row.style.outline = '1px solid rgba(255,45,85,.9)';
+        setTimeout(function () { row.style.outline = ''; }, 1800);
+      }
+      return;
+    }
+    closeSettings();
+    enterCameraMode('Describe what you see.', 'What do you see?');
   });
 
   // ----------------------------------------------------------- chat ----
+  // Local answers that never need an AI key. Returns { say, panel? }.
   function offlineReply(text) {
     var t = text.toLowerCase();
     var now = new Date();
     if (/\b(what time|the time|time is it|current time)\b/.test(t)) {
-      showClock();
-      return 'It is ' + fmtTime(now) + ', sir.';
+      return {
+        say: 'It is ' + fmtTime(now) + ', sir.',
+        panel: { title: 'Time', clock: true, holdMs: 30000 }
+      };
     }
     if (/\b(what day|what date|the date|today's date|what is today)\b/.test(t)) {
-      showClock();
-      return 'Today is ' + fmtDate(now) + ', sir.';
+      return {
+        say: 'Today is ' + fmtDate(now) + ', sir.',
+        panel: { title: 'Date', clock: true, holdMs: 30000 }
+      };
     }
     if (/\b(open settings|settings page|show settings)\b/.test(t)) {
       openSettings();
-      return 'Settings are open, sir.';
+      return { say: 'Settings are open, sir.' };
     }
     return null;
   }
@@ -755,7 +1093,7 @@
   function askJarvis(rawText) {
     var text = String(rawText || '').trim();
     if (!text || busy) return;
-    showReply('');
+    hideInfo(); // a new question dismisses the previous panel
 
     // "remember X" — saved locally, no AI needed
     var rem = text.match(/^remember\s+(.+)/i);
@@ -764,8 +1102,8 @@
       if (API) {
         API.addFact(fact).then(function (s) { if (s) applyState(s); });
       }
+      showReply('Remembered: ' + fact, 'Memory');
       speak('I will remember that, sir.');
-      showReply('Remembered: ' + fact);
       return;
     }
     // auto-save a stated name
@@ -775,7 +1113,15 @@
     }
 
     var local = offlineReply(text);
-    if (local) { speak(local); showReply(local); return; }
+    if (local) {
+      if (local.panel) showInfo(local.panel);
+      else showReply(local.say);
+      speak(local.say);
+      return;
+    }
+
+    // weather is answered locally (Open-Meteo) — no AI key needed
+    if (isWeatherQuestion(text)) { answerWeather(text); return; }
 
     if (!API) {
       var demo = 'My brain is not connected in this preview, sir.';
@@ -783,7 +1129,38 @@
       return;
     }
 
-    // camera requests go straight to vision when the permission is on
+    // "open YouTube / open Chrome" — direct command, works from any chat
+    // message when the Open-apps permission is on (no AI key needed).
+    var openMatch = text.match(/^open\s+(.+)/i);
+    if (openMatch && API.openTarget && appState && appState.perms.apps) {
+      var target = openMatch[1].trim();
+      window.jarvisState.set('thinking');
+      API.openTarget(target).then(function (res) {
+        window.jarvisState.set('idle');
+        var msg = (res && res.result) || 'Done, sir.';
+        showReply(msg);
+        speak(msg);
+      }).catch(function () {
+        window.jarvisState.set('idle');
+        speak('I could not open that, sir.');
+      });
+      return;
+    }
+
+    // camera MODE commands (v2.2)
+    if (/\b(close|stop|turn off|shut off)\s+(the\s+)?camera\b/i.test(text) || /\bcamera off\b/i.test(text)) {
+      if (cameraMode) { exitCameraMode(); speak('Camera closed, sir.'); }
+      else speak('The camera is already off, sir.');
+      return;
+    }
+    if (/\b(activate|open|turn on|start)\s+(the\s+)?camera\b/i.test(text) ||
+        /\bscan this\b/i.test(text) || /\blook at this\b/i.test(text) ||
+        /\bwhat is this\b/i.test(text)) {
+      enterCameraMode('What is this object/device? What can it connect to? Answer briefly.', text);
+      return;
+    }
+
+    // other camera requests go to camera mode too when the permission is on
     if (appState && appState.perms.camera &&
         /\b(what do you see|look at|can you see|see me|use the camera|in front of you)\b/i.test(text)) {
       lookWithCamera(text, text);
@@ -803,21 +1180,21 @@
       window.jarvisState.set('idle');
       if (res && res.noKey) {
         var msg = 'I need an API key to think, sir. Open Settings, pick Gemini, OpenAI or Claude, and paste a key.';
-        showReply(msg);
+        showReply(msg, 'Setup');
         speak('I need an API key first, sir. Please add one in Settings.');
         return;
       }
       var reply = (res && res.text) || 'I am here, sir.';
-      // if he asked the time, pop the clock up while answering
+      // if he asked the time, the answer goes in the clock panel
       if (/\b(time|clock)\b/i.test(text)) showClock();
-      showReply(reply);
+      else showReply(reply);
       speak(reply);
     }).catch(function (err) {
       busy = false;
       window.jarvisState.set('idle');
       var msg = 'I could not reach the AI: ' + (err && err.message ? err.message : 'connection problem') +
         '. Check the key in Settings with Test connection.';
-      showReply(msg);
+      showReply(msg, 'Connection');
       speak('I could not reach the AI, sir. Please check my connection in Settings.');
     });
   }
@@ -851,7 +1228,7 @@
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed' ||
             e.error === 'network' || e.error === 'audio-capture') {
           recogDisabled = true;
-          setStatus('voice typing unavailable — type instead');
+          showAction('Voice typing unavailable — type instead');
         }
         stopListeningUi();
       };
@@ -861,12 +1238,17 @@
       recog = null;
     }
   }
+  var btnMicSettings = document.getElementById('btnMicSettings');
   function stopListeningUi() {
     listeningUi = false;
-    btnMic.classList.remove('on');
+    if (btnMicSettings) {
+      btnMicSettings.classList.remove('on');
+      btnMicSettings.textContent = 'Start listening';
+    }
     if (state === 'listening' && !speaking && !busy) window.jarvisState.set('idle');
   }
-  btnMic.addEventListener('click', function () {
+  // The mic toggle lives in Settings now.
+  btnMicSettings.addEventListener('click', function () {
     if (listeningUi) {
       try { if (recog) recog.stop(); } catch (e) { /* ignore */ }
       stopListeningUi();
@@ -874,11 +1256,12 @@
     }
     startMicAnalyser();
     window.jarvisState.set('listening');
-    btnMic.classList.add('on');
+    btnMicSettings.classList.add('on');
+    btnMicSettings.textContent = 'Stop listening';
     showAction('Listening…');
     if (recog && !recogDisabled) {
       listeningUi = true;
-      try { recog.start(); } catch (e) { listeningUi = false; }
+      try { recog.start(); } catch (e) { listeningUi = false; stopListeningUi(); }
     }
   });
   initRecognition();
@@ -916,15 +1299,20 @@
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }
 
+  var cityInput = document.getElementById('cityInput');
   function applyState(s) {
     if (!s) return;
     appState = s;
     currentProvider = s.provider || 'gemini';
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
-      rate: (s.voice && s.voice.rate) || 1.0,
-      pitch: (s.voice && s.voice.pitch == null ? 0.9 : s.voice.pitch)
+      rate: (s.voice && s.voice.rate) || 0.98,
+      pitch: (s.voice && s.voice.pitch == null ? 1.0 : s.voice.pitch)
     };
+    if (cityInput && document.activeElement !== cityInput) {
+      cityInput.value = s.city || 'Tampa';
+    }
+    ensureBestVoice();
     document.querySelectorAll('.provTabs button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-prov') === currentProvider);
     });
@@ -1005,8 +1393,8 @@
   function saveVoiceFromUi() {
     voiceCfg = {
       name: voiceSelect.value || '',
-      rate: parseFloat(rateRange.value) || 1.0,
-      pitch: parseFloat(pitchRange.value) || 0.9
+      rate: parseFloat(rateRange.value) || 0.98,
+      pitch: parseFloat(pitchRange.value) || 1.0
     };
     rateVal.textContent = voiceCfg.rate.toFixed(2);
     pitchVal.textContent = voiceCfg.pitch.toFixed(2);
@@ -1025,13 +1413,52 @@
       control: document.getElementById('permControl').checked,
       camera: document.getElementById('permCamera').checked
     };
-    if (!perms.camera) stopCamera();
+    if (!perms.camera) { exitCameraMode(true); stopCamera(); }
     if (API) API.savePerms(perms).then(applyState).catch(function () { /* ignore */ });
     else if (appState) appState.perms = perms;
   }
   ['permApps', 'permControl', 'permCamera'].forEach(function (id) {
     document.getElementById(id).addEventListener('change', savePermsFromUi);
   });
+
+  // ------------------------------------------------------------ city ---
+  cityInput.addEventListener('change', function () {
+    var city = cityInput.value.trim() || 'Tampa';
+    cityInput.value = city;
+    if (appState) appState.city = city;
+    if (API && API.setCity) {
+      API.setCity(city).then(function (s) { if (s) applyState(s); })
+        .catch(function () { /* keep local value */ });
+    }
+  });
+
+  // --------------------------------------------------------- upgrade ---
+  btnUpgrade.addEventListener('click', function () {
+    if (!API || !API.upgrade) {
+      showAction('Upgrades are not available in this preview');
+      return;
+    }
+    showAction('Checking for updates…');
+    API.upgrade();
+  });
+  function onUpdateStatus(st) {
+    if (!st) return;
+    if (st.phase === 'available') {
+      btnUpgrade.classList.add('hasUpdate');
+      showAction('Update found: v' + (st.version || '') + ' — tap Upgrade to install it');
+    } else if (st.phase === 'none') {
+      showAction("You're on the latest version");
+    } else if (st.phase === 'downloading') {
+      btnUpgrade.classList.add('hasUpdate');
+      showAction('Downloading update…' + (st.percent != null ? ' ' + Math.round(st.percent) + '%' : ''));
+    } else if (st.phase === 'downloaded') {
+      showAction('Update downloaded — restarting to install…');
+    } else if (st.phase === 'checking') {
+      showAction('Checking for updates…');
+    } else if (st.phase === 'error') {
+      showAction('Update check failed — try again later');
+    }
+  }
 
   // --------------------------------------------------------- memory ----
   var memViewer = document.getElementById('memViewer');
@@ -1068,6 +1495,27 @@
   // ---------------------------------------------------------- debug ----
   window.jarvisDebug = {
     showClock: showClock,
+    showAnswer: function () {
+      showCards([
+        { head: 'JARVIS', text: 'Photosynthesis is how plants turn sunlight, water, and air into food and oxygen. It is the reason almost all life on Earth has energy to live.' },
+        { head: 'JARVIS // DETAILS', side: true, text: 'Happens inside chloroplasts\nUses chlorophyll — the green pigment\nReleases the oxygen we breathe' }
+      ], { holdMs: 30000 });
+    },
+    showWeather: function () {
+      showCards([
+        { head: 'WEATHER // TAMPA, FLORIDA', text: 'Partly cloudy right now\n82°F — feels like 88°F' },
+        { head: 'DETAILS', side: true, text: 'High 89°F · Low 71°F\nRain chance: 20%\nHumidity: 74%\nWind: 9 mph' }
+      ], { holdMs: 30000 });
+    },
+    showCamera: function () {
+      cameraMode = true;
+      document.body.classList.add('camera');
+      camFull.classList.add('show');
+      setMini(true);
+      showCards([
+        { head: 'SCAN RESULT', text: 'That is a USB-C power brick. It plugs into a wall outlet and connects to phones, tablets and laptops with a USB-C cable.' }
+      ], { holdMs: 30000 });
+    },
     openSettings: openSettings,
     askJarvis: askJarvis
   };
@@ -1078,6 +1526,8 @@
       console.error('Jarvis: getState failed: ' + (err && err.message));
     });
     if (API.onAction) API.onAction(function (label) { showAction(label); });
+    if (API.onUpdateStatus) API.onUpdateStatus(onUpdateStatus);
+    if (API.onMini) API.onMini(function (on) { setMini(!!on); });
   } else {
     applyState({
       provider: 'gemini',
