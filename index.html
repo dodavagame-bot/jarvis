@@ -12,45 +12,73 @@
     -webkit-user-select: none; user-select: none;
     cursor: default; color: #eee;
   }
-  #scene { position: fixed; inset: 0; display: block; }
+  /* z-index above #camFull (3) so the docked mini emblem stays visible
+     over the camera feed; the canvas is transparent everywhere except
+     the emblem while in mini/camera mode. */
+  #scene { position: fixed; inset: 0; display: block; z-index: 4; }
   /* icon-capture mode: emblem only, no UI chrome */
-  body.icon #controls, body.icon #chatBar, body.icon #status,
-  body.icon #camWrap, body.icon #clock, body.icon #reply, body.icon #actionLog {
+  body.icon #controls, body.icon #chatBar, body.icon #btnUpgrade,
+  body.icon #camFull, body.icon #cards, body.icon #actionLog {
     display: none !important;
   }
 
-  /* ---------- clock overlay ---------- */
-  #clock {
-    position: fixed; left: 50%; top: 13%;
-    transform: translateX(-50%) translateY(-8px);
-    text-align: center; pointer-events: none;
-    opacity: 0; transition: opacity .45s ease, transform .45s ease;
-    z-index: 4;
+  /* ---------- info cards (ROSE-style white cards) ---------- */
+  /* When Jarvis answers, the emblem fades out and white-bordered cards
+     show the answer on the black screen. No close button — Jarvis
+     dismisses the cards himself. */
+  #cards {
+    position: fixed; inset: 0; z-index: 8;
+    display: flex; align-items: center; justify-content: center;
+    gap: 22px; padding: 40px;
+    box-sizing: border-box;
+    opacity: 0; pointer-events: none;
+    transition: opacity .45s ease;
   }
-  #clock.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #clockTime {
-    font-size: 92px; font-weight: 200; letter-spacing: .04em; color: #fff;
-    text-shadow: 0 0 18px rgba(255,45,85,.55), 0 0 60px rgba(255,45,85,.30);
-    line-height: 1;
+  #cards.show { opacity: 1; }
+  .jcard {
+    background: rgba(0,0,0,.55);
+    -webkit-backdrop-filter: blur(6px) saturate(1.1);
+    backdrop-filter: blur(6px) saturate(1.1);
+    border: 1px solid rgba(255,255,255,.85);
+    border-radius: 4px;
+    box-shadow: 0 14px 44px rgba(0,0,0,.5);
+    padding: 20px 26px 22px;
+    box-sizing: border-box;
+    color: #fff;
+    pointer-events: auto;
+    transform: translateY(6px);
+    transition: transform .45s ease;
+    max-height: 74vh; overflow-y: auto;
   }
-  #clockDate {
-    margin-top: 8px; font-size: 19px; font-weight: 300;
-    letter-spacing: .22em; text-transform: uppercase;
-    color: rgba(255,180,198,.85);
+  #cards.show .jcard { transform: translateY(0); }
+  .jcard.main { width: 560px; max-width: 62vw; }
+  .jcard.side { width: 300px; max-width: 34vw; }
+  .jcard .cardHead {
+    font-size: 11px; font-weight: 600; letter-spacing: .3em;
+    text-transform: uppercase; color: rgba(255,255,255,.78);
+    border-bottom: 1px solid rgba(255,255,255,.28);
+    padding-bottom: 9px; margin-bottom: 13px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .jcard .cardBig {
+    font-size: 76px; font-weight: 200; letter-spacing: .02em;
+    line-height: 1.05; text-align: center; color: #fff;
+  }
+  .jcard .cardText {
+    font-size: 17.5px; font-weight: 300; line-height: 1.55;
+    white-space: pre-line; color: rgba(255,255,255,.96);
+  }
+  .jcard.side .cardText { font-size: 15px; }
+
+  /* ---------- mini (working) mode: window transparent, chrome hidden --- */
+  html { background: transparent; }
+  body.mini { background: transparent; }
+  body.mini #controls, body.mini #chatBar, body.mini #btnUpgrade,
+  body.mini #actionLog {
+    display: none !important;
   }
 
-  /* ---------- reply + action log ---------- */
-  #reply {
-    position: fixed; left: 50%; bottom: 15.5%;
-    transform: translateX(-50%);
-    max-width: 62%; text-align: center;
-    font-size: 19px; font-weight: 300; line-height: 1.45;
-    color: rgba(255,225,232,.92);
-    text-shadow: 0 0 12px rgba(255,45,85,.35);
-    opacity: 0; transition: opacity .5s ease;
-    pointer-events: none; z-index: 4;
-  }
-  #reply.show { opacity: 1; }
+  /* ---------- action log ---------- */
   #actionLog {
     position: fixed; left: 50%; bottom: 11%;
     transform: translateX(-50%);
@@ -61,14 +89,30 @@
   }
   #actionLog.show { opacity: 1; }
 
-  /* ---------- bottom bar ---------- */
-  #status {
-    position: fixed; left: 16px; bottom: 14px; z-index: 6;
-    color: rgba(255,255,255,.34); font-size: 11px; letter-spacing: .14em;
-    text-transform: uppercase; pointer-events: none;
+  /* ---------- upgrade button (bottom-left) ---------- */
+  #btnUpgrade {
+    position: fixed; left: 14px; bottom: 12px; z-index: 6;
+    background: rgba(255,255,255,.045); color: #fff;
+    border: 1px solid rgba(255,45,85,.38); border-radius: 6px;
+    font-size: 12.5px; padding: 6px 12px; cursor: pointer;
+    opacity: .30; transition: opacity .2s, border-color .2s;
+    font-family: inherit;
   }
+  #btnUpgrade:hover { border-color: rgba(255,45,85,.95); opacity: 1; }
+  #btnUpgrade.hasUpdate {
+    opacity: 1; color: #FFD7E0; border-color: #FF2D55;
+    box-shadow: 0 0 12px rgba(255,45,85,.55);
+  }
+  #btnUpgrade .dot {
+    display: none; width: 7px; height: 7px; border-radius: 50%;
+    background: #FF2D55; margin-left: 7px; vertical-align: middle;
+    box-shadow: 0 0 8px rgba(255,45,85,.9);
+  }
+  #btnUpgrade.hasUpdate .dot { display: inline-block; }
+
+  /* ---------- top-right controls (settings gear) ---------- */
   #controls {
-    position: fixed; right: 14px; bottom: 12px; z-index: 6;
+    position: fixed; right: 14px; top: 12px; z-index: 6;
     display: flex; gap: 8px;
   }
   #controls button, .jbtn {
@@ -90,40 +134,53 @@
   }
   #chatBar:hover, #chatBar:focus-within { opacity: 1; }
   #chatInput {
-    width: 380px; max-width: 44vw;
+    width: 290px; max-width: 38vw;
     background: rgba(10,4,8,.72); color: #ffe9ee;
-    border: 1px solid rgba(255,45,85,.40); border-radius: 20px;
-    padding: 8px 16px; font-size: 14.5px; outline: none;
+    border: 1px solid rgba(255,45,85,.40); border-radius: 16px;
+    padding: 5px 12px; font-size: 12.5px; outline: none;
     font-family: inherit; -webkit-user-select: text; user-select: text;
   }
   #chatInput:focus { border-color: rgba(255,45,85,.9); }
   #chatBar button {
     background: rgba(255,45,85,.16); color: #ffd7e0;
-    border: 1px solid rgba(255,45,85,.5); border-radius: 20px;
-    padding: 8px 16px; font-size: 13.5px; cursor: pointer; font-family: inherit;
+    border: 1px solid rgba(255,45,85,.5); border-radius: 16px;
+    padding: 5px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
   }
   #chatBar button:hover { background: rgba(255,45,85,.30); }
 
-  /* ---------- camera preview ---------- */
-  #camWrap {
-    position: fixed; left: 16px; bottom: 46px; z-index: 6;
-    display: none; border: 1px solid rgba(255,45,85,.5); border-radius: 8px;
-    overflow: hidden; background: #000;
-    box-shadow: 0 0 18px rgba(255,45,85,.25);
+  /* ---------- camera mode (fullscreen feed) ---------- */
+  #camFull {
+    position: fixed; inset: 0; z-index: 3; display: none; background: #000;
   }
-  #camWrap.show { display: block; }
-  #camVideo { display: block; width: 240px; height: 180px; object-fit: cover; }
-  #camClose {
-    position: absolute; top: 4px; right: 4px;
-    background: rgba(0,0,0,.65); color: #fff; border: 1px solid rgba(255,45,85,.6);
-    border-radius: 50%; width: 22px; height: 22px; cursor: pointer;
-    font-size: 12px; line-height: 1; padding: 0;
+  #camFull.show { display: block; }
+  #camPlaceholder {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, #1b1e26 0%, #050607 72%);
+    display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.32); font-size: 13px; letter-spacing: .34em;
+    text-transform: uppercase;
   }
-  #camLabel {
-    position: absolute; left: 6px; bottom: 4px;
-    font-size: 10px; letter-spacing: .18em; color: rgba(255,180,198,.9);
+  #camVideoFull {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: block;
+  }
+  #camModeLabel {
+    position: absolute; top: 16px; left: 18px; z-index: 5;
+    font-size: 11px; letter-spacing: .3em; color: rgba(255,255,255,.85);
     text-transform: uppercase; pointer-events: none;
+    text-shadow: 0 1px 8px rgba(0,0,0,.9);
   }
+  #camBar {
+    position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
+    display: flex; gap: 10px; z-index: 5;
+  }
+  #camBar button {
+    background: rgba(0,0,0,.55); color: #fff;
+    border: 1px solid rgba(255,255,255,.85); border-radius: 4px;
+    font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
+    padding: 9px 20px; cursor: pointer; font-family: inherit;
+  }
+  #camBar button:hover { background: rgba(255,255,255,.16); }
 
   /* ---------- settings panel ---------- */
   #settings {
@@ -150,13 +207,13 @@
     padding-bottom: 6px;
   }
   #settings label { display: block; font-size: 12.5px; color: rgba(255,255,255,.65); margin: 10px 0 5px; }
-  #settings input[type="password"], #settings select {
+  #settings input[type="password"], #settings input[type="text"], #settings select {
     width: 100%; box-sizing: border-box;
     background: rgba(255,255,255,.06); color: #fff;
     border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
     padding: 8px 10px; font-size: 13.5px; outline: none; font-family: inherit;
   }
-  #settings input[type="password"]:focus, #settings select:focus { border-color: rgba(255,45,85,.8); }
+  #settings input[type="password"]:focus, #settings input[type="text"]:focus, #settings select:focus { border-color: rgba(255,45,85,.8); }
   #settings select option { background: #14101a; }
   .provTabs { display: flex; gap: 6px; }
   .provTabs button {
@@ -223,22 +280,21 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <div id="clock">
-    <div id="clockTime">00:00</div>
-    <div id="clockDate"></div>
-  </div>
-
-  <div id="reply"></div>
+  <div id="cards"></div>
   <div id="actionLog"></div>
 
-  <div id="camWrap">
-    <video id="camVideo" autoplay playsinline muted></video>
-    <div id="camLabel">Camera</div>
-    <button id="camClose" type="button" title="Close camera">&times;</button>
+  <div id="camFull">
+    <div id="camPlaceholder">Camera</div>
+    <video id="camVideoFull" autoplay playsinline muted></video>
+    <div id="camModeLabel">Camera // Live</div>
+    <div id="camBar">
+      <button id="btnCamScan" type="button">Scan</button>
+      <button id="btnCamClose" type="button">Close camera</button>
+    </div>
   </div>
   <canvas id="camCanvas" width="512" height="384" style="display:none"></canvas>
 
-  <div id="status">idle</div>
+  <button id="btnUpgrade" type="button" title="Check for a newer Jarvis and install it">Upgrade<span class="dot"></span></button>
 
   <div id="chatBar">
     <input id="chatInput" type="text" placeholder="Type to Jarvis…" autocomplete="off" spellcheck="false">
@@ -246,9 +302,7 @@
   </div>
 
   <div id="controls">
-    <button id="btnLook" type="button" title="Use the camera (needs the camera permission in Settings)">Look</button>
-    <button id="btnMic" type="button" title="Talk to Jarvis">Mic</button>
-    <button id="btnSettings" type="button" title="Settings">&#9881; Settings</button>
+    <button id="btnSettings" type="button" title="Settings">&#9881;</button>
   </div>
 
   <!-- ======================= SETTINGS ======================= -->
@@ -276,16 +330,37 @@
       never leaves it except to talk to the AI you picked. It is never put in
       the app files.</div>
 
+    <h2>Talk &amp; Look</h2>
+    <div class="btnRow">
+      <button id="btnMicSettings" type="button" class="jbtn">Start listening</button>
+      <button id="btnLookSettings" type="button" class="jbtn">Look through the camera</button>
+    </div>
+    <div class="hint">"Start listening" turns the microphone on so you can talk
+      to Jarvis (the ring reacts to your voice). "Look" opens the camera
+      full-screen: Jarvis docks in the corner, scans what you show him and
+      tells you what it is — it needs the Camera permission below.
+      Nothing is recorded or saved.</div>
+
     <h2>Voice</h2>
     <label for="voiceSelect">Speaking voice</label>
     <select id="voiceSelect"></select>
-    <label for="rateRange">Speed: <span id="rateVal">1.00</span></label>
-    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="1">
-    <label for="pitchRange">Pitch: <span id="pitchVal">0.90</span></label>
-    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="0.9">
+    <label for="rateRange">Speed: <span id="rateVal">0.98</span></label>
+    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="0.98">
+    <label for="pitchRange">Pitch: <span id="pitchVal">1.00</span></label>
+    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="1">
     <div class="btnRow">
       <button id="btnVoiceTest" type="button" class="jbtn">Hear this voice</button>
     </div>
+    <div class="hint">On first run Jarvis automatically picks the most
+      natural voice Windows offers (the "Natural" voices first). Pick a
+      different one here any time.</div>
+
+    <h2>Weather</h2>
+    <label for="cityInput">Your city (for weather answers)</label>
+    <input id="cityInput" type="text" placeholder="Tampa" autocomplete="off" spellcheck="false">
+    <div class="hint">Ask "what's the weather" and Jarvis answers for this
+      city — live data from Open-Meteo, free, no key needed. Weather works
+      even before you add an AI key.</div>
 
     <h2>Permissions</h2>
     <div class="toggleRow">
@@ -309,6 +384,8 @@
       </div>
       <label class="switch"><input type="checkbox" id="permCamera"><span class="slider"></span></label>
     </div>
+    <div class="hint">These start ON — you gave Jarvis permission for all of
+      them. Turn any of them off here whenever you want to stop him.</div>
 
     <h2>Memory</h2>
     <div id="memInfo" style="font-size:13px;color:rgba(255,255,255,.7)">—</div>
