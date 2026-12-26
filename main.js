@@ -13,9 +13,11 @@
  * Screenshot verification hook (development only): when the env vars
  * JARVIS_CAPTURE_DIR and JARVIS_SCENARIO are set, the app opens windowed,
  * runs one scenario (idle | settings | clock | answer | cards |
- * weather | camera) and saves a PNG.
+ * weather | camera | wizard | viewer-blueprint | viewer-color) and
+ * saves a PNG. JARVIS_SAMPLE_STL points at a test model for the viewer
+ * scenarios.
  */
-const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
@@ -65,10 +67,21 @@ const DEFAULT_CONFIG = {
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
   voice: { name: '', rate: 0.98, pitch: 1.0 },
   // v2.1: Dodava's direct instruction — "I give him permission for
-  // everything." All three toggles start ON (still switchable in Settings).
-  perms: { control: true, camera: true, apps: true },
+  // everything." All toggles start ON (still switchable in Settings).
+  perms: { control: true, camera: true, apps: true, system: true, devices: true },
   city: 'Tampa',
-  permsMigratedV21: true
+  permsMigratedV21: true,
+  permsMigratedV23: true,
+  // v2.3 first-run wizard: what Jarvis calls the user, and what the user
+  // calls Jarvis (the chosen name becomes the center wordmark).
+  setup: { done: false, userTitle: 'Sir', assistantName: 'Jarvis' },
+  talkAmount: 'calm', // 'calm' (short) | 'normal'
+  // v2.3 appearance: background 'grid' | 'plain' | 'blue' | 'image',
+  // image = path of the user's own picture; emblem color theme name.
+  theme: { background: 'grid', image: '', emblem: 'rose' },
+  roku: { ip: '' },
+  led: { note: '', onUrl: '', offUrl: '' },
+  projectFolder: ''
 };
 
 let permMigrationDone = false;
@@ -81,18 +94,34 @@ function loadConfig() {
     voice: Object.assign({}, DEFAULT_CONFIG.voice, cfg.voice || {}),
     perms: Object.assign({}, DEFAULT_CONFIG.perms, cfg.perms || {}),
     city: typeof cfg.city === 'string' && cfg.city.trim() ? cfg.city : 'Tampa',
-    permsMigratedV21: !!cfg.permsMigratedV21
+    permsMigratedV21: !!cfg.permsMigratedV21,
+    permsMigratedV23: !!cfg.permsMigratedV23,
+    setup: Object.assign({}, DEFAULT_CONFIG.setup, cfg.setup || {}),
+    talkAmount: cfg.talkAmount === 'normal' ? 'normal' : 'calm',
+    theme: Object.assign({}, DEFAULT_CONFIG.theme, cfg.theme || {}),
+    roku: Object.assign({}, DEFAULT_CONFIG.roku, cfg.roku || {}),
+    led: Object.assign({}, DEFAULT_CONFIG.led, cfg.led || {}),
+    projectFolder: typeof cfg.projectFolder === 'string' ? cfg.projectFolder : ''
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
   // after that, whatever he sets in Settings is what persists.
   if (!out.permsMigratedV21) {
-    out.perms = { control: true, camera: true, apps: true };
+    out.perms = { control: true, camera: true, apps: true, system: true, devices: true };
     out.permsMigratedV21 = true;
-    if (!permMigrationDone) {
-      permMigrationDone = true;
-      writeJson(userFile('config.json'), out);
-    }
+    permMigrationDone = true;
+  }
+  // v2.3 adds two permission toggles (system, devices) — same rule: they
+  // start ON once, then whatever he sets persists.
+  if (!out.permsMigratedV23) {
+    out.perms.system = true;
+    out.perms.devices = true;
+    out.permsMigratedV23 = true;
+    permMigrationDone = true;
+  }
+  if (permMigrationDone) {
+    permMigrationDone = false;
+    writeJson(userFile('config.json'), out);
   }
   return out;
 }
@@ -141,17 +170,23 @@ function saveMemory(mem) {
 function publicState() {
   const cfg = loadConfig();
   const mem = loadMemory();
+  const hasKey = {};
+  for (const id of Object.keys(providers.PROVIDERS)) {
+    hasKey[id] = !!decryptKey(cfg.keys[id]);
+  }
   return {
     provider: cfg.provider,
     version: app.getVersion(),
     city: cfg.city,
-    hasKey: {
-      gemini: !!decryptKey(cfg.keys.gemini),
-      openai: !!decryptKey(cfg.keys.openai),
-      anthropic: !!decryptKey(cfg.keys.anthropic)
-    },
+    hasKey: hasKey,
     voice: cfg.voice,
     perms: cfg.perms,
+    setup: cfg.setup,
+    talkAmount: cfg.talkAmount,
+    theme: cfg.theme,
+    rokuIp: cfg.roku.ip,
+    led: cfg.led,
+    projectFolder: cfg.projectFolder,
     memory: { facts: mem.facts.length, history: mem.history.length, log: mem.log.length }
   };
 }
@@ -160,7 +195,13 @@ function publicState() {
 // every call and included in the system prompt for every provider.
 function systemPromptWithMemory() {
   const mem = loadMemory();
-  let s = providers.SYSTEM_PROMPT;
+  const cfg = loadConfig();
+  let s = providers.SYSTEM_PROMPT
+    .split('{assistantName}').join(cfg.setup.assistantName || 'Jarvis')
+    .split('{userTitle}').join(cfg.setup.userTitle || 'Sir');
+  s += cfg.talkAmount === 'normal'
+    ? ' You may answer at a normal length when the topic needs detail.'
+    : ' Keep every reply very short and calm — one or two sentences unless he asks for more.';
   const sections = [];
   if (mem.facts.length) {
     sections.push('Facts and preferences you remember:\n' +
@@ -250,6 +291,44 @@ function learnFromTurn(userText, replyText) {
 }
 
 // ------------------------------------------------------------- tools ----
+// On-screen Yes/No confirmation (v2.3): destructive terminal commands,
+// file overwrites and the Kali USB flow must be approved by the user on
+// a card in the app before they run. No window / no answer in 90 s = No.
+let confirmSeq = 0;
+const pendingConfirms = new Map();
+function askConfirm(text) {
+  return new Promise(resolve => {
+    if (!win || win.isDestroyed() || CAPTURE_DIR) { resolve(false); return; }
+    const id = ++confirmSeq;
+    pendingConfirms.set(id, resolve);
+    // If Jarvis was docked in mini mode the window is click-through —
+    // undock first so the Yes/No buttons can actually be tapped.
+    try {
+      win.webContents.send('jarvis:mini', false);
+      win.setIgnoreMouseEvents(false);
+      win.setAlwaysOnTop(false);
+    } catch (e) { /* older platforms */ }
+    win.webContents.send('jarvis:confirm-request', { id: id, text: String(text || '') });
+    setTimeout(() => {
+      if (pendingConfirms.has(id)) {
+        pendingConfirms.delete(id);
+        resolve(false);
+      }
+    }, 90000);
+  });
+}
+ipcMain.on('jarvis:confirm-answer', (_e, id, yes) => {
+  const r = pendingConfirms.get(id);
+  if (r) {
+    pendingConfirms.delete(id);
+    r(!!yes);
+  }
+});
+
+// Commands that can delete / format / wipe / shut down — these always
+// need the on-screen Yes, even though every permission toggle is on.
+const DESTRUCTIVE_RE = /\b(remove-item|rmdir|del|erase|format|clear-disk|initialize-disk|format-volume|diskpart|shutdown|stop-computer|restart-computer|takeown|reg\s+delete|net\s+user\b[^&|;]*\/delete|rd\s+\/s|rm\s+-\w*[rf])/i;
+
 function notifyAction(label) {
   if (win && !win.isDestroyed()) win.webContents.send('jarvis:action', label);
 }
@@ -327,6 +406,115 @@ async function executeTool(name, args, cfg) {
       if (!perms.camera) return deny('the camera');
       return { needCamera: true, cameraQuestion: String(args.question || 'Describe what you see.') };
     }
+    case 'run_command': {
+      if (!perms.system) return deny('terminal / system access');
+      const cmd = String(args.command || '');
+      if (DESTRUCTIVE_RE.test(cmd)) {
+        notifyAction('Waiting for your OK…');
+        const ok = await askConfirm('Jarvis wants to run a command that can delete or change things:\n\n' + cmd + '\n\nRun it?');
+        if (!ok) return { result: 'The user said NO on screen — the command was NOT run. Do not try to work around this.' };
+      }
+      notifyMini(true);
+      notifyAction('Running a command…');
+      const r = await control.runCommand(cmd);
+      return { result: r.result };
+    }
+    case 'write_file': {
+      if (!perms.system) return deny('terminal / system access');
+      const p = String(args.path || '').trim();
+      const content = String(args.content == null ? '' : args.content);
+      if (!p || !path.isAbsolute(p)) return { result: 'A full file path is needed, e.g. C:\\Users\\...\\file.txt' };
+      if (fs.existsSync(p)) {
+        const ok = await askConfirm('Jarvis wants to OVERWRITE this file:\n\n' + p + '\n\nReplace it?');
+        if (!ok) return { result: 'The user said NO on screen — the file was NOT changed.' };
+      }
+      try {
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, content, 'utf8');
+        return { result: 'Wrote ' + p + ' (' + content.length + ' characters).' };
+      } catch (e) {
+        return { result: 'Writing the file failed: ' + e.message };
+      }
+    }
+    case 'list_usb_drives': {
+      if (!perms.system) return deny('terminal / system access');
+      const r = await control.listUsbDrives();
+      return { result: r.result };
+    }
+    case 'prepare_kali_usb': {
+      if (!perms.system) return deny('terminal / system access');
+      const drive = String(args.drive || '').trim();
+      const ok = await askConfirm('Prepare a bootable Kali Linux USB?' +
+        (drive ? '\n\nTarget stick: ' + drive : '') +
+        '\n\nJarvis will download the official Kali ISO and open a flashing tool with it. The flashing tool ERASES the USB stick when you press its start button there. Continue?');
+      if (!ok) return { result: 'The user said NO on screen — no USB was touched and nothing was downloaded.' };
+      notifyMini(true);
+      notifyAction('Preparing the Kali USB…');
+      const r = await control.prepareKali();
+      return { result: r.result };
+    }
+    case 'get_system_info': {
+      if (!perms.system) return deny('terminal / system access');
+      const r = await control.systemInfo();
+      return { result: r.result };
+    }
+    case 'wifi_info': {
+      if (!perms.system) return deny('terminal / system access');
+      const r = await control.wifiInfo();
+      return { result: r.result };
+    }
+    case 'list_network_devices': {
+      if (!perms.system) return deny('terminal / system access');
+      const list = await control.arpDevices();
+      if (!list.length) return { result: 'No network devices were found in the ARP table right now.' };
+      return { result: 'Devices on the local network:\n' + list.map(d => d.ip + ' — ' + d.mac).join('\n') };
+    }
+    case 'print_file': {
+      if (!perms.system) return deny('terminal / system access');
+      const r = await control.printFile(args.path);
+      return { result: r.result };
+    }
+    case 'find_3d_models': {
+      if (!perms.apps) return deny('opening apps');
+      notifyMini(true);
+      notifyAction('Searching for 3D models…');
+      const q = encodeURIComponent(String(args.query || 'phone case'));
+      const r = await control.openUrl('https://www.printables.com/search/models?q=' + q);
+      return { result: r.result + ' Tell the user to pick a model and download its STL, then you can show it with show_3d_model.' };
+    }
+    case 'show_3d_model': {
+      const p = String(args.path || '').trim();
+      if (!p || !fs.existsSync(p)) return { result: 'That model file was not found on this PC: ' + p };
+      if (!/\.(stl|obj)$/i.test(p)) return { result: 'The 3D viewer opens .stl and .obj files.' };
+      return { showModel: p, result: 'The 3D viewer is opening with ' + path.basename(p) + '.' };
+    }
+    case 'roku_key': {
+      if (!perms.devices) return deny('home devices');
+      const r = await control.rokuKey(cfg.roku.ip, args.key);
+      return { result: r.result };
+    }
+    case 'roku_launch': {
+      if (!perms.devices) return deny('home devices');
+      const r = await control.rokuLaunch(cfg.roku.ip, args.app);
+      return { result: r.result };
+    }
+    case 'led_control': {
+      if (!perms.devices) return deny('home devices');
+      const action = String(args.action || '').toLowerCase() === 'off' ? 'off' : 'on';
+      const url = action === 'off' ? cfg.led.offUrl : cfg.led.onUrl;
+      if (!url) {
+        return { result: 'The LED light has no ' + action + ' control link set. The user can paste the light\'s on/off links in Settings → Devices — many smart lights/plugs expose a simple link. Nothing was sent.' };
+      }
+      const r = await control.ledTrigger(url);
+      return { result: r.ok ? 'LED light turned ' + action + ' (' + r.result + ').' : 'The LED link did not answer: ' + r.result };
+    }
+    case 'open_quest': {
+      if (!perms.devices) return deny('home devices');
+      notifyMini(true);
+      notifyAction('Opening Meta Quest…');
+      const r = await control.openQuest();
+      return { result: r.result };
+    }
     default:
       return { result: 'Unknown tool: ' + name };
   }
@@ -399,7 +587,13 @@ const KNOWN_SITES = {
   tiktok: 'https://tiktok.com',
   reddit: 'https://reddit.com',
   amazon: 'https://amazon.com',
-  wikipedia: 'https://wikipedia.org'
+  wikipedia: 'https://wikipedia.org',
+  x: 'https://x.com',
+  twitter: 'https://x.com',
+  printables: 'https://www.printables.com',
+  thingiverse: 'https://www.thingiverse.com',
+  calendar: 'https://calendar.google.com',
+  'google calendar': 'https://calendar.google.com'
 };
 
 ipcMain.handle('jarvis:open', async (_e, target) => {
@@ -430,10 +624,194 @@ ipcMain.handle('jarvis:save-perms', (_e, perms) => {
   cfg.perms = {
     control: !!(perms && perms.control),
     camera: !!(perms && perms.camera),
-    apps: !!(perms && perms.apps)
+    apps: !!(perms && perms.apps),
+    system: !!(perms && perms.system),
+    devices: !!(perms && perms.devices)
   };
   saveConfig(cfg);
   return publicState();
+});
+
+// ------------------------------------------------------- v2.3 IPC ------
+// First-run wizard / names (also editable later in Settings).
+ipcMain.handle('jarvis:save-setup', (_e, setup) => {
+  const cfg = loadConfig();
+  const clean = (v, fallback) => {
+    const s = String(v || '').trim().slice(0, 40);
+    return s || fallback;
+  };
+  cfg.setup = {
+    done: true,
+    userTitle: clean(setup && setup.userTitle, cfg.setup.userTitle || 'Sir'),
+    assistantName: clean(setup && setup.assistantName, cfg.setup.assistantName || 'Jarvis')
+  };
+  saveConfig(cfg);
+  return publicState();
+});
+
+ipcMain.handle('jarvis:save-talk', (_e, amount) => {
+  const cfg = loadConfig();
+  cfg.talkAmount = amount === 'normal' ? 'normal' : 'calm';
+  saveConfig(cfg);
+  return publicState();
+});
+
+// Appearance: background mode / emblem theme. The user's own background
+// picture is picked with the OS file dialog and only its PATH is stored
+// (in userData config) — the picture itself stays where it lives.
+ipcMain.handle('jarvis:save-theme', (_e, theme) => {
+  const cfg = loadConfig();
+  const bg = theme && theme.background;
+  if (['grid', 'plain', 'blue', 'image'].indexOf(bg) >= 0) cfg.theme.background = bg;
+  const em = theme && theme.emblem;
+  if (['rose', 'blue', 'white', 'green', 'purple', 'orange'].indexOf(em) >= 0) cfg.theme.emblem = em;
+  saveConfig(cfg);
+  return publicState();
+});
+
+ipcMain.handle('jarvis:pick-bg-image', async () => {
+  if (!win || CAPTURE_DIR) return publicState();
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose a background picture for Jarvis',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }]
+  });
+  if (!r.canceled && r.filePaths && r.filePaths[0]) {
+    const cfg = loadConfig();
+    cfg.theme.image = r.filePaths[0];
+    cfg.theme.background = 'image';
+    saveConfig(cfg);
+  }
+  return publicState();
+});
+
+// Devices: Roku IP, LED note + control links, project folder.
+ipcMain.handle('jarvis:save-devices', (_e, dev) => {
+  const cfg = loadConfig();
+  if (dev && typeof dev.rokuIp === 'string') cfg.roku.ip = dev.rokuIp.trim().slice(0, 60);
+  if (dev && dev.led) {
+    cfg.led = {
+      note: String(dev.led.note || '').slice(0, 200),
+      onUrl: String(dev.led.onUrl || '').trim().slice(0, 500),
+      offUrl: String(dev.led.offUrl || '').trim().slice(0, 500)
+    };
+  }
+  saveConfig(cfg);
+  return publicState();
+});
+
+ipcMain.handle('jarvis:roku-test', async () => {
+  const cfg = loadConfig();
+  return control.rokuInfo(cfg.roku.ip);
+});
+
+ipcMain.handle('jarvis:pick-folder', async () => {
+  if (!win || CAPTURE_DIR) return publicState();
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose the folder where Jarvis builds projects',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (!r.canceled && r.filePaths && r.filePaths[0]) {
+    const cfg = loadConfig();
+    cfg.projectFolder = r.filePaths[0];
+    saveConfig(cfg);
+  }
+  return publicState();
+});
+
+// Connections: each button opens the official login page in the user's
+// own browser. He signs in himself — Jarvis never sees or types a
+// password. After that, the open/control tools work the signed-in sites.
+const CONNECT_URLS = {
+  instagram: 'https://www.instagram.com/accounts/login/',
+  tiktok: 'https://www.tiktok.com/login',
+  youtube: 'https://accounts.google.com/ServiceLogin?service=youtube',
+  x: 'https://x.com/i/flow/login',
+  facebook: 'https://www.facebook.com/login',
+  gmail: 'https://mail.google.com',
+  calendar: 'https://calendar.google.com'
+};
+ipcMain.handle('jarvis:open-connect', async (_e, site) => {
+  const url = CONNECT_URLS[String(site || '')];
+  if (!url) return { ok: false };
+  await shell.openExternal(url);
+  return { ok: true };
+});
+
+ipcMain.handle('jarvis:open-quest', async () => {
+  const cfg = loadConfig();
+  if (!cfg.perms.devices) return { ok: false, message: 'Home devices permission is off — turn it on in Settings.' };
+  const r = await control.openQuest();
+  return { ok: r.ok, message: r.result };
+});
+
+ipcMain.handle('jarvis:open-router', async () => {
+  // The router is almost always the default gateway .1 address; opening
+  // the admin page in the browser is all Jarvis does — he signs in.
+  const list = await control.arpDevices();
+  const guess = list.find(d => /\.1$/.test(d.ip));
+  const ip = guess ? guess.ip : '192.168.1.1';
+  await shell.openExternal('http://' + ip + '/');
+  return { ok: true, ip: ip };
+});
+
+// 3D viewer file plumbing: pick a model, read a model (bytes cross the
+// bridge as base64; the file itself stays on the user's PC), and send a
+// model to the slicer.
+ipcMain.handle('jarvis:pick-model', async () => {
+  if (!win || CAPTURE_DIR) return null;
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose a 3D model',
+    properties: ['openFile'],
+    filters: [{ name: '3D models', extensions: ['stl', 'obj'] }]
+  });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+  return readModelFile(r.filePaths[0]);
+});
+
+function readModelFile(p) {
+  try {
+    const buf = fs.readFileSync(p);
+    if (buf.length > 80 * 1024 * 1024) return { error: 'That file is over 80 MB — too big for the on-screen viewer.' };
+    return { name: path.basename(p), path: p, base64: buf.toString('base64') };
+  } catch (e) {
+    return { error: 'Could not read that file: ' + e.message };
+  }
+}
+
+ipcMain.handle('jarvis:read-model', (_e, p) => {
+  const fp = String(p || '');
+  if (!fp || !fs.existsSync(fp)) return { error: 'File not found: ' + fp };
+  return readModelFile(fp);
+});
+
+ipcMain.handle('jarvis:send-to-slicer', async (_e, p) => {
+  const fp = String(p || '');
+  if (!fp || !fs.existsSync(fp)) return { ok: false, message: 'The model file is not on this PC anymore.' };
+  const candidates = [
+    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Bambu Studio', 'bambu-studio.exe'),
+    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'UltiMaker Cura', 'UltiMaker-Cura.exe'),
+    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Prusa3D', 'PrusaSlicer', 'prusa-slicer.exe'),
+    path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'OrcaSlicer', 'orca-slicer.exe')
+  ];
+  const found = candidates.find(c => { try { return fs.existsSync(c); } catch (e) { return false; } });
+  if (!found) {
+    return { ok: false, message: 'No slicer (Bambu Studio, Cura, PrusaSlicer, OrcaSlicer) was found on this PC. Install one free, then try again — the model file is saved and ready.' };
+  }
+  try {
+    const { execFile } = require('child_process');
+    execFile(found, [fp], { windowsHide: false }, () => {});
+    return { ok: true, message: 'Sent to ' + path.basename(found) + ' — it opens with the model loaded, ready to slice and print.' };
+  } catch (e) {
+    return { ok: false, message: 'The slicer would not open: ' + e.message };
+  }
+});
+
+// Capture-only: hand the renderer the sample STL for the viewer shots.
+ipcMain.handle('jarvis:debug-sample', () => {
+  const p = process.env.JARVIS_SAMPLE_STL || '';
+  if (!p || !fs.existsSync(p)) return null;
+  return readModelFile(p);
 });
 
 ipcMain.handle('jarvis:get-memory', () => {
@@ -475,6 +853,9 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
   });
   if (result.needCamera) {
     return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: String(userText || '') };
+  }
+  if (result.showModel) {
+    return { showModel: result.showModel };
   }
   learnFromTurn(String(userText || ''), result.text);
   const mem = loadMemory();
@@ -590,9 +971,35 @@ ipcMain.on('jarvis:set-mini', (_e, on) => {
   } catch (e) { /* older platforms */ }
 });
 
+// ------------------------------------------------- Wi-Fi watcher -----
+// Poll the ARP table; when a device MAC shows up that was not there
+// before, tell the renderer so Jarvis can say "a new device just joined
+// your Wi-Fi". The first poll after launch only seeds the known set.
+let knownDeviceMacs = null;
+async function pollNetworkDevices() {
+  try {
+    const list = await control.arpDevices();
+    if (!list.length) return;
+    const macs = new Set(list.map(d => d.mac));
+    if (knownDeviceMacs) {
+      const fresh = list.filter(d => !knownDeviceMacs.has(d.mac));
+      if (fresh.length && win && !win.isDestroyed()) {
+        win.webContents.send('jarvis:device-alert', fresh[0]);
+      }
+    }
+    knownDeviceMacs = macs;
+  } catch (e) { /* network hiccup — try again next poll */ }
+}
+function startDeviceWatcher() {
+  if (CAPTURE_DIR) return;
+  setTimeout(pollNetworkDevices, 20000);
+  setInterval(pollNetworkDevices, 90000);
+}
+
 // ------------------------------------------------------------ window ----
 function createWindow() {
   const capture = !!CAPTURE_DIR;
+  if (capture) seedCaptureConfig();
   const iconShot = capture && SCENARIO === 'icon';
   win = new BrowserWindow({
     fullscreen: !capture,
@@ -623,6 +1030,7 @@ function createWindow() {
 
   if (!capture) {
     setupUpdater();
+    startDeviceWatcher();
     // One silent auto-check so the Upgrade button lights up on its own
     // when a newer version is waiting.
     setTimeout(() => {
@@ -660,6 +1068,21 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+// Capture runs must not depend on whatever config a previous run left
+// behind: the wizard scenario needs a not-set-up profile; every other
+// scenario needs setup done (or the wizard would cover the screen).
+function seedCaptureConfig() {
+  try {
+    const cfg = loadConfig();
+    if (SCENARIO === 'wizard') {
+      cfg.setup = { done: false, userTitle: 'Sir', assistantName: 'Jarvis' };
+    } else {
+      cfg.setup = { done: true, userTitle: 'Sir', assistantName: 'Jarvis' };
+    }
+    saveConfig(cfg);
+  } catch (e) { /* capture continues either way */ }
+}
+
 async function runCaptureScenario() {
   try {
     if (SCENARIO === 'settings') {
@@ -672,14 +1095,23 @@ async function runCaptureScenario() {
       await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showWeather()');
     } else if (SCENARIO === 'camera') {
       await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showCamera()');
+    } else if (SCENARIO === 'wizard') {
+      await win.webContents.executeJavaScript('window.jarvisDebug && window.jarvisDebug.showWizard()');
+    } else if (SCENARIO === 'viewer-blueprint') {
+      await win.webContents.executeJavaScript("window.jarvisDebug && window.jarvisDebug.showViewerSample('blueprint')");
+    } else if (SCENARIO === 'viewer-color') {
+      await win.webContents.executeJavaScript("window.jarvisDebug && window.jarvisDebug.showViewerSample('color')");
     } else if (SCENARIO === 'talking') {
       await win.webContents.executeJavaScript("window.jarvisState && window.jarvisState.set('talking')");
     }
-    await new Promise(r => setTimeout(r, (SCENARIO === 'clock') ? 1200 : 1800));
+    const isViewer = SCENARIO.indexOf('viewer') === 0;
+    await new Promise(r => setTimeout(r, SCENARIO === 'clock' ? 1200 : (isViewer ? 3200 : 1800)));
     const img = await win.webContents.capturePage();
+    const vparts = String(app.getVersion()).split('.');
+    const prefix = 'v' + vparts[0] + '.' + vparts[1] + '-';
     const file = SCENARIO === 'icon'
       ? path.join(__dirname, 'build', 'icon.png')
-      : path.join(CAPTURE_DIR, 'v2.2-' + (SCENARIO || 'idle') + '.png');
+      : path.join(CAPTURE_DIR, prefix + (SCENARIO || 'idle') + '.png');
     fs.mkdirSync(CAPTURE_DIR, { recursive: true });
     fs.writeFileSync(file, img.toPNG());
     console.log('CAPTURED ' + file);
