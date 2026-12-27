@@ -78,5 +78,5 @@
     "dist:mac": "electron-builder --mac dmg",
     "start": "electron ."
   },
-  "version": "2.5.1"
+  "version": "2.5.2"
 }
