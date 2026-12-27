@@ -1,6 +1,6 @@
 # Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
 
-**v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
+**v2.6.0:** Blender 3D Maker (detailed car/robot/house/rocket/chair/table built in background Blender, GLB to Documents/Jarvis3D, shown on second screen; asks Yes/No before free install), Skills catalog + search + "what skills do you have" (real skills only, honest count), detail rule in the brain (form/color/reflection, never plain boxes). **v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
 Discord, Spotify, Twitch, GitHub, Amazon) with in-app
 Connect/Disconnect, Shopify shirt-design help, Meta Quest real
 connect check + 30-second watch, free "call me" ringing your other

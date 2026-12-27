@@ -97,6 +97,11 @@ contextBridge.exposeInMainWorld('jarvis', {
   saveSpeakAlerts: on => ipcRenderer.invoke('jarvis:save-speak-alerts', !!on),
   onQuestAlert: cb => ipcRenderer.on('jarvis:quest-alert', (_e, r) => cb(r)),
   seeScreen: question => ipcRenderer.invoke('jarvis:see-screen', question),
+  blenderStatus: () => ipcRenderer.invoke('jarvis:blender-status'),
+  openBlender: () => ipcRenderer.invoke('jarvis:open-blender'),
+  installBlender: () => ipcRenderer.invoke('jarvis:install-blender'),
+  make3d: kind => ipcRenderer.invoke('jarvis:make-3d', kind),
+  onBlenderProgress: cb => ipcRenderer.on('jarvis:blender-progress', (_e, t) => cb(t)),
   listGames: () => ipcRenderer.invoke('jarvis:list-games'),
   openGame: name => ipcRenderer.invoke('jarvis:open-game', name)
 });

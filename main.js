@@ -23,6 +23,7 @@ const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
 const control = require('./control');
+const blender = require('./blender');
 
 // electron-updater powers the in-app Upgrade button. Guarded so the app
 // (and the headless screenshot runs) still works where the package is not
@@ -607,8 +608,14 @@ async function executeTool(name, args, cfg) {
     case 'show_3d_model': {
       const p = String(args.path || '').trim();
       if (!p || !fs.existsSync(p)) return { result: 'That model file was not found on this PC: ' + p };
-      if (!/\.(stl|obj)$/i.test(p)) return { result: 'The 3D viewer opens .stl and .obj files.' };
+      if (!/\.(stl|obj|glb|gltf)$/i.test(p)) return { result: 'The 3D viewer opens .stl, .obj and .glb files.' };
       return { showModel: p, result: 'The 3D viewer is opening with ' + path.basename(p) + '.' };
+    }
+    case 'make_3d_model': {
+      if (!perms.system) return deny('terminal / system access');
+      const r = await makeBlenderModel(String(args.kind || 'car'));
+      if (r.ok && r.path) return { showModel: r.path, result: r.message + ' The 3D viewer is opening with it.' };
+      return { result: r.message };
     }
     case 'roku_key': {
       if (!perms.devices) return deny('home devices');
@@ -2063,6 +2070,48 @@ ipcMain.handle('jarvis:ollama-delete', async (_e, modelId) => {
     return { ok: false, message: 'Could not delete it: ' + e.message };
   }
 });
+
+// --------------------------------- v2.6: Blender 3D Maker ---------
+let blenderBusy = '';
+function blenderProgress(text) {
+  notifyAction(String(text || '').slice(0, 140));
+  if (win && !win.isDestroyed()) win.webContents.send('jarvis:blender-progress', String(text || ''));
+}
+async function makeBlenderModel(kind) {
+  kind = String(kind || '').toLowerCase().trim();
+  if (blender.TEMPLATES.indexOf(kind) < 0) {
+    return { ok: false, message: 'I can build these detailed models in Blender: ' +
+      blender.TEMPLATES.join(', ') + '. Say "make a detailed 3D car in Blender".' };
+  }
+  if (blenderBusy) return { ok: false, message: 'Blender is already building a 3D ' + blenderBusy + ' — wait for it to finish.' };
+  const st = await blender.blenderStatus();
+  if (!st.installed) {
+    const yes = await askConfirm('Blender is not on this PC yet. Download and install it free? It is the free 3D program Jarvis uses to build detailed models. Nothing else is installed.');
+    if (!yes) return { ok: false, notInstalled: true, kind: kind,
+      message: 'Okay — nothing was installed. I can still show the built-in detailed 3D model instead.' };
+    blenderBusy = kind;
+    try {
+      const inst = await blender.installBlender(blenderProgress);
+      if (!inst.ok) return { ok: false, notInstalled: true, kind: kind, message: inst.message };
+    } finally { blenderBusy = ''; }
+  }
+  blenderBusy = kind;
+  try {
+    const outDir = path.join(app.getPath('documents'), 'Jarvis3D');
+    const r = await blender.makeModel(kind, outDir, blenderProgress);
+    return r;
+  } finally { blenderBusy = ''; }
+}
+ipcMain.handle('jarvis:blender-status', async () => blender.blenderStatus());
+ipcMain.handle('jarvis:open-blender', async () => blender.openBlender());
+ipcMain.handle('jarvis:install-blender', async () => {
+  const st = await blender.blenderStatus();
+  if (st.installed) return { ok: true, message: 'Blender is already on this PC.' };
+  const yes = await askConfirm('Download and install Blender free? It is the free 3D program Jarvis uses to build detailed models. Nothing else is installed.');
+  if (!yes) return { ok: false, message: 'Okay — nothing was installed.' };
+  return blender.installBlender(blenderProgress);
+});
+ipcMain.handle('jarvis:make-3d', async (_e, kind) => makeBlenderModel(kind));
 
 // --------------------------------- v2.5: background mode / tray ------
 let tray = null;

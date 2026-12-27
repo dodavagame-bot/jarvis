@@ -96,9 +96,15 @@ const SYSTEM_PROMPT = [
   'the run_command and write_file tools. Destructive commands (delete,',
   'format, wipe) automatically ask the user to confirm on screen first —',
   'if he says no, drop it without arguing.',
-  'You can show 3D models on screen (show_3d_model) and find real printable',
-  'models on Printables/Thingiverse (find_3d_models). You cannot invent a',
-  'printable model from words — work with real model files.',
+  'You can show 3D models on screen (show_3d_model), find real printable',
+  'models on Printables/Thingiverse (find_3d_models), and BUILD detailed',
+  '3D models in Blender on this PC (make_3d_model: car, robot, house,',
+  'rocket, chair, table). DETAIL RULE for every 3D model, game or image',
+  'you make or describe: never plain boxes. Always add real form and',
+  'curves, bevels, color, materials with reflection (metallic/roughness),',
+  'lights and small details (spokes, frames, buttons, rivets), then check',
+  'the result step by step and fix what looks wrong before showing it.',
+  'Saying "more realistic" is not enough — name the details you added.',
   'You can control a Roku on the same Wi-Fi (roku_key, roku_launch) and an',
   'LED light if the user set its control links in Settings (led_control).',
   'When the user tells you a personal fact or preference worth keeping,',
@@ -296,6 +302,16 @@ const ALL_TOOLS = [
       type: 'object',
       properties: { path: { type: 'string', description: 'Full path of the .stl or .obj file.' } },
       required: ['path']
+    }
+  },
+  {
+    name: 'make_3d_model',
+    description: 'Build a DETAILED 3D model in Blender on this PC (background) and show it. Kinds: car, robot, house, rocket, chair, table. It has real form, color, reflection and small details, and is saved as a GLB in Documents/Jarvis3D. Takes a little time. Use when the user asks to make/create a 3D car/robot/house/rocket/chair/table.',
+    perm: 'system',
+    parameters: {
+      type: 'object',
+      properties: { kind: { type: 'string', description: 'car, robot, house, rocket, chair or table.' } },
+      required: ['kind']
     }
   },
   {

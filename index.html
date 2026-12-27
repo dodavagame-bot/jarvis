@@ -373,6 +373,17 @@
   }
   .connRow .cName { font-size: 13.5px; color: rgba(255,255,255,.88); }
   .connRow .jbtn { opacity: 1; }
+  .skillGroup { margin-top: 14px; font-size: 12px; letter-spacing: .14em;
+    text-transform: uppercase; color: rgba(255,255,255,.55); }
+  .skillRow { display: block; width: 100%; text-align: left; margin-top: 6px;
+    background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 10px; padding: 8px 11px; color: #fff; cursor: pointer;
+    font: inherit; font-size: 13px; }
+  .skillRow:hover { border-color: rgba(var(--acc),.9); }
+  .skillRow .skName { font-weight: 700; }
+  .skillRow .skDoes { color: rgba(255,255,255,.72); }
+  .skillRow .skEx { display: block; margin-top: 2px; color: rgba(255,160,185,.95);
+    font-size: 12px; }
   .connRow .cStatus { font-size: 11.5px; color: #7ee2a0; margin-left: 8px; }
   .connBtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
@@ -799,6 +810,40 @@
     <div class="hint">Jarvis only sends your own LED remote's infrared
       signals through your Flipper. Point the Flipper at the LED
       light, like a remote.</div>
+
+    <h2>3D Maker (Blender)</h2>
+    <div class="hint">Jarvis uses the free <strong>Blender</strong> app on
+      this PC to build a <strong>detailed</strong> 3D model in the
+      background — real form, color, reflection and little details,
+      never a plain box. Saved in Documents → Jarvis3D, then shown on
+      the second screen (or say “on the big screen”). It takes a
+      little time on a weak PC. Say: “make a detailed 3D car in
+      Blender”.</div>
+    <div class="miniResult" id="blenderInfo">Checking Blender…</div>
+    <div class="btnRow">
+      <button id="btnBlenderCheck" type="button" class="jbtn">Check Blender</button>
+      <button id="btnBlenderOpen" type="button" class="jbtn">Open Blender</button>
+      <button id="btnBlenderInstall" type="button" class="jbtn">Install Blender (free)</button>
+    </div>
+    <label>Make a detailed 3D model now</label>
+    <div class="btnRow">
+      <button type="button" class="jbtn primary" data-make3d="car">3D Car</button>
+      <button type="button" class="jbtn" data-make3d="robot">3D Robot</button>
+      <button type="button" class="jbtn" data-make3d="house">3D House</button>
+      <button type="button" class="jbtn" data-make3d="rocket">3D Rocket</button>
+      <button type="button" class="jbtn" data-make3d="chair">3D Chair</button>
+      <button type="button" class="jbtn" data-make3d="table">3D Table</button>
+    </div>
+    <div class="miniResult" id="blenderResult"></div>
+
+    <h2>Skills</h2>
+    <div class="hint" id="skillsCount">Counting skills…</div>
+    <label for="skillSearch">Search a skill</label>
+    <input id="skillSearch" type="text" placeholder="e.g. 3D, voice, Roku, Shopify…" autocomplete="off" spellcheck="false">
+    <div class="hint">Tap a skill and Jarvis puts its example command in
+      the type bar — press Send, or say it. Only real skills are listed;
+      more are added every update. Say “what skills do you have”.</div>
+    <div id="skillsList"></div>
 
     <h2>Local Brain — offline, free, no key</h2>
     <div class="hint">Download a brain onto this PC. After that Jarvis

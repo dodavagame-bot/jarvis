@@ -1,3 +1,48 @@
+# Jarvis v2.6.0 — Release Notes
+
+3D Maker + Skills update. Main screen design unchanged.
+Detail rule: no plain boxes — real form, color, reflection
+and little details, checked step by step.
+
+## New in v2.6.0
+- **3D Maker (Blender).** Jarvis finds Blender on this PC
+  (Program Files, Steam, PATH) and runs it in the background
+  to build a DETAILED model: "make a detailed 3D car in
+  Blender" (also robot, house, rocket, chair, table). Real
+  form with bevels and smooth shading, colored materials with
+  metallic/roughness reflection, emissive lights, small parts
+  (rim spokes, window frames, rivets, tuft buttons), ground
+  disc and studio lights. Saved as GLB + .blend in
+  Documents → Jarvis3D, then shown on the second screen
+  (say "on the big screen" for the main monitor). Progress
+  card while it builds; it can take a little time on a weak
+  PC. If Blender is not installed, Jarvis asks Yes/No before
+  installing it free with winget; if you say No, he honestly
+  shows the built-in detailed model instead — never a fake
+  render. Settings → 3D Maker (Blender): status, Open
+  Blender, Install Blender (free), one-tap model buttons.
+- **Skills.** Settings → Skills lists every real skill Jarvis
+  can do, grouped (3D Maker, Voice, Brain, Connections,
+  Home, Games, Business, Computer, Info, Video, Friends),
+  each with what it does and an example command. Search box,
+  honest count shown in the app, tap a skill to put its
+  command in the type bar. Say "what skills do you have" or
+  "use skill LED red". Only real, working skills are listed —
+  no fake thousand. More skills are added every update.
+- **Detail rule in the brain.** When Jarvis makes or describes
+  a 3D model, game or image, he must add form, curves,
+  bevels, color, reflection, lights and small details, then
+  check and fix step by step. "More realistic" alone is not
+  enough — he names the details added.
+- The AI brain also got a make_3d_model tool, and the viewer
+  accepts GLB from the brain path too.
+
+Honest untested note: Blender build was code-checked and the
+generated Blender Python was syntax-checked, but a real Blender
+run on a Windows PC (install detection, build time on a weak
+PC, GLB look on the second monitor) still needs testing on
+the real machine.
+
 # Jarvis v2.5.3 — Release Notes
 
 Fix update from the second-monitor photo test. Main screen

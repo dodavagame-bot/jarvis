@@ -1849,6 +1849,267 @@
       speak('Screen vision failed. Check the brain key in Settings.');
     });
   }
+  // ---- v2.6: Skills catalog + engine, Blender 3D Maker ----
+  // Every skill below maps to a REAL command/feature in this app.
+  // Honest count is computed and shown; more skills every update.
+  function sk(group, name, does, example, keys) {
+    return { group: group, name: name, does: does, example: example, keys: keys || name.toLowerCase() };
+  }
+  var SKILLS = [
+    // 3D Maker
+    sk('3D Maker', 'Make detailed 3D car', 'Blender builds a detailed sports car — form, paint, reflection, spokes, lights', 'make a detailed 3D car in Blender', '3d car blender make build model'),
+    sk('3D Maker', 'Make detailed 3D robot', 'Blender builds a robot with glowing eyes, joints and chest core', 'make a detailed 3D robot in Blender', '3d robot blender make build'),
+    sk('3D Maker', 'Make detailed 3D house', 'Blender builds a house — roof, warm windows, porch, trees, fence', 'make a detailed 3D house in Blender', '3d house blender make build'),
+    sk('3D Maker', 'Make detailed 3D rocket', 'Blender builds a rocket — fins, window, rivets, flame, stars', 'make a detailed 3D rocket in Blender', '3d rocket blender make build'),
+    sk('3D Maker', 'Make detailed 3D chair', 'Blender builds an armchair — cushions, buttons, wooden legs', 'make a detailed 3D chair in Blender', '3d chair blender make build'),
+    sk('3D Maker', 'Make detailed 3D table', 'Blender builds a table with mug, books, plant and lamp', 'make a detailed 3D table in Blender', '3d table blender make build'),
+    sk('3D Maker', 'Check Blender', 'Finds Blender on this PC (Program Files, Steam, PATH)', 'Settings → 3D Maker → Check Blender', 'blender check installed find'),
+    sk('3D Maker', 'Open Blender', 'Opens the Blender app', 'open Blender', 'blender open launch'),
+    sk('3D Maker', 'Install Blender free', 'Installs Blender free with winget — asks Yes/No first', 'Settings → 3D Maker → Install Blender (free)', 'blender install download free'),
+    sk('3D Maker', 'Show 3D car', 'Built-in detailed sports car, drag to spin', 'show me a 3D car', '3d car show sample'),
+    sk('3D Maker', 'Show 3D robot', 'Built-in robot with glowing eyes', 'show me a 3D robot', '3d robot show sample'),
+    sk('3D Maker', 'Show 3D heart', 'Built-in glossy heart', 'show me a 3D heart', '3d heart show'),
+    sk('3D Maker', 'Show 3D house', 'Built-in house model', 'show me a 3D house', '3d house show'),
+    sk('3D Maker', '3D on second screen', 'Puts the model on the second monitor', 'open 3D car on the second screen', 'second screen monitor 3d small'),
+    sk('3D Maker', '3D on big screen', 'Puts the model on the main monitor', 'open 3D car on the big screen', 'big main screen 3d'),
+    sk('3D Maker', 'Open model file', 'Opens STL, OBJ or GLB files in the viewer', 'open the 3D viewer', 'stl obj glb file viewer open model'),
+    sk('3D Maker', 'Find 3D models', 'Searches Printables for real printable models', 'find a 3D model of a phone case', 'find search printables download model'),
+    sk('3D Maker', 'Send to slicer', 'Sends the model to Bambu Studio / Cura / PrusaSlicer', '3D viewer → Send to slicer', 'slicer print bambu cura prusa'),
+    sk('3D Maker', 'Viewer real color', 'Switches hologram to solid color', 'turn it to real color', 'color solid viewer'),
+    sk('3D Maker', 'Viewer blueprint', 'Blue hologram look', 'blueprint', 'blueprint hologram wireframe'),
+    sk('3D Maker', 'Viewer transparent', 'See-through model', 'transparent', 'transparent see through'),
+    // Voice
+    sk('Voice', 'Human voice (ElevenLabs)', 'Real human voice with a free key', 'Settings → VOICE → Get a free ElevenLabs key', 'voice human elevenlabs key'),
+    sk('Voice', 'Normal voice', 'Free voice already on this PC, natural voices first', 'Settings → VOICE → Normal voice', 'voice normal windows builtin'),
+    sk('Voice', 'Voice preview', 'Pick a voice and Jarvis speaks a sample right away', 'Settings → VOICE → pick a voice', 'voice preview hear sample pick'),
+    sk('Voice', 'Voice speed', 'Faster or slower talking, with preview', 'Settings → VOICE → Speed', 'voice speed rate fast slow'),
+    sk('Voice', 'Voice pitch', 'Higher or lower voice, with preview', 'Settings → VOICE → Pitch', 'voice pitch high low'),
+    sk('Voice', 'Auto-listen mic', 'Mic turns on by itself when Jarvis opens', 'Settings → Talk & Look → Auto-listen', 'mic listen microphone auto'),
+    sk('Voice', 'Camera picker', 'Choose which camera Jarvis uses', 'Settings → Talk & Look → Camera', 'camera picker choose webcam'),
+    sk('Voice', 'Silent alerts', 'Alerts show cards only, no voice, unless you turn Speak alerts on', 'Settings → VOICE → Speak alerts', 'alerts silent speak quiet'),
+    // Brain
+    sk('Brain', 'Gemini brain', 'Google Gemini AI brain with your key', 'Settings → AI Brain → Gemini', 'gemini google brain key'),
+    sk('Brain', 'OpenAI brain', 'OpenAI / ChatGPT brain with your key', 'Settings → AI Brain → OpenAI', 'openai chatgpt brain key'),
+    sk('Brain', 'Claude brain', 'Anthropic Claude brain with your key', 'Settings → AI Brain → Claude', 'claude anthropic brain key'),
+    sk('Brain', 'Groq brain', 'Groq fast brain, free models', 'Settings → AI Brain → Groq', 'groq brain free key'),
+    sk('Brain', 'OpenRouter brain', 'Many models through one key, free ones too', 'Settings → AI Brain → OpenRouter', 'openrouter brain free key'),
+    sk('Brain', 'DeepSeek brain', 'DeepSeek AI brain with your key', 'Settings → AI Brain → DeepSeek', 'deepseek brain key'),
+    sk('Brain', 'Mistral brain', 'Mistral AI brain with your key', 'Settings → AI Brain → Mistral', 'mistral brain key'),
+    sk('Brain', 'Together brain', 'Together AI brain, free models', 'Settings → AI Brain → Together', 'together brain free key'),
+    sk('Brain', 'Test brain connection', 'Real test call to check your key works', 'Settings → AI Brain → Test connection', 'test connection key check brain'),
+    sk('Brain', 'Local brain small', 'Offline brain about 1–2 GB, best for weak PCs', 'Settings → Local Brain → Small → Download', 'local brain offline small download ollama'),
+    sk('Brain', 'Local brain medium', 'Offline brain about 5 GB', 'Settings → Local Brain → Medium → Download', 'local brain medium offline download'),
+    sk('Brain', 'Local brain big', 'Offline brain about 9–20 GB for strong PCs', 'Settings → Local Brain → Big → Download', 'local brain big offline download'),
+    sk('Brain', 'Local brain biggest', 'Offline brain about 43 GB for 1 TB laptops', 'Settings → Local Brain → Biggest → Download', 'local brain biggest 40gb terabyte download'),
+    sk('Brain', 'Delete local brain', 'Frees the space again', 'Settings → Local Brain → Delete', 'delete brain space remove model'),
+    sk('Brain', 'Remember a fact', 'Saves what you tell him to memory', 'remember my favorite game is GT7', 'remember fact memory save'),
+    sk('Brain', 'View memory', 'See everything Jarvis remembers', 'Settings → Memory → View memory', 'memory view remember facts'),
+    sk('Brain', 'Clear memory', 'Deletes saved memory on this PC', 'Settings → Memory → Clear memory', 'memory clear delete forget'),
+    sk('Brain', 'Daily briefing', 'First open each day: date, weather, one learning note', 'open Jarvis in the morning', 'briefing morning daily learn'),
+    // Connections (each one really connects inside Jarvis)
+    sk('Connections', 'Connect Instagram', 'Sign in inside Jarvis, button becomes Disconnect', 'open Instagram', 'instagram connect login'),
+    sk('Connections', 'Connect TikTok', 'Sign in inside Jarvis', 'open TikTok', 'tiktok connect login'),
+    sk('Connections', 'Connect YouTube', 'Sign in inside Jarvis', 'open YouTube', 'youtube connect login'),
+    sk('Connections', 'Connect X', 'Sign in inside Jarvis', 'open X', 'x twitter connect login'),
+    sk('Connections', 'Connect Facebook', 'Sign in inside Jarvis', 'open Facebook', 'facebook connect login'),
+    sk('Connections', 'Connect Gmail', 'Sign in inside Jarvis, he never sees your password', 'open Gmail', 'gmail email connect login'),
+    sk('Connections', 'Connect Google Calendar', 'Sign in inside Jarvis', 'open Google Calendar', 'calendar google connect'),
+    sk('Connections', 'Connect Shopify', 'Your store inside Jarvis', 'open Shopify', 'shopify store connect business'),
+    sk('Connections', 'Connect WhatsApp', 'QR sign-in inside Jarvis', 'open WhatsApp', 'whatsapp connect qr chat'),
+    sk('Connections', 'Connect Telegram', 'Sign in inside Jarvis', 'open Telegram', 'telegram connect chat'),
+    sk('Connections', 'Connect Discord', 'Sign in inside Jarvis', 'open Discord', 'discord connect chat'),
+    sk('Connections', 'Connect Spotify', 'Sign in inside Jarvis', 'open Spotify', 'spotify music connect'),
+    sk('Connections', 'Connect Twitch', 'Sign in inside Jarvis', 'open Twitch', 'twitch stream connect'),
+    sk('Connections', 'Connect GitHub', 'Sign in inside Jarvis', 'open GitHub', 'github code connect'),
+    sk('Connections', 'Connect Amazon', 'Sign in inside Jarvis', 'open Amazon', 'amazon shop connect'),
+    sk('Connections', 'Disconnect account', 'Clears that sign-in from this PC', 'Settings → Connections → Disconnect', 'disconnect logout remove account'),
+    sk('Connections', 'Switch account', 'Reconnect with a different email or username', 'Settings → Connections → Reconnect / switch account', 'reconnect switch account email username'),
+    // Home
+    sk('Home', 'Scan my Wi-Fi', 'Finds devices on your own Wi-Fi — Roku, TVs, phones', 'scan my Wi-Fi', 'wifi scan network devices roku find'),
+    sk('Home', 'Open router page', 'Opens your router the right way, no private error', 'open router page', 'router spectrum page gateway'),
+    sk('Home', 'Roku open YouTube', 'Launches YouTube on your Roku', 'open YouTube on Roku', 'roku youtube launch'),
+    sk('Home', 'Roku open Netflix', 'Launches Netflix on your Roku', 'open Netflix on Roku', 'roku netflix launch'),
+    sk('Home', 'Roku pause/play', 'Pauses or plays the Roku', 'pause Roku', 'roku pause play'),
+    sk('Home', 'Roku home', 'Roku home button', 'Roku home', 'roku home button'),
+    sk('Home', 'Roku volume', 'Volume up, down and mute', 'Roku volume up', 'roku volume louder mute'),
+    sk('Home', 'Roku power', 'Turns Roku TV on or off', 'turn off Roku', 'roku power off on'),
+    sk('Home', 'LED on/off', 'LED light through Flipper Zero infrared', 'turn LED on', 'led light on off flipper'),
+    sk('Home', 'LED red', 'Red light through Flipper', 'LED red', 'led red color'),
+    sk('Home', 'LED green', 'Green light through Flipper', 'LED green', 'led green color'),
+    sk('Home', 'LED blue', 'Blue light through Flipper', 'LED blue', 'led blue color'),
+    sk('Home', 'LED white', 'White light through Flipper', 'LED white', 'led white color'),
+    sk('Home', 'LED brighter/dimmer', 'Brightness through Flipper', 'brighter', 'led bright dim brightness'),
+    sk('Home', 'Flipper status', 'Is my Flipper Zero connected?', 'is my Flipper connected', 'flipper status connected check'),
+    sk('Home', 'Connect Flipper Zero', 'Opens qFlipper, installs it free if missing (asks first)', 'Settings → Devices → Connect Flipper Zero', 'flipper connect qflipper install'),
+    sk('Home', 'Flipper Bluetooth check', 'Checks Bluetooth pairing state', 'Settings → Devices → Connect Flipper Zero', 'flipper bluetooth paired'),
+    sk('Home', 'Connect Meta Quest', 'Really checks USB, ADB, Horizon Link and Wi-Fi', 'connect Meta Quest', 'quest connect meta check headset'),
+    sk('Home', 'Quest watch', 'Silent check every 30 seconds, card when Quest connects', 'Settings → Devices → Watch for my Quest', 'quest watch auto connect alert'),
+    sk('Home', 'Open Meta Horizon', 'Opens the Meta Horizon / Quest app — only when you ask', 'open Meta Horizon', 'meta horizon quest oculus open app'),
+    sk('Home', 'Monitor names', 'Jarvis knows both monitor/TV names over HDMI', 'what monitors do I have', 'monitors tv names hdmi screens'),
+    sk('Home', 'Second monitor screen', 'Clock, weather, PC stats and 3D on monitor 2', 'Settings → Second Monitor', 'second monitor dashboard clock weather'),
+    // Games
+    sk('Games', 'List my games', 'Finds Steam, Epic and Start Menu games', 'what games do I have', 'games list installed steam epic'),
+    sk('Games', 'Open a game', 'Launches a game by name', 'open War Thunder', 'open play game launch'),
+    sk('Games', 'Open OBS', 'Streaming/recording app for clips', 'open OBS', 'obs stream record open'),
+    // Business
+    sk('Business', 'Design a shirt', 'Shirt idea + copy-paste design prompt', 'design a shirt for racing', 'shirt design shopify printify business'),
+    sk('Business', 'Open my Shopify store', 'Opens your connected store', 'open Shopify', 'shopify store open business'),
+    sk('Business', 'Open Printify', 'Shirt maker that connects to Shopify', 'Settings → Business → Open Printify', 'printify shirt maker open'),
+    // Computer
+    sk('Computer', 'Open any app', 'Opens Windows apps by name', 'open Chrome', 'open app launch program'),
+    sk('Computer', 'Open any website', 'Opens web pages', 'open youtube.com', 'open website url browser'),
+    sk('Computer', 'Type for me', 'Types into the focused window', 'type hello for me', 'type keyboard text write'),
+    sk('Computer', 'Press keys', 'Keyboard shortcuts for you', 'press Enter', 'press key shortcut enter'),
+    sk('Computer', 'Mouse move/click', 'Moves and clicks the mouse', 'click there', 'mouse move click cursor'),
+    sk('Computer', 'Terminal commands', 'PowerShell for real tasks, destructive asks Yes/No', 'run a command to check my PC', 'terminal powershell command shell'),
+    sk('Computer', 'Write code/files', 'Builds apps and websites in your project folder', 'build me a website', 'code build website app file write'),
+    sk('Computer', 'System info', 'CPU, RAM, disk and PC facts', 'how strong is my PC', 'system info cpu ram disk pc'),
+    sk('Computer', 'Wi-Fi info', 'Your Wi-Fi name and signal', 'what Wi-Fi am I on', 'wifi info signal name'),
+    sk('Computer', 'USB drives list', 'Shows USB sticks plugged in', 'list my USB drives', 'usb drives stick list'),
+    sk('Computer', 'Print a file', 'Sends a file to your printer', 'print this file', 'print printer file'),
+    sk('Computer', 'See my screen', 'One screenshot, tells you what to click, never saved', 'see my screen', 'screen vision click screenshot look'),
+    sk('Computer', 'Open camera', 'Camera opens and scans what you show', 'open camera', 'camera scan look webcam'),
+    sk('Computer', 'Close camera', 'Stops the camera', 'close camera', 'camera close stop off'),
+    sk('Computer', 'Background mode', 'Hides in tray, keeps listening', 'go to the background', 'background tray hide minimize'),
+    sk('Computer', 'Open when PC turns on', 'Jarvis starts with Windows', 'Settings → Background Mode → Open Jarvis when PC turns on', 'startup windows boot open start'),
+    sk('Computer', 'Upgrade Jarvis', 'Checks GitHub and installs the newest Jarvis', 'tap Upgrade bottom-left', 'upgrade update new version'),
+    // Info / Video / Friends
+    sk('Info', 'Weather', 'Tampa weather, free, no key needed', 'what is the weather', 'weather rain temperature forecast'),
+    sk('Info', 'Time and date', 'Big live clock card', 'what time is it', 'time clock date day'),
+    sk('Video', 'Record a clip', 'Records your screen, saved in Videos → Jarvis', 'record a clip', 'record clip screen video'),
+    sk('Video', 'Stop recording', 'Stops the clip early', 'stop recording', 'stop recording clip'),
+    sk('Video', 'Make a video', 'Slideshow video with big captions', 'make a video about my car', 'make video slideshow captions'),
+    sk('Friends', 'Tell my brother', 'His Jarvis speaks your message out loud', 'tell my brother hey', 'tell brother friend message speak'),
+    sk('Friends', 'Friends Talk username', 'Your unique username, add friends by username', 'Settings → Friends Talk', 'friends talk username add'),
+    sk('Friends', 'Call me free', 'Rings your other Jarvis — no payment website', 'call me', 'call me ring phone free'),
+    sk('Friends', 'Call on WhatsApp/Telegram', 'Opens the call page in your connected app', 'Settings → Call Me Free', 'call whatsapp telegram phone')
+  ];
+  function skillCount() { return SKILLS.length; }
+  function matchSkill(text) {
+    var words = String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    var best = null, bestScore = 0;
+    SKILLS.forEach(function (s) {
+      var hay = (s.name + ' ' + s.does + ' ' + s.keys).toLowerCase();
+      var score = 0;
+      words.forEach(function (w) { if (w.length > 2 && hay.indexOf(w) >= 0) score++; });
+      if (score > bestScore) { bestScore = score; best = s; }
+    });
+    return bestScore >= 2 ? best : null;
+  }
+  function renderSkills(filter) {
+    var list = document.getElementById('skillsList');
+    var count = document.getElementById('skillsCount');
+    if (!list) return;
+    var q = String(filter || '').toLowerCase().trim();
+    var shown = SKILLS.filter(function (s) {
+      return !q || (s.group + ' ' + s.name + ' ' + s.does + ' ' + s.example + ' ' + s.keys)
+        .toLowerCase().indexOf(q) >= 0;
+    });
+    if (count) {
+      count.textContent = 'Jarvis has ' + SKILLS.length + ' real skills right now' +
+        (q ? ' — ' + shown.length + ' match "' + filter + '"' : '') +
+        '. Every skill does one real thing. More skills are added every update.';
+    }
+    list.innerHTML = '';
+    var lastGroup = '';
+    shown.forEach(function (s) {
+      if (s.group !== lastGroup) {
+        lastGroup = s.group;
+        var h = document.createElement('div');
+        h.className = 'skillGroup';
+        h.textContent = s.group;
+        list.appendChild(h);
+      }
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'skillRow';
+      var n = document.createElement('span'); n.className = 'skName'; n.textContent = s.name + ' — ';
+      var d = document.createElement('span'); d.className = 'skDoes'; d.textContent = s.does;
+      var e = document.createElement('span'); e.className = 'skEx'; e.textContent = 'Say: “' + s.example + '”';
+      b.appendChild(n); b.appendChild(d); b.appendChild(e);
+      b.addEventListener('click', function () {
+        if (chatInput) { chatInput.value = s.example; chatInput.focus(); }
+        closeSettings();
+        showAction('Skill ready — press Send: ' + s.name);
+      });
+      list.appendChild(b);
+    });
+    if (!shown.length) {
+      var none = document.createElement('div');
+      none.className = 'hint';
+      none.textContent = 'No skill matches that yet. Try: 3D, voice, Roku, Shopify, games.';
+      list.appendChild(none);
+    }
+  }
+
+  // Blender 3D Maker command: build, then show second screen by
+  // default (big screen when asked). Honest fallback to built-in
+  // detailed model when Blender is missing and he says No to install.
+  var blenderMaking = false;
+  function makeBlender3d(kind, bigScreen) {
+    if (blenderMaking) { speak('Blender is already building a model. Wait for it to finish.'); return; }
+    if (!API || !API.make3d) {
+      showSampleModel(kind === 'chair' || kind === 'table' || kind === 'rocket' ? 'car' : kind);
+      speak('Blender is not available in this preview, so here is the built-in 3D ' + kind + '.');
+      return;
+    }
+    blenderMaking = true;
+    var result = document.getElementById('blenderResult');
+    var startMsg = 'Blender is building your detailed 3D ' + kind +
+      ' in the background — form, color, reflection, little details. This can take a little time.';
+    showAction(startMsg);
+    showReply(startMsg, '3D Maker');
+    speak(startMsg);
+    if (result) { result.textContent = startMsg; result.className = 'miniResult'; }
+    API.make3d(kind).then(function (res) {
+      blenderMaking = false;
+      var m = (res && res.message) || 'Done.';
+      if (result) { result.textContent = m; result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+      refreshBlenderInfo();
+      if (res && res.ok && res.path) {
+        if (bigScreen) {
+          openViewerWithPath(res.path);
+          showReply(m + ' Showing it on the big screen.', '3D Maker');
+          speak('Your detailed 3D ' + kind + ' is ready on the big screen.');
+        } else if (API.readModel && API.secondModel) {
+          API.readModel(res.path).then(function (rm) {
+            if (!rm || rm.error) { openViewerWithPath(res.path); return; }
+            API.secondModel({ name: rm.name, base64: rm.base64 }).then(function (sr) {
+              if (sr && sr.ok) {
+                showReply(m + ' Showing it on the second screen.', '3D Maker');
+                speak('Your detailed 3D ' + kind + ' is ready on the second screen.');
+              } else {
+                openViewerWithPath(res.path);
+                showReply(m + ' ' + ((sr && sr.message) || '') + ' Showing it on the big screen instead.', '3D Maker');
+                speak('Your detailed 3D ' + kind + ' is ready on the big screen.');
+              }
+            }).catch(function () { openViewerWithPath(res.path); });
+          }).catch(function () { openViewerWithPath(res.path); });
+        } else openViewerWithPath(res.path);
+        return;
+      }
+      // Honest fallback: built-in detailed model, never a fake render.
+      var fallback = { car: 'car', robot: 'robot', house: 'house', rocket: 'car', chair: 'heart', table: 'house' }[kind] || 'car';
+      if (!bigScreen && API.secondModel) {
+        API.secondModel({ sample: fallback }).catch(function () {});
+      } else showSampleModel(fallback);
+      showReply(m + ' Showing the built-in detailed 3D model instead — that one is not from Blender.', '3D Maker');
+      speak(m);
+    }).catch(function () {
+      blenderMaking = false;
+      speak('Blender could not build that. Check Settings, 3D Maker.');
+    });
+  }
+  function refreshBlenderInfo() {
+    var el = document.getElementById('blenderInfo');
+    if (!el) return;
+    if (!API || !API.blenderStatus) { el.textContent = 'Not available in preview.'; return; }
+    API.blenderStatus().then(function (st) {
+      el.textContent = (st && st.message) || 'Blender check done.';
+      el.className = 'miniResult ' + (st && st.installed ? 'ok' : 'bad');
+    }).catch(function () { el.textContent = 'Could not check Blender.'; });
+  }
+
   var gamesCacheUi = [];
   function scanGames(speakIt) {
     if (!API || !API.listGames) { speak('Games list is not available in this preview.'); return; }
@@ -1949,6 +2210,45 @@
           showReply(m, 'Phone'); speak(m);
         }).catch(function () { speak('Google Voice could not be opened' + addr() + '.'); });
       }
+      return;
+    }
+    // v2.6 skills: "what skills do you have" / "skill <words>"
+    if (/\b(what|which|list|show)\b[^.]*\bskills?\b/i.test(text) ||
+        /^skills?[.!?]?$/i.test(text)) {
+      var groups = {};
+      SKILLS.forEach(function (s2) { groups[s2.group] = (groups[s2.group] || 0) + 1; });
+      var gLines = Object.keys(groups).map(function (g) { return g + ': ' + groups[g]; }).join(' · ');
+      var sm2 = 'I have ' + SKILLS.length + ' real skills right now. ' + gLines +
+        '. Open Settings, Skills, search one and tap it. More skills every update.';
+      showReply(sm2, 'Skills'); speak(sm2);
+      return;
+    }
+    var skillRun = text.match(/^(?:use|run) skill\s+(.+)/i);
+    if (skillRun) {
+      var foundSkill = matchSkill(skillRun[1]);
+      if (foundSkill) {
+        showReply('Skill: ' + foundSkill.name + ' — ' + foundSkill.does, 'Skills');
+        askJarvis(foundSkill.example);
+      } else {
+        var noSkill = 'I do not have that skill yet. Say "what skills do you have" or search Settings, Skills.';
+        showReply(noSkill, 'Skills'); speak(noSkill);
+      }
+      return;
+    }
+    // v2.6 Blender 3D Maker: "make a detailed 3D car in Blender"
+    var blenderMatch = text.match(/\b(?:make|create|build|give me)\b[^.]*\b(?:detailed\s+)?(?:3d\s+)?(car|robot|house|rocket|chair|table)\b/i);
+    if (blenderMatch && /\b(blender|detailed|3d)\b/i.test(text) &&
+        !/^\s*(show|open|see)\b/i.test(text)) {
+      makeBlender3d(blenderMatch[1].toLowerCase(), /\b(big|main) screen\b/i.test(text));
+      return;
+    }
+    if (/\bopen blender\b/i.test(text)) {
+      if (API && API.openBlender) {
+        API.openBlender().then(function (res) {
+          var m = (res && res.message) || 'Done.';
+          showReply(m, 'Blender'); speak(m);
+        }).catch(function () { speak('Blender could not be opened.'); });
+      } else speak('Blender is not available in this preview.');
       return;
     }
     // v2.5.1 screen vision: only when he asks, picture never saved.
@@ -3254,6 +3554,46 @@
   document.getElementById('btnScanGames').addEventListener('click', function () {
     scanGames(false);
   });
+  // v2.6 Blender 3D Maker + Skills wiring
+  renderSkills('');
+  refreshBlenderInfo();
+  var skillSearchEl = document.getElementById('skillSearch');
+  if (skillSearchEl) skillSearchEl.addEventListener('input', function () {
+    renderSkills(skillSearchEl.value);
+  });
+  var btnBlenderCheck = document.getElementById('btnBlenderCheck');
+  if (btnBlenderCheck) btnBlenderCheck.addEventListener('click', refreshBlenderInfo);
+  var btnBlenderOpen = document.getElementById('btnBlenderOpen');
+  if (btnBlenderOpen) btnBlenderOpen.addEventListener('click', function () {
+    var r = document.getElementById('blenderResult');
+    if (!API || !API.openBlender) { if (r) r.textContent = 'Not available in preview.'; return; }
+    API.openBlender().then(function (res) {
+      if (r) { r.textContent = (res && res.message) || 'Done.'; r.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+    }).catch(function () { if (r) r.textContent = 'Blender could not be opened.'; });
+  });
+  var btnBlenderInstall = document.getElementById('btnBlenderInstall');
+  if (btnBlenderInstall) btnBlenderInstall.addEventListener('click', function () {
+    var r = document.getElementById('blenderResult');
+    if (!API || !API.installBlender) { if (r) r.textContent = 'Not available in preview.'; return; }
+    if (r) { r.textContent = 'Checking… (Jarvis asks Yes/No before installing)'; r.className = 'miniResult'; }
+    API.installBlender().then(function (res) {
+      if (r) { r.textContent = (res && res.message) || 'Done.'; r.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+      refreshBlenderInfo();
+    }).catch(function () { if (r) r.textContent = 'Blender install did not finish.'; });
+  });
+  document.querySelectorAll('[data-make3d]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      closeSettings();
+      makeBlender3d(b.getAttribute('data-make3d'), false);
+    });
+  });
+  if (API && API.onBlenderProgress) {
+    API.onBlenderProgress(function (t) {
+      var r = document.getElementById('blenderResult');
+      if (r && t) { r.textContent = t; r.className = 'miniResult'; }
+      if (t) showAction(t);
+    });
+  }
   // v2.4.2 LED via Flipper + Connect Flipper Zero wiring
   document.querySelectorAll('[data-led]').forEach(function (b) {
     b.addEventListener('click', function () {
