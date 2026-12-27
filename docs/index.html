@@ -99,12 +99,15 @@
         Free · Windows 10/11 (64-bit) · This button always downloads the newest installer directly — every upgrade appears here automatically.
       </div>
       <div class="secondary-links">
-        <a class="btn-ghost" id="download-linux" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Linux / Chromebook</a>
+        <a class="btn-ghost" id="download-linux" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Chromebook / Linux</a>
         <a class="btn-ghost" id="download-mac" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Mac</a>
       </div>
       <div class="meta-line">
-        Chromebook: turn on Linux apps first (Settings → Advanced → Developers → Linux), then open the
-        downloaded <strong>.AppImage</strong> file. Mac: open the <strong>.dmg</strong>, drag Jarvis to
+        <strong>Chromebook:</strong> 1) Settings → Advanced → Developers → Linux → Turn on.
+        2) Click <strong>Download for Chromebook / Linux</strong> above.
+        3) Open Files → Downloads → double-click the <strong>.deb</strong> file → <strong>Install</strong>.
+        School Chromebook may block Linux — if Linux is blocked, Jarvis cannot install on that Chromebook.
+        <strong>Mac (Intel and Apple silicon, one file):</strong> open the <strong>.dmg</strong>, drag Jarvis to
         Applications; first open, right-click Jarvis → Open (the Mac build is unsigned, so macOS asks once).
         iPhone/iPad: no app yet — Apple charges developers every year, so for now use this page on a computer.
       </div>
@@ -152,7 +155,7 @@
       var note = document.getElementById('download-note');
 
       // Only 3 downloads on the release: Windows .exe, Mac .dmg,
-      // Linux .AppImage (plus tiny latest*.yml files for Upgrade).
+      // Chromebook/Linux .deb (plus tiny latest*.yml files for Upgrade).
       function pickInstallerAsset(assets) {
         var i, a;
         if (!assets || !assets.length) return null;
@@ -182,7 +185,7 @@
           if (!asset || !asset.browser_download_url) { applyFallback(); return; }
           if (btn) btn.href = asset.browser_download_url;
           (rel.assets || []).forEach(function (a) {
-            if (/\.AppImage$/.test(a.name) && btnLinux) btnLinux.href = a.browser_download_url;
+            if (/\.deb$/.test(a.name) && btnLinux) btnLinux.href = a.browser_download_url;
             if (/\.dmg$/.test(a.name) && btnMac) btnMac.href = a.browser_download_url;
           });
           if (verEl && rel.tag_name) {
