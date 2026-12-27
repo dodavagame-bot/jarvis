@@ -391,7 +391,7 @@
   }
 
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 1.25); // v2.4: lighter on weak PCs, still smooth
+    DPR = 1; // v2.10 weak PC // v2.4: lighter on weak PCs, still smooth
     W = window.innerWidth; H = window.innerHeight;
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
@@ -459,9 +459,12 @@
   }
 
   // --------------------------------------------------------- frame -----
-  var last = performance.now();
+  var last = performance.now(); var lastDraw=0;
   function frame(now) {
-    if (document.hidden) { requestAnimationFrame(frame); return; } // pause heavy drawing when hidden
+    if (document.hidden) { requestAnimationFrame(frame); return; }
+    var busyPerf = (typeof kokoroBusy!=='undefined'&&kokoroBusy)||state==='thinking'||state==='talking';
+    var minMs = busyPerf?50:33; // v2.10: 20fps while voice/brain works, 30fps idle - less fan, no freeze
+    if(now-lastDraw<minMs){requestAnimationFrame(frame);return;} lastDraw=now;
     var dt = Math.min(50, now - last); last = now;
 
     var speedBase = state === 'thinking' ? 0.30 : (state === 'talking' ? 0.09 : 0.05);
@@ -954,7 +957,7 @@
   // v2.9 Kokoro natural man voice: free, auto-downloads in background
   // (runtime+model cached by Chromium), Piper speaks until ready and
   // whenever Kokoro fails/slow. No picking, no key.
-  var kokoroTTS=null, kokoroReady=false, kokoroLoading=false;
+  var kokoroTTS=null, kokoroReady=false, kokoroLoading=false, kokoroBusy=false; var kokoroCache={};
   function loadKokoro(){
     if(kokoroLoading||kokoroReady) return; kokoroLoading=true;
     import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js').then(function(m){
@@ -962,12 +965,17 @@
     }).then(function(tts){ kokoroTTS=tts; kokoroReady=true; showListen('Natural voice ready',4000); })
     .catch(function(){ kokoroLoading=false; /* Piper stays */ });
   }
-  setTimeout(loadKokoro, 1500);
+  setTimeout(loadKokoro, 6000); // v2.10 stagger after open, no download pile-up
   function kokoroSpeak(clean){
+    var key=clean.toLowerCase();
+    if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
+    kokoroBusy=true;
+    var chunk=clean.length>180?clean.slice(0,180):clean; // smaller chunk = less blocking
     return Promise.race([
-      kokoroTTS.generate(clean,{voice:'am_michael'}).then(function(a){ return a.toBlob ? a.toBlob() : null; }),
-      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},12000); })
-    ]);
+      kokoroTTS.generate(chunk,{voice:'am_michael',speed:1.02}).then(function(a){ return a.toBlob ? a.toBlob() : null; }),
+      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},9000); })
+    ]).then(function(b){kokoroBusy=false; if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b; return b;},
+      function(e){kokoroBusy=false; throw e;});
   }
   var speakToken = 0;
   var elevenAudio = null;
@@ -2614,6 +2622,18 @@
   }
   function riseCommand(text){
     var t=String(text||'').trim(); var low=t.toLowerCase();
+    // v2.10: rise anywhere in sentence, then Roku home if asked
+    if(/\brise\b/.test(low)&&!/show me|give me/.test(low)){
+      riseShow('human','Jarvis');
+      var wantsTv=/\b(close|turn off|home)\b[^.]*\b(tv|roku)\b|\b(tv|roku)\b[^.]*\b(close|home)\b/.test(low);
+      speak(wantsTv?'Rising. Then Roku home.':'I am here. What do you need?');
+      if(wantsTv&&API&&API.rokuControl){ setTimeout(function(){ API.rokuControl({key:'Home'}).then(function(res){ showReply((res&&res.message)||'Roku home.','Roku'); }).catch(function(){}); },1200); }
+      return true;
+    }
+    if(/\b(close|go home|home screen)\b[^.]*\b(tv|roku)\b|\b(tv|roku)\b[^.]*\b(close|home)\b/.test(low)&&API&&API.rokuControl){
+      API.rokuControl({key:'Home'}).then(function(res){ var m=(res&&res.message)||'Roku home.'; showReply(m,'Roku'); speak(m); }).catch(function(){speak('The Roku did not answer.');});
+      return true;
+    }
     if(/^(jarvis[ ,]*)?(rise|wake up|human( mode| form)?)[.!]?$/.test(low)||/\bjarvis rise\b/.test(low)){
       riseShow('human','Jarvis'); speak('I am here. What do you need?'); return true;
     }
@@ -2651,12 +2671,12 @@
   });
   // devicechange: headphone mic plugged/unplugged -> re-pick + reconnect
   if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
-    navigator.mediaDevices.addEventListener('devicechange',function(){
+    var _devT=null; navigator.mediaDevices.addEventListener('devicechange',function(){ clearTimeout(_devT); _devT=setTimeout(function(){
       refreshMicList(false).then(function(){
         stopMicStream(); micWorks=false;
         if(autoListenWanted)setTimeout(startAutoListen,600);
       });
-    });
+    },800); });
   }
 
 
@@ -2673,7 +2693,7 @@
   function streamFeed(fullText) {
     if (!streamActive) return;
     var rest = String(fullText || '').slice(streamSpoken.length);
-    var m = rest.match(/^[^.!?]+[.!?]+\s*/);
+    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>70 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
     if (m && m[0].trim().length > 2) {
       streamSpoken += m[0];
       streamQueue.push(m[0].trim()); streamSpokeAny = true;

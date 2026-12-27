@@ -1,3 +1,8 @@
+# Jarvis v2.10.0
+- Less freezing/fan: animation slows while voice/brain works, voice chunks smaller + cached, downloads staggered.
+- Say rise anywhere: 'before you close the TV can you rise' = rise, then Roku home. 'Close the TV' = Roku home.
+- Faster replies: talking starts sooner while answer writes.
+
 # Jarvis v2.9.0
 
 One built-in free brain for everybody — no brain picker, no API key boxes, no local-brain section in Settings. Busy brain switches/retries inside, never shows a busy message. Natural Kokoro man voice downloads automatically in background, Piper fallback until ready. Test voice button only.

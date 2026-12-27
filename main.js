@@ -2491,9 +2491,8 @@ function createWindow() {
     // v2.7 AUTO: ears + human voice set themselves up in background.
     // No Yes/No, no buttons. Small top status only (notifyAction).
     if (!CAPTURE_DIR) setTimeout(() => {
-      ensureWhisper().catch(() => {});
-      ensurePiper(false).catch(() => {});
-    }, 800);
+      ensureWhisper().catch(() => {}); setTimeout(()=>ensurePiper(false).catch(()=>{}),4000); // v2.10 stagger downloads, less fan
+    }, 1500);
       setTimeout(() => runCaptureScenario(), 1400);
     });
   }
