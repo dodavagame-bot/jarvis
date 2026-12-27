@@ -177,7 +177,7 @@ function loadConfig() {
     out.voice.provider = 'piper';
   }
   out.voice.piperVoice = piper.voiceById(out.voice.piperVoice).id;
-  out.voice.piperDeclined = out.voice.piperDeclined === true;
+  out.voice.piperDeclined = false; // v2.7: voice auto-downloads, old No is cleared
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
   // after that, whatever he sets in Settings is what persists.
@@ -793,31 +793,24 @@ ipcMain.handle('jarvis:tts-eleven', async (_e, text) => {
 // Voice button can still download later). ElevenLabs stays as an
 // extra option only.
 function piperProgress(text) { notifyAction(text); }
+let piperSetupPromise = null;
 async function ensurePiper(forceAsk) {
   const cfg = loadConfig();
   const st = piper.status(app.getPath('userData'), cfg.voice.piperVoice);
   if (st.installed) return { ok: true };
   if (!st.supported) return { ok: false, message: st.message };
-  if (cfg.voice.piperDeclined && !forceAsk) {
-    return { ok: false, declined: true, message: 'Human voice download was declined. Using the normal voice. Settings, Voice can download it any time.' };
-  }
-  const yes = await askConfirm(
-    'Download Jarvis human voice free?\n\n' +
-    'One download, about ' + st.downloadMb + ' MB: the free voice program plus the ' +
-    st.voice + ' voice. No API key, no payment, no account — free forever, ' +
-    'and after this it works offline on this PC.\n\nDownload now?');
-  if (!yes) {
-    const c2 = loadConfig();
-    c2.voice.piperDeclined = true;
-    saveConfig(c2);
-    return { ok: false, declined: true, message: 'Okay — nothing downloaded. Using the normal voice. Settings, Voice can download the human voice any time.' };
-  }
-  const c3 = loadConfig();
-  c3.voice.piperDeclined = false;
-  saveConfig(c3);
-  notifyAction('Downloading human voice…');
-  const r = await piper.install(app.getPath('userData'), piperProgress, cfg.voice.piperVoice);
-  return r;
+  if (piperSetupPromise) return piperSetupPromise;
+  piperSetupPromise = (async () => {
+    let last = null;
+    for (let i = 0; i < 3; i++) {
+      notifyAction(i ? 'Voice download retry ' + (i + 1) + ' of 3…' : 'Setting up human voice in background…');
+      last = await piper.install(app.getPath('userData'), piperProgress, cfg.voice.piperVoice);
+      if (last && last.ok) { notifyAction('Human voice ready'); return last; }
+      await new Promise(r => setTimeout(r, 2500 * (i + 1)));
+    }
+    return last || { ok: false, message: 'Human voice download failed. Check internet; Jarvis retries next open.' };
+  })();
+  try { return await piperSetupPromise; } finally { piperSetupPromise = null; }
 }
 ipcMain.handle('jarvis:piper-status', () => {
   const cfg = loadConfig();
@@ -1693,7 +1686,9 @@ function plainChatError(e) {
     return 'I could not reach my brain. Check the internet, then try again.';
   }
   if (/local brain/i.test(m)) return m;
-  return 'Something went wrong in my brain. Try again, or check Settings, AI Brain, Test connection.';
+  if (/HTTP 5\d\d/.test(m)) return 'My brain service is down for a minute. I tried again already — ask me once more soon.';
+  if (/model/i.test(m)) return 'That brain model did not work. Open Settings, AI Brain, pick another brain or tap Test connection.';
+  return 'My brain did not answer that one. I tried again already. Check Settings, AI Brain, Test connection — or ask me the time, weather, or to open an app, those work without a key.';
 }
 
 ipcMain.handle('jarvis:chat', async (_e, userText) => {
@@ -1710,7 +1705,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     }
     const mem0 = loadMemory();
     const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-20);
-    const result = await providers.runChat({
+    const runOnce = () => providers.runChat({
       provider: cfg.provider,
       key: key,
       system: systemPromptWithMemory(),
@@ -1721,6 +1716,14 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
       onToken: t => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', t); },
       executeTool: (name, args) => executeTool(name, args, cfg)
     });
+    let result;
+    try { result = await runOnce(); }
+    catch (e1) {
+      const m1 = String((e1 && e1.message) || '');
+      if (/HTTP 401|HTTP 403|invalid.*key/i.test(m1)) throw e1;
+      await new Promise(r => setTimeout(r, 1200));
+      result = await runOnce(); // one automatic retry, no user action
+    }
     if (result && result.needCamera) {
       return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: text };
     }
@@ -1776,15 +1779,24 @@ ipcMain.handle('jarvis:save-mic', (_e, deviceId) => {
   return publicState();
 });
 ipcMain.handle('jarvis:whisper-status', () => whisper.status(app.getPath('userData')));
-ipcMain.handle('jarvis:whisper-install', async () => {
+let whisperSetupPromise = null;
+async function ensureWhisper() {
   const st = whisper.status(app.getPath('userData'));
   if (st.installed) return { ok: true, message: st.message };
-  const yes = await askConfirm('Download free listening (about ' + st.downloadMb +
-    ' MB)? Jarvis ears run on this PC, offline, no key, no payment. Nothing else is installed.');
-  if (!yes) return { ok: false, message: 'No download. Typing still works, and Settings, Voice, Microphone can download it any time.' };
-  const r = await whisper.install(app.getPath('userData'), t => notifyAction(t));
-  return r;
-});
+  if (whisperSetupPromise) return whisperSetupPromise;
+  whisperSetupPromise = (async () => {
+    let last = null;
+    for (let i = 0; i < 3; i++) {
+      notifyAction(i ? 'Listening download retry ' + (i + 1) + ' of 3…' : 'Setting up listening in background…');
+      last = await whisper.install(app.getPath('userData'), t => notifyAction(t));
+      if (last && last.ok) { notifyAction('Listening ready — say hello'); return last; }
+      await new Promise(r => setTimeout(r, 2500 * (i + 1)));
+    }
+    return last || { ok: false, message: 'Listening download failed. Check internet; Jarvis retries next open.' };
+  })();
+  try { return await whisperSetupPromise; } finally { whisperSetupPromise = null; }
+}
+ipcMain.handle('jarvis:whisper-install', async () => ensureWhisper());
 ipcMain.handle('jarvis:transcribe', async (_e, wavBase64) => {
   try { return await whisper.transcribe(app.getPath('userData'), wavBase64); }
   catch (e) { return { ok: false, message: 'Jarvis ears hit a problem. Type instead, or test the mic in Settings, Voice.' }; }
@@ -1956,7 +1968,7 @@ function applySecondMonitor(explicit) {
     backgroundColor: '#000000',
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.js'), webviewTag: true,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -2389,7 +2401,7 @@ function createWindow() {
     backgroundColor: '#00000000',
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.js'), webviewTag: true,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -2449,6 +2461,12 @@ function createWindow() {
       console.log('[renderer console ' + level + '] ' + message);
     });
     win.webContents.once('did-finish-load', () => {
+    // v2.7 AUTO: ears + human voice set themselves up in background.
+    // No Yes/No, no buttons. Small top status only (notifyAction).
+    if (!CAPTURE_DIR) setTimeout(() => {
+      ensureWhisper().catch(() => {});
+      ensurePiper(false).catch(() => {});
+    }, 800);
       setTimeout(() => runCaptureScenario(), 1400);
     });
   }

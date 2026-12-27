@@ -71,5 +71,20 @@ function jsonRes(obj, ok = true, status = 200) {
   await assert.rejects(() => providers.runChat(), /Unknown provider/);
   await assert.rejects(() => providers.runChat({ provider: 'nope' }), /Unknown provider/);
 
+  // v2.7: every provider mocked
+  for (const id of Object.keys(providers.PROVIDERS)) {
+    fetchImpl = async () => id === 'local'
+      ? { ok: true, status: 200, text: async () => '', body: { getReader: () => { let sent=false; return { read: async () => sent ? {done:true} : (sent=true,{done:false,value:new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok-local"}}]}\n')}) }; } } }
+      : id === 'anthropic'
+      ? jsonRes({ content: [{ type: 'text', text: 'ok-' + id }] })
+      : id === 'gemini'
+        ? jsonRes({ candidates: [{ content: { parts: [{ text: 'ok-' + id }] } }] })
+        : jsonRes({ choices: [{ message: { content: 'ok-' + id } }] });
+    r = await providers.runChat({ provider: id, key: 'k', userText: 'hello' });
+    assert.strictEqual(r.text, 'ok-' + id, id);
+  }
+  // provider HTTP error is plain, carries status
+  fetchImpl = async () => jsonRes({ error: { message: 'bad key' } }, false, 401);
+  await assert.rejects(() => providers.runChat({ provider: 'openai', key: 'k', userText: 'hi' }), /HTTP 401/);
   console.log('test-chat: ALL PASS');
 })().catch(e => { console.error('test-chat FAIL:', e); process.exit(1); });

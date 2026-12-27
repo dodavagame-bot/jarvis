@@ -397,7 +397,7 @@
     canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
-    R = Math.min(W, H) * (document.body.classList.contains('icon') ? 0.27 : 0.16);
+    R = Math.min(W, H) * (document.body.classList.contains('icon') ? 0.27 : 0.135);
     buildLayers();
   }
   window.addEventListener('resize', resize);
@@ -524,7 +524,7 @@
     }
 
     // emblem layers
-    var sAll = (1 + pulse * 0.045) * (1 - ease * 0.68);
+    var sAll = (1 + pulse * ((state==='talking'||state==='listening') ? 0.11 : 0.03)) * (1 - ease * 0.68);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sAll, sAll);
@@ -995,23 +995,23 @@
           audio.onended = endOnce;
           audio.onerror = function () {
             if (my !== speakToken) return;
-            showReply('The human voice audio would not play, so I used the normal voice.', 'Voice');
+            showListen('Voice audio problem — normal voice for now', 5000);
             speak(clean, done, true);
           };
           audio.play().catch(function () {
             if (my !== speakToken) return;
             speak(clean, done, true);
           });
+        } else if (!speak._piperRetried) {
+          speak._piperRetried = true; showListen('Human voice setting up…', 6000);
+          setTimeout(function(){ speak._piperRetried=false; if(my===speakToken) speak(clean, done); }, 3000);
         } else {
-          // Declined download: quiet fallback, no nagging card every time.
-          if (!(res && res.declined)) {
-            showReply(((res && res.message) || 'The human voice failed.') + ' Using the normal voice for now.', 'Voice');
-          }
+          showListen('Human voice still downloading — normal voice for now', 6000);
           speak(clean, done, true);
         }
       }).catch(function () {
         if (my !== speakToken) return;
-        showReply('The human voice could not connect. Using the normal voice for now.', 'Voice');
+        showListen('Human voice setting up — normal voice for now', 5000);
         speak(clean, done, true);
       });
       return;
@@ -1124,8 +1124,7 @@
       built.push(b);
       cardsEl.appendChild(b.el);
     });
-    cardsEl.classList.add('show');
-    if (!miniMode) emblemTarget = 0;
+    cardsEl.classList.add('show'); // v2.7 small top text, circle stays
     if (opts.clock && built.length) {
       cardsClockEls = built[0];
       var tick = function () {
@@ -1145,8 +1144,7 @@
   function hideCards() {
     clearTimeout(cardsTimer);
     stopCardsClock();
-    cardsEl.classList.remove('show');
-    if (!miniMode) emblemTarget = 1;
+    cardsEl.classList.remove('show'); if (!rise.on) emblemTarget = 1;
   }
   // Deterministic split: a reply with a list / several lines puts the
   // first line in the main card and the rest in a DETAILS side card; a
@@ -2438,9 +2436,202 @@
     }).catch(function () { speak('I could not check the Quest.'); });
   }
 
+  // ================= v2.7 RISE / hologram / panels =================
+  var rise = { on:false, raf:0, pts:[], targets:[], label:'', t0:0, img:null };
+  function shapePoints(kind){
+    var pts=[],i,a,x,y;
+    function add(x,y,c){pts.push({x:x,y:y,c:c||0});}
+    function line(x1,y1,x2,y2,n,c){for(i=0;i<n;i++){var t=i/(n-1);add(x1+(x2-x1)*t,y1+(y2-y1)*t,c);}}
+    function circ(cx,cy,rx,ry,n,c){for(i=0;i<n;i++){a=i/n*Math.PI*2;add(cx+Math.cos(a)*rx,cy+Math.sin(a)*ry,c);}}
+    function fillCirc(cx,cy,rx,ry,n,c){for(i=0;i<n;i++){a=Math.random()*6.283;var r=Math.sqrt(Math.random());add(cx+Math.cos(a)*rx*r,cy+Math.sin(a)*ry*r,c);}}
+    if(kind==='human'){
+      // detailed particle human: head rings, glowing core, shoulders/torso lines
+      for(var ring=0;ring<14;ring++){var yy=-0.72+ring*0.045,rr=0.20*Math.sin(Math.PI*(ring+1)/15)+0.03;circ(0,yy,rr,rr*0.32,42,ring%3?0:1);}
+      fillCirc(0,-0.43,0.10,0.13,260,2); // orange face/core glow
+      circ(0,-0.43,0.24,0.30,90,0); circ(0,-0.43,0.30,0.36,70,1);
+      line(0,-0.14,0,0.55,80,2);
+      for(i=0;i<16;i++){var t=i/15;var w=0.16+0.55*Math.sin(Math.PI*Math.min(1,t*1.15));line(-w,0.02+t*0.62,w,0.02+t*0.62,54,i%4?0:1);}
+      line(-0.62,0.10,-0.30,0.62,60,0); line(0.62,0.10,0.30,0.62,60,0);
+      fillCirc(0,0.34,0.07,0.09,140,2);
+    } else if(kind==='gun'){
+      line(-0.75,-0.12,0.72,-0.12,130,0);line(-0.75,0.02,0.55,0.02,110,0);line(0.55,0.02,0.72,-0.12,30,1);
+      line(-0.35,0.02,-0.22,0.48,60,0);line(-0.05,0.02,-0.16,0.48,60,0);line(-0.22,0.48,-0.16,0.48,20,1);
+      line(-0.72,-0.12,-0.55,0.28,50,0);line(-0.55,0.28,-0.38,0.02,40,0);circ(0.15,-0.22,0.10,0.07,50,2);
+      for(i=0;i<8;i++)line(-0.7+i*0.17,-0.12,-0.7+i*0.17,0.02,12,1);
+    } else if(kind==='car'){
+      line(-0.8,0.25,0.8,0.25,140,0);line(-0.8,0.25,-0.65,-0.02,40,0);line(-0.45,-0.02,-0.25,-0.34,45,0);
+      line(-0.25,-0.34,0.35,-0.34,70,1);line(0.35,-0.34,0.62,-0.02,45,0);line(0.62,-0.02,0.8,0.25,35,0);
+      circ(-0.48,0.30,0.16,0.16,70,2);circ(0.5,0.30,0.16,0.16,70,2);circ(-0.48,0.30,0.07,0.07,35,0);circ(0.5,0.30,0.07,0.07,35,0);
+      line(-0.2,-0.34,-0.15,-0.02,35,1);line(0.1,-0.34,0.12,-0.02,35,1);
+    } else if(kind==='mask'){
+      for(var r2=0;r2<18;r2++){var t2=r2/17;circ(0,-0.55+t2*1.1,0.42*Math.sin(Math.PI*(0.15+t2*0.8)),0.05,46,r2%3?0:1);}
+      circ(-0.17,-0.18,0.11,0.06,55,2);circ(0.17,-0.18,0.11,0.06,55,2);
+      for(i=0;i<7;i++)line(-0.3+i*0.1,-0.5,-0.2+i*0.07,0.5,34,1);
+    } else if(kind==='heart'){
+      for(i=0;i<900;i++){a=i/900*6.283;x=16*Math.pow(Math.sin(a),3);y=13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a);add(x/24,-y/24,i%5?0:2);}
+    } else if(kind==='rocket'){
+      line(0,-0.8,-0.22,0.25,90,0);line(0,-0.8,0.22,0.25,90,0);line(-0.22,0.25,0.22,0.25,50,1);
+      circ(0,-0.25,0.11,0.11,60,2);line(-0.22,0.1,-0.48,0.55,55,0);line(0.22,0.1,0.48,0.55,55,0);
+      for(i=0;i<180;i++)add((Math.random()-0.5)*0.22,0.35+Math.random()*0.45,2);
+    } else if(kind==='phone'){
+      line(-0.3,-0.7,0.3,-0.7,60,0);line(0.3,-0.7,0.3,0.7,110,0);line(0.3,0.7,-0.3,0.7,60,0);line(-0.3,0.7,-0.3,-0.7,110,0);
+      circ(0,0.55,0.06,0.06,35,2);for(i=0;i<6;i++)line(-0.22,-0.45+i*0.16,0.22,-0.45+i*0.16,35,1);
+    } else { circ(0,0,0.55,0.55,220,0);circ(0,0,0.38,0.38,160,1);fillCirc(0,0,0.16,0.16,220,2); }
+    return pts;
+  }
+  function riseShow(kind,label){
+    var cv=document.getElementById('riseCanvas'); if(!cv) return;
+    rise.on=true; rise.label=label||kind; rise.t0=performance.now();
+    rise.targets=shapePoints(kind);
+    // start from center point burst
+    rise.pts=rise.targets.map(function(p,i){return {x:(Math.random()-0.5)*0.04,y:(Math.random()-0.5)*0.04,tx:p.x,ty:p.y,c:p.c,ph:Math.random()*6.28};});
+    cv.classList.add('show'); emblemTarget=0;
+    if(!rise.raf) riseLoop();
+  }
+  function riseHide(){
+    rise.on=false; var cv=document.getElementById('riseCanvas');
+    if(cv)cv.classList.remove('show'); emblemTarget=1;
+    var np=document.getElementById('newsPanels'); if(np)np.classList.remove('show');
+  }
+  function riseLoop(){
+    rise.raf=requestAnimationFrame(riseLoop);
+    if(!rise.on){cancelAnimationFrame(rise.raf);rise.raf=0;return;}
+    var cv=document.getElementById('riseCanvas'),g=cv.getContext('2d');
+    if(cv.width!==innerWidth){cv.width=innerWidth;cv.height=innerHeight;}
+    g.clearRect(0,0,cv.width,cv.height);
+    var cx=cv.width/2,cy=cv.height/2,sc=Math.min(cv.width,cv.height)*0.36;
+    var now=performance.now(),spin=Math.sin(now*0.0007)*0.35;
+    var pulse=(state==='talking'||state==='listening')?(1+0.05*Math.sin(now*0.012)):1;
+    // hologram rings + blue lines
+    g.strokeStyle='rgba(70,180,255,.35)';g.lineWidth=1;
+    for(var r=0;r<3;r++){g.beginPath();g.ellipse(cx,cy,sc*(1.05+r*0.16),sc*(0.32+r*0.07),spin*0.4,0,6.283);g.stroke();}
+    var cols=['rgba(90,200,255,','rgba(190,235,255,','rgba(255,150,40,'];
+    for(var i=0;i<rise.pts.length;i++){var p=rise.pts[i];
+      p.x+=(p.tx-p.x)*0.045; p.y+=(p.ty-p.y)*0.045;
+      var wob=Math.sin(now*0.002+p.ph)*0.006;
+      var x=cx+(p.x*Math.cos(spin)+wob)*sc*pulse, y=cy+p.y*sc*pulse;
+      g.fillStyle=cols[p.c]+(0.55+0.4*Math.sin(now*0.004+p.ph))+')';
+      g.beginPath();g.arc(x,y,p.c===2?2.2:1.7,0,6.283);g.fill();
+    }
+    if(rise.img&&rise.img.complete&&rise.img.naturalWidth){
+      g.save();g.globalAlpha=0.85;g.shadowColor='rgba(0,160,255,.8)';g.shadowBlur=18;
+      var iw=sc*1.15,ih=iw*rise.img.naturalHeight/rise.img.naturalWidth;
+      g.drawImage(rise.img,cx-iw/2,cy-ih/2,iw,ih);g.restore();
+      g.strokeStyle='rgba(90,200,255,.8)';g.strokeRect(cx-iw/2,cy-ih/2,iw,ih);
+    }
+    g.fillStyle='rgba(190,235,255,.9)';g.font='12px Segoe UI';g.textAlign='center';
+    g.fillText(String(rise.label||'').toUpperCase(),cx,cy+sc*1.28);
+  }
+  function hologramImage(query){
+    rise.img=null;
+    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(query))
+      .then(function(r){return r.json();}).then(function(j){
+        var src=j&&j.thumbnail&&j.thumbnail.source; if(!src)return;
+        var im=new Image(); im.crossOrigin='anonymous'; im.src=src; rise.img=im;
+      }).catch(function(){});
+  }
+  function showNews(){
+    var box=document.getElementById('newsPanels'); if(!box)return;
+    box.innerHTML='<div class="newsCard"><b>News</b><br>Loading today\'s news…</div>';box.classList.add('show');
+    fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=5')
+      .then(function(r){return r.json();}).then(function(j){
+        var hits=(j&&j.hits)||[];
+        box.innerHTML=hits.slice(0,5).map(function(h,i){
+          return '<div class="newsCard"><b>News '+(i+1)+'</b><br>'+String(h.title||'').replace(/</g,'&lt;')+'</div>';
+        }).join('')||'<div class="newsCard"><b>News</b><br>No news came back. Check internet.</div>';
+      }).catch(function(){box.innerHTML='<div class="newsCard"><b>News</b><br>News could not load. Check internet.</div>';});
+    setTimeout(function(){box.classList.remove('show');},45000);
+  }
+  var APP_URLS={tiktok:'https://www.tiktok.com',youtube:'https://www.youtube.com',instagram:'https://www.instagram.com',google:'https://www.google.com',gmail:'https://mail.google.com',spotify:'https://open.spotify.com',twitch:'https://www.twitch.tv',discord:'https://discord.com/app',whatsapp:'https://web.whatsapp.com',telegram:'https://web.telegram.org',github:'https://github.com',shopify:'https://admin.shopify.com',facebook:'https://www.facebook.com',x:'https://x.com',twitter:'https://x.com',netflix:'https://www.netflix.com'};
+  function openInsidePanel(name){
+    var key=String(name||'').toLowerCase().trim();
+    var url=APP_URLS[key]||('https://www.google.com/search?q='+encodeURIComponent(name));
+    var panel=document.getElementById('appPanel'); if(!panel)return false;
+    document.getElementById('appPanelTitle').textContent=name;
+    var old=panel.querySelector('webview,iframe'); if(old)old.remove();
+    var wv=document.createElement('webview'); wv.setAttribute('src',url);
+    wv.setAttribute('partition','persist:jarvis-panel');
+    panel.appendChild(wv); panel.classList.add('show');
+    return true;
+  }
+  function highlightObject(name){
+    if(!API||!API.vision){speak('Vision needs my brain key in Settings first.');return;}
+    enterCameraMode('Find the '+name+'. Reply ONLY JSON {"found":true,"x":0.1,"y":0.1,"w":0.2,"h":0.2,"label":"'+name+'"} with x,y,w,h as fractions of the image. If not visible reply {"found":false}.','highlight '+name);
+    // enterCameraMode auto-scans with scanQuestion; intercept result via poll of cards is messy,
+    // so do our own capture after camera opens:
+    var tries=0; var iv=setInterval(function(){
+      tries++; if(!cameraMode){if(tries>20)clearInterval(iv);return;}
+      clearInterval(iv); clearTimeout(camAutoTimer);
+      setTimeout(function(){
+        var frame=captureFrame(); if(!frame){speak('Camera gave no picture yet. Say highlight again.');return;}
+        API.vision(frame,'Find the '+name+'. Reply ONLY JSON {"found":true,"x":0.1,"y":0.1,"w":0.2,"h":0.2} fractions of image. If not visible {"found":false}.','highlight '+name)
+        .then(function(res){
+          if(res&&res.noKey){speak('I need a brain key in Settings to highlight things. Camera view still works.');return;}
+          var t=(res&&res.text)||''; var m=t.match(/\{[\s\S]*\}/); var box=null;
+          try{box=m?JSON.parse(m[0]):null;}catch(e){}
+          if(box&&box.found){
+            var el=document.getElementById('hlBox');
+            el.style.left=(box.x*100)+'%';el.style.top=(box.y*100)+'%';
+            el.style.width=(box.w*100)+'%';el.style.height=(box.h*100)+'%';
+            el.querySelector('span').textContent=name; el.style.display='block';
+            setTimeout(function(){el.style.display='none';},12000);
+            speak('There. I highlighted the '+name+'.');
+          } else speak('I cannot see a '+name+' right now. Move it in front of the camera.');
+        }).catch(function(){speak('Highlight failed. Check internet and brain key.');});
+      },900);
+    },300);
+  }
+  function riseCommand(text){
+    var t=String(text||'').trim(); var low=t.toLowerCase();
+    if(/^(jarvis[ ,]*)?(rise|wake up|human( mode| form)?)[.!]?$/.test(low)||/\bjarvis rise\b/.test(low)){
+      riseShow('human','Jarvis'); speak('I am here. What do you need?'); return true;
+    }
+    if(/\b(go back to normal|back to normal|normal mode|close hologram|hide hologram)\b/.test(low)){
+      riseHide(); var p=document.getElementById('appPanel'); if(p)p.classList.remove('show');
+      speak('Back to normal.'); return true;
+    }
+    if(/\b(news|headlines)\b/.test(low)&&/\b(what|show|today|give|tell|open)\b/.test(low)){
+      showNews(); speak('Here is today\'s news.'); return true;
+    }
+    var hl=low.match(/\bhighlight (?:the )?(.+?)[.!?]?$/);
+    if(hl){highlightObject(hl[1].trim());return true;}
+    var inside=low.match(/\bopen (.+?) (?:inside|in) (?:jarvis|the app|here|this screen)\b/)||low.match(/\bopen (.+?) inside\b/);
+    if(inside){var nm=inside[1].trim();openInsidePanel(nm);speak('Opening '+nm+' inside Jarvis.');return true;}
+    var real=low.match(/\bopen (.+?) (?:on|in) (?:my )?(?:laptop|computer|pc|real app|windows)\b/);
+    if(real&&API&&API.openTarget){API.openTarget(real[1].trim()).then(function(r){speak((r&&r.result)||'Done.');});return true;}
+    var show=low.match(/^(?:show|give|make|rise|display)(?: me)? (?:a |an |the )?(.+?)[.!?]?$/);
+    if(show&&!/\b(time|date|weather|settings|skills|games|monitors|screen)\b/.test(show[1])){
+      var thing=show[1].replace(/\b(3d|hologram|please)\b/g,'').trim();
+      var kind=/gun|pistol|rifle/.test(thing)?'gun':/car/.test(thing)?'car':/mask|spider/.test(thing)?'mask':
+        /heart/.test(thing)?'heart':/rocket/.test(thing)?'rocket':/phone/.test(thing)?'phone':
+        /human|person|man|robot/.test(thing)?'human':'orb';
+      riseShow(kind,thing); if(kind==='orb')hologramImage(thing);
+      speak('Here is the '+thing+'.'); return true;
+    }
+    if(/\b(close|hide) (?:the )?(panel|app panel|inside app)\b/.test(low)){
+      var pp=document.getElementById('appPanel'); if(pp)pp.classList.remove('show'); speak('Closed.'); return true;
+    }
+    return false;
+  }
+  document.addEventListener('click',function(e){
+    if(e.target&&e.target.id==='appPanelClose'){
+      document.getElementById('appPanel').classList.remove('show');
+    }
+  });
+  // devicechange: headphone mic plugged/unplugged -> re-pick + reconnect
+  if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
+    navigator.mediaDevices.addEventListener('devicechange',function(){
+      refreshMicList(false).then(function(){
+        stopMicStream(); micWorks=false;
+        if(autoListenWanted)setTimeout(startAutoListen,600);
+      });
+    });
+  }
+
   function askJarvis(rawText) {
     var text = String(rawText || '').trim();
     if (!text || busy) return;
+    if (riseCommand(text)) return;
     hideInfo(); // a new question dismisses the previous panel
 
     // "remember X" — saved locally, no AI needed
@@ -2924,7 +3115,7 @@
       if (!ok) return; // plain error already shown
       refreshMicList(false);
       if (whisperReady) { vadStartSegment(); return; }
-      showListen('Mic works ✓ Download listening: Settings → Voice → Microphone', 8000);
+      showListen('Mic works ✓ Listening setting up by itself…', 8000);
       if (recog && !recogDisabled && !recogRunning && !speaking && !busy) {
         try { recog.start(); recogRunning = true; listeningUi = true; showListen('Listening… (say hello)'); }
         catch (e) { /* already running */ }
@@ -2978,7 +3169,7 @@
         } else if (recogFails >= 3) {
           // Electron recognition needs a Google key: network error loop.
           recogDisabled = true;
-          showListen('Mic works, words need free listening — Settings → Voice → Download listening', 10000);
+          showListen('Mic works ✓ Listening setting up by itself…', 10000);
         }
       };
       recog.onend = function () {
@@ -3349,6 +3540,14 @@
     // v2.4: auto-listen + Friends Talk + daily briefing (once)
     if (typeof s.micId === 'string' && s.micId) selectedMicId = s.micId;
     if (s.whisper) whisperReady = !!s.whisper.installed;
+    if (!window._autoSetupPoll) {
+      window._autoSetupPoll = setInterval(function(){
+        if (API && API.whisperStatus) API.whisperStatus().then(function(st){
+          if (st && st.installed && !whisperReady) { whisperReady = true; showListen('Listening ready — say hello', 5000); if (autoListenWanted) startAutoListen(); }
+        }).catch(function(){});
+        if (whisperReady) { clearInterval(window._autoSetupPoll); window._autoSetupPoll = null; }
+      }, 4000);
+    }
     autoListenWanted = s.autoListen !== false;
     var autoEl = document.getElementById('permAutoListen');
     if (autoEl) autoEl.checked = autoListenWanted;

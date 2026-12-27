@@ -191,7 +191,7 @@ async function install(userDataDir, onProgress, voiceId) {
     }
     const st = status(userDataDir, p.voice.id);
     if (!st.installed) {
-      return { ok: false, message: 'The voice download did not finish clean. Try again in Settings, Voice.' };
+      return { ok: false, message: 'The voice download did not finish clean. Jarvis retries by himself.' };
     }
     say('Human voice ready.');
     return { ok: true, message: p.voice.name + ' voice is ready. Free forever, no key. Jarvis will sound human now.' };

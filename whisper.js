@@ -169,7 +169,7 @@ let seq = 0;
 async function transcribe(userDataDir, wavBase64) {
   const p = paths(userDataDir);
   if (!status(userDataDir).installed) {
-    return { ok: false, notInstalled: true, message: 'Listening is not downloaded yet. Settings, Voice, Microphone, Download listening.' };
+    return { ok: false, notInstalled: true, message: 'Listening is still setting up in the background. Wait a little, then say hello again.' };
   }
   const buf = Buffer.from(String(wavBase64 || ''), 'base64');
   if (buf.length < 4000 || buf.length > 8 * 1024 * 1024) {

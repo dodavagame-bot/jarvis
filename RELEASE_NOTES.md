@@ -1,3 +1,25 @@
+# Jarvis v2.7.0 — everything automatic + Rise
+
+**Plain:** Open Jarvis. Listening and human voice download by themselves in the background — no buttons, no Yes/No. Headphone mic found by itself. Just talk.
+
+| You said | Fix |
+|---|---|
+| Still cannot listen, download listening button | Whisper + Piper auto-download on open, retry 3x, small top status only |
+| Headphones must connect automatically | Headset mic preferred, devicechange reconnect |
+| Something went wrong in my brain | One auto-retry, plain specific errors, greeting/local commands no key, all 9 providers mocked-tested |
+| Voice robot/bad | Piper Ryan default auto, retry before Windows fallback, no silent fallback card |
+| Settings airplane, 100 buttons | Only Brain key, Voice pick, Test mic, Connections visible; rest collapsed/hidden |
+| Big writing box middle | Small text at top only, circle stays |
+| Circle vibrate like heart, smaller, turning | Smaller circle, 3D turning rings, pulse with mic + speaking, stops quiet |
+| Rise human / show gun / mask | Particles form blue/orange human or turning object; hologram image fallback; "go back to normal" |
+| News panels | News cards pop up left |
+| Open inside Jarvis vs real app | "open YouTube inside Jarvis" = panel; "open YouTube on my laptop" = real app |
+| Highlight pumpkin | Camera + brain vision box (needs brain key, plain if no key) |
+
+Test: Upgrade → wait top status "Listening ready" → say hello → say "Jarvis rise" → "show me a mask" → "go back to normal" → "what is the news today" → "open YouTube inside Jarvis".
+
+Honest untested on Windows PC: auto downloads, headphone mic, Piper sound, Rise look, webview panel login, vision highlight box.
+
 # Jarvis v2.6.4 — Release Notes
 
 Chromebook + Mac download fix. Main screen and simple Settings
