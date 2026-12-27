@@ -1,3 +1,37 @@
+# Jarvis v2.6.4 — Release Notes
+
+Chromebook + Mac download fix. Main screen and simple Settings
+unchanged. Still only 3 downloads: Windows .exe, Mac .dmg,
+Chromebook/Linux .deb.
+
+## Breaks you reported → fixes
+- **"Chromebook says file type is not supported."** ChromeOS cannot
+  open the old Linux .AppImage file. Now the Chromebook/Linux
+  download is a **.deb** file, the kind ChromeOS installs:
+  1. Settings → Advanced → Developers → Linux → Turn on.
+  2. Click **Download for Chromebook / Linux**.
+  3. Files → Downloads → double-click the .deb → **Install**.
+  A school Chromebook may block Linux. If Linux is blocked, Jarvis
+  cannot install on that Chromebook — use the Windows PC instead.
+  For a new version, download the new .deb and install it the
+  same way (safest on Chromebook).
+- **Mac check:** the old Mac file was Apple-silicon only, so an
+  Intel Mac could not open it. Now one **universal** .dmg works on
+  Intel and Apple silicon Macs. First open: right-click Jarvis →
+  Open (unsigned, macOS asks once).
+
+Test path (Chromebook): turn on Linux → download .deb →
+double-click → Install → open Jarvis from the Linux apps folder →
+type hello.
+
+Honest untested note: .deb and universal .dmg build settings and
+all checks ran on the build machine (Linux). The real .deb install
+on his Chromebook and the universal .dmg on a Mac still need a
+real test after publishing. Chromebook .deb is for Intel/AMD (x64)
+Chromebooks; ARM Chromebooks are not covered by this one file.
+
+---
+
 # Jarvis v2.6.3 — Release Notes
 
 Microphone fix + safer download. Main screen and simple Settings

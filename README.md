@@ -1,6 +1,6 @@
 # Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
 
-**v2.6.3:** microphone fix (pick headphone mic, Test mic with live level + heard words, plain Windows-privacy errors, "Listening… / I heard: …" on main screen, free local Whisper ears download ~151 MB, no key; auto-listen only after mic works), Kali ISO download removed, MIT LICENSE + SignPath signing prep, short app description. **v2.6.2:** own human voice (Piper, free forever, no API key/payment, 10 man voices, only chosen downloads ~86 MB first time, offline after; ElevenLabs extra only), second screen never auto-opens (Allow switch; opens only on command/project). **v2.6.1:** urgent chat fix ("hello" always answered, plain errors, no raw code), simple Settings (Brain/Voice/Connections, rest collapsed; Skills + 3D Maker sections removed, commands still work), deepest natural voice defaults. **v2.6.0:** Blender 3D Maker (detailed car/robot/house/rocket/chair/table built in background Blender, GLB to Documents/Jarvis3D, shown on second screen; asks Yes/No before free install), Skills catalog + search + "what skills do you have" (real skills only, honest count), detail rule in the brain (form/color/reflection, never plain boxes). **v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
+**v2.6.4:** Chromebook fix — download is now a .deb (ChromeOS installs it by double-click in Linux apps; the old .AppImage said "file type is not supported"); Mac .dmg is now universal (Intel + Apple silicon, one file). Still only 3 downloads. **v2.6.3:** microphone fix (pick headphone mic, Test mic with live level + heard words, plain Windows-privacy errors, "Listening… / I heard: …" on main screen, free local Whisper ears download ~151 MB, no key; auto-listen only after mic works), Kali ISO download removed, MIT LICENSE + SignPath signing prep, short app description. **v2.6.2:** own human voice (Piper, free forever, no API key/payment, 10 man voices, only chosen downloads ~86 MB first time, offline after; ElevenLabs extra only), second screen never auto-opens (Allow switch; opens only on command/project). **v2.6.1:** urgent chat fix ("hello" always answered, plain errors, no raw code), simple Settings (Brain/Voice/Connections, rest collapsed; Skills + 3D Maker sections removed, commands still work), deepest natural voice defaults. **v2.6.0:** Blender 3D Maker (detailed car/robot/house/rocket/chair/table built in background Blender, GLB to Documents/Jarvis3D, shown on second screen; asks Yes/No before free install), Skills catalog + search + "what skills do you have" (real skills only, honest count), detail rule in the brain (form/color/reflection, never plain boxes). **v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
 Discord, Spotify, Twitch, GitHub, Amazon) with in-app
 Connect/Disconnect, Shopify shirt-design help, Meta Quest real
 connect check + 30-second watch, free "call me" ringing your other
@@ -13,7 +13,7 @@ monitor/TV names, 3D viewer for STL/OBJ/GLB + built-in car/robot/
 heart/house, Wi-Fi scan with Roku control, Flipper Bluetooth check,
 free offline **Local Brain** downloads (Small ~1.3 GB to Biggest
 ~43 GB, honest RAM warnings), background tray mode, video clips,
-and installers for Windows (.exe), Linux/Chromebook (.AppImage)
+and installers for Windows (.exe), Linux/Chromebook (.deb)
 and Mac (.dmg, unsigned). iOS: no app yet (Apple charges yearly).
 
 A full-screen Windows desktop app: a detailed red-pink HUD emblem on a
@@ -132,8 +132,8 @@ as the App Church project) — it cannot be built in a Linux VM:
    and publishes to the GitHub Release for the `package.json` version:
    - `Jarvis-Setup-v2.0.0.exe` — the real NSIS installer
    - `latest.yml` / `latest-mac.yml` / `latest-linux.yml` — tiny text
-     files the in-app Upgrade button needs; people only download the
-     3 installers (.exe / .dmg / .AppImage). No duplicate alias, no
+     files the in-app Upgrade button needs; people
+     only download the 3 installers (.exe / universal .dmg / .deb). No duplicate alias, no
      blockmaps. GitHub itself adds Source code zip/tar.gz to every
      release — that part cannot be turned off.
 
