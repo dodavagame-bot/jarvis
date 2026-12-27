@@ -1402,7 +1402,7 @@
     V3.raf = requestAnimationFrame(viewerLoop);
   }
   function setViewerStyle(style) {
-    if (!V3 || !V3.geo) return;
+    if (!V3 || !V3.geo) return; // built-in samples keep their colors
     V3.style = style;
     while (V3.group.children.length) V3.group.remove(V3.group.children[0]);
     var geo = V3.geo;
@@ -1446,6 +1446,16 @@
     try {
       if (/\.obj$/i.test(name)) {
         positions = parseOBJ(new TextDecoder('utf-8').decode(buffer));
+      } else if (/\.glb$/i.test(name)) {
+        positions = parseGLB(buffer);
+      } else if (/\.gltf$/i.test(name)) {
+        var gj = JSON.parse(new TextDecoder('utf-8').decode(buffer));
+        var uri = gj.buffers && gj.buffers[0] && gj.buffers[0].uri;
+        if (!uri || uri.indexOf('data:') !== 0) {
+          viewerMsg.textContent = 'That .gltf keeps its model data in a separate file. Use the .glb version instead — one file, everything inside.';
+          return false;
+        }
+        positions = parseGLTF(gj, base64ToBuffer(uri.split(',')[1] || ''));
       } else {
         positions = parseSTL(buffer);
       }
@@ -1453,7 +1463,7 @@
       positions = null;
     }
     if (!positions || positions.length < 9) {
-      viewerMsg.textContent = 'That file did not contain a readable 3D model.';
+      viewerMsg.textContent = 'That file did not contain a readable 3D model (STL, OBJ, GLB and embedded GLTF work).';
       return false;
     }
     var geo = new THREE.BufferGeometry();
@@ -1465,7 +1475,7 @@
     var scale = 30 / (sphere.radius || 1);
     geo.scale(scale, scale, scale);
     if (V3.geo) V3.geo.dispose();
-    V3.geo = geo;
+    V3.geo = geo; V3.sample = '';
     V3.path = filePath || '';
     V3.name = name || 'model';
     V3.group.rotation.set(-0.35, 0.6, 0);
@@ -1484,7 +1494,7 @@
     if (V3 && !V3.raf) V3.raf = requestAnimationFrame(viewerLoop);
     if (!V3 || !V3.geo) {
       viewerName.textContent = 'No model loaded yet';
-      viewerMsg.textContent = 'Use "Open model…" to pick an STL/OBJ file, or "Find models" to get one free.';
+      viewerMsg.textContent = 'Tap 3D Car / Robot / Heart / House, "Open model…" for an STL, OBJ or GLB file, or drop a model file here.';
     }
   }
   function closeViewer() {
@@ -1534,6 +1544,267 @@
       if (res) speak(res.message);
     }).catch(function () { viewerMsg.textContent = 'The slicer would not open.'; });
   });
+
+  // ---- v2.5: GLB/glTF parsing, built-in samples, drag & drop ----
+  function parseGLTF(json, bin) {
+    var pos = [];
+    function accessorData(idx) {
+      var acc = json.accessors[idx];
+      var view = json.bufferViews[acc.bufferView];
+      var start = (view.byteOffset || 0) + (acc.byteOffset || 0);
+      var comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type] || 1;
+      var types = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array, 5121: Uint8Array };
+      var Arr = types[acc.componentType];
+      if (!Arr) return null;
+      var stride = view.byteStride || comps * Arr.BYTES_PER_ELEMENT;
+      if (stride === comps * Arr.BYTES_PER_ELEMENT) return new Arr(bin, start, acc.count * comps);
+      var out = new Arr(acc.count * comps), dv = new DataView(bin);
+      var getter = { 5126: 'getFloat32', 5123: 'getUint16', 5125: 'getUint32', 5121: 'getUint8' }[acc.componentType];
+      for (var i = 0; i < acc.count * comps; i++) {
+        out[i] = dv[getter](start + Math.floor(i / comps) * stride + (i % comps) * Arr.BYTES_PER_ELEMENT, true);
+      }
+      return out;
+    }
+    (json.meshes || []).forEach(function (mesh) {
+      (mesh.primitives || []).forEach(function (prim) {
+        if (!prim.attributes || prim.attributes.POSITION == null) return;
+        var verts = accessorData(prim.attributes.POSITION);
+        if (!verts) return;
+        if (prim.indices != null) {
+          var idx = accessorData(prim.indices);
+          for (var i = 0; i < idx.length; i++) {
+            var v = idx[i] * 3;
+            pos.push(verts[v], verts[v + 1], verts[v + 2]);
+          }
+        } else {
+          for (var j = 0; j < verts.length; j++) pos.push(verts[j]);
+        }
+      });
+    });
+    return new Float32Array(pos);
+  }
+  function parseGLB(buffer) {
+    var dv = new DataView(buffer);
+    if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not GLB');
+    var off = 12, json = null, bin = null;
+    while (off + 8 <= buffer.byteLength) {
+      var len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+      var chunk = buffer.slice(off + 8, off + 8 + len);
+      if (type === 0x4E4F534A) json = JSON.parse(new TextDecoder('utf-8').decode(chunk));
+      else if (type === 0x004E4942) bin = chunk;
+      off += 8 + len;
+    }
+    if (!json || !bin) throw new Error('GLB missing parts');
+    return parseGLTF(json, bin);
+  }
+  function sampleMesh(geo, color, x, y, z) {
+    var m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      color: color, metalness: 0.35, roughness: 0.35 }));
+    m.position.set(x || 0, y || 0, z || 0);
+    return m;
+  }
+  function showSampleModel(name) {
+    if (!V3 && !initViewer()) return false;
+    openViewer();
+    while (V3.group.children.length) V3.group.remove(V3.group.children[0]);
+    V3.geo = null; V3.path = ''; V3.sample = name;
+    var g = V3.group;
+    if (name === 'car') {
+      // Procedural sports car: low body, cabin, spoiler, wheels, lights.
+      g.add(sampleMesh(new THREE.BoxGeometry(58, 9, 26), 0xc8102e, 0, 0, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(30, 8, 23), 0x14161c, -3, 8, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(58, 2.2, 6), 0xffffff, 0, 5.2, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(10, 2, 27), 0x14161c, -27, 11, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(2, 7, 2), 0x14161c, -25, 6, -9));
+      g.add(sampleMesh(new THREE.BoxGeometry(2, 7, 2), 0x14161c, -25, 6, 9));
+      [[-19, -13.5], [19, -13.5], [-19, 13.5], [19, 13.5]].forEach(function (w) {
+        var wheel = new THREE.CylinderGeometry(7.5, 7.5, 5, 24);
+        wheel.rotateX(Math.PI / 2);
+        g.add(sampleMesh(wheel, 0x0a0a0c, w[0], -6, w[1]));
+        var hub = new THREE.CylinderGeometry(3.4, 3.4, 5.4, 16);
+        hub.rotateX(Math.PI / 2);
+        g.add(sampleMesh(hub, 0xd9dade, w[0], -6, w[1]));
+      });
+      [-8, 8].forEach(function (z) {
+        g.add(sampleMesh(new THREE.SphereGeometry(2.4, 14, 10), 0xfff2b0, 29, 1.5, z));
+        g.add(sampleMesh(new THREE.BoxGeometry(1.4, 2, 6), 0xff2d55, -29.4, 1.5, z));
+      });
+      viewerName.textContent = 'Sports car (built-in)';
+    } else if (name === 'heart') {
+      var shape = new THREE.Shape();
+      shape.moveTo(0, -20);
+      shape.bezierCurveTo(-32, 2, -22, 27, 0, 15);
+      shape.bezierCurveTo(22, 27, 32, 2, 0, -20);
+      var heart = new THREE.ExtrudeGeometry(shape,
+        { depth: 11, bevelEnabled: true, bevelSize: 2.4, bevelThickness: 2.4 });
+      heart.translate(0, 0, -5.5);
+      g.add(sampleMesh(heart, 0xff2d55, 0, 0, 0));
+      viewerName.textContent = 'Heart (built-in)';
+    } else if (name === 'house') {
+      g.add(sampleMesh(new THREE.BoxGeometry(40, 26, 34), 0xe8e2d4, 0, -4, 0));
+      var roof = new THREE.ConeGeometry(34, 18, 4);
+      roof.rotateY(Math.PI / 4);
+      g.add(sampleMesh(roof, 0x8a3324, 0, 18, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(9, 16, 1.6), 0x5a3a22, 0, -9, 17.4));
+      [-12, 12].forEach(function (x) {
+        g.add(sampleMesh(new THREE.BoxGeometry(8, 8, 1.4), 0x9fd4ff, x, 0, 17.4));
+      });
+      g.add(sampleMesh(new THREE.BoxGeometry(6, 14, 6), 0x9a9a9a, 13, 20, -6));
+      viewerName.textContent = 'House (built-in)';
+    } else {
+      g.add(sampleMesh(new THREE.BoxGeometry(26, 30, 16), 0xb9c2cc, 0, 0, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(21, 17, 16), 0xd9dade, 0, 25, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(15, 5, 1.4), 0x10131a, 0, 27, 8.2));
+      [-4.5, 4.5].forEach(function (x) {
+        g.add(sampleMesh(new THREE.SphereGeometry(1.9, 12, 10), 0xff2d55, x, 27, 9));
+      });
+      g.add(sampleMesh(new THREE.CylinderGeometry(1.1, 1.1, 11, 8), 0x8a929c, 0, 38, 0));
+      g.add(sampleMesh(new THREE.SphereGeometry(3.8, 16, 12), 0xff2d55, 0, 45, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(7, 27, 7), 0x9aa4ae, -18, -1, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(7, 27, 7), 0x9aa4ae, 18, -1, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(8, 20, 8), 0x8a929c, -7, -25, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(8, 20, 8), 0x8a929c, 7, -25, 0));
+      g.add(sampleMesh(new THREE.BoxGeometry(13, 9, 1.4), 0xff2d55, 0, 3, 8.2));
+      viewerName.textContent = 'Robot (built-in)';
+    }
+    V3.group.rotation.set(-0.28, 0.65, 0);
+    V3.name = viewerName.textContent;
+    viewerMsg.textContent = 'Drag to spin it 360°. Scroll to zoom. Drop an STL, OBJ or GLB file to see your own model.';
+    if (!V3.raf) V3.raf = requestAnimationFrame(viewerLoop);
+    return true;
+  }
+  document.querySelectorAll('#viewerBar [data-sample]').forEach(function (b) {
+    b.addEventListener('click', function () { showSampleModel(b.getAttribute('data-sample')); });
+  });
+  // Drag & drop a model file anywhere on the main screen.
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file || !/\.(stl|obj|glb|gltf)$/i.test(file.name)) return;
+    file.arrayBuffer().then(function (buf) {
+      openViewer();
+      loadViewerModel(file.name, buf, '');
+    });
+  });
+
+  // ---- v2.5: video clips (screen record + slideshow video) ----
+  var clipRecorder = null, clipChunks = [], clipStream = null;
+  function bufferToBase64(buf) {
+    var bytes = new Uint8Array(buf), bin = '', step = 32768;
+    for (var i = 0; i < bytes.length; i += step) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(bin);
+  }
+  function saveRecordedClip(kind) {
+    var type = (clipRecorder && clipRecorder.mimeType) || 'video/webm';
+    var blob = new Blob(clipChunks, { type: type });
+    clipChunks = [];
+    if (clipStream) { clipStream.getTracks().forEach(function (t) { t.stop(); }); clipStream = null; }
+    blob.arrayBuffer().then(function (buf) {
+      if (!API || !API.saveClip) return;
+      return API.saveClip({
+        kind: kind, ext: /mp4/.test(type) ? 'mp4' : 'webm',
+        base64: bufferToBase64(buf)
+      });
+    }).then(function (res) {
+      var m = (res && res.message) || 'Clip saved.';
+      var el = document.getElementById('clipResult');
+      if (el) { el.textContent = m; el.className = 'miniResult ok'; }
+      showReply(m + ' Honest limit: it is a simple screen recording (WebM plays in Chrome/VLC; OBS makes MP4 for streaming).', 'Video clip');
+      speak(m);
+    }).catch(function () { speak('The clip could not be saved.'); });
+  }
+  function recordScreenClip(seconds) {
+    if (clipRecorder && clipRecorder.state === 'recording') {
+      speak('Already recording. Say stop recording to finish it.');
+      return;
+    }
+    if (!API || !API.desktopSource || typeof MediaRecorder === 'undefined') {
+      speak('Screen recording is not available in this preview.');
+      return;
+    }
+    API.desktopSource().then(function (src) {
+      if (!src || !src.ok) throw new Error('no screen');
+      return navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { mandatory: {
+          chromeMediaSource: 'desktop', chromeMediaSourceId: src.id,
+          maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } }
+      });
+    }).then(function (stream) {
+      clipStream = stream; clipChunks = [];
+      var mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      clipRecorder = new MediaRecorder(stream, { mimeType: mime });
+      clipRecorder.ondataavailable = function (e) { if (e.data && e.data.size) clipChunks.push(e.data); };
+      clipRecorder.onstop = function () { saveRecordedClip('clip'); };
+      clipRecorder.start(500);
+      showAction('Recording screen clip…');
+      speak('Recording your screen for ' + seconds + ' seconds.');
+      setTimeout(function () {
+        if (clipRecorder && clipRecorder.state === 'recording') clipRecorder.stop();
+      }, seconds * 1000);
+    }).catch(function () {
+      speak('I could not record the screen. Windows may have blocked it — OBS can record instead, say open OBS.');
+    });
+  }
+  function makeSlideshowVideo(topic) {
+    if (typeof MediaRecorder === 'undefined') { speak('Video making is not available in this preview.'); return; }
+    var title = String(topic || 'My video').trim() || 'My video';
+    var slides = [
+      title,
+      'Made with Jarvis',
+      'Say "make a video about" anything\nand Jarvis makes a new one.',
+      'The end — thanks for watching!'
+    ];
+    var canvas = document.createElement('canvas');
+    canvas.width = 1280; canvas.height = 720;
+    var ctx = canvas.getContext('2d');
+    var stream = canvas.captureStream(30);
+    clipStream = stream; clipChunks = [];
+    var mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+    clipRecorder = new MediaRecorder(stream, { mimeType: mime });
+    clipRecorder.ondataavailable = function (e) { if (e.data && e.data.size) clipChunks.push(e.data); };
+    clipRecorder.onstop = function () { saveRecordedClip('slideshow'); };
+    clipRecorder.start(400);
+    speak('Making your video about ' + title + '.');
+    showAction('Making video…');
+    var start = Date.now(), perSlide = 2200;
+    (function draw() {
+      var elapsed = Date.now() - start;
+      var idx = Math.min(slides.length - 1, Math.floor(elapsed / perSlide));
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      for (var x = 0; x < 1280; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 720); ctx.stroke(); }
+      for (var y = 0; y < 720; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1280, y); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(640, 300, 105, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ff2d55'; ctx.lineWidth = 6;
+      ctx.shadowColor = '#ff2d55'; ctx.shadowBlur = 34; ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ff5c8a';
+      ctx.font = 'italic 54px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(assistantName || 'Jarvis', 640, 318);
+      ctx.fillStyle = '#fff';
+      ctx.font = '600 46px Segoe UI, sans-serif';
+      var lines = slides[idx].split('\n');
+      lines.forEach(function (line, i) {
+        // simple word wrap for the title slide
+        if (line.length > 34) {
+          var words = line.split(' '), rows = [], row = '';
+          words.forEach(function (w) {
+            if ((row + ' ' + w).trim().length > 34) { rows.push(row.trim()); row = w; }
+            else row += ' ' + w;
+          });
+          if (row.trim()) rows.push(row.trim());
+          rows.forEach(function (r, j) { ctx.fillText(r, 640, 520 + j * 56); });
+        } else ctx.fillText(line, 640, 540 + i * 56);
+      });
+      if (elapsed < perSlide * slides.length) requestAnimationFrame(draw);
+      else if (clipRecorder && clipRecorder.state === 'recording') clipRecorder.stop();
+    })();
+  }
+
 
   // ----------------------------------------------------------- chat ----
   // Local answers that never need an AI key. Returns { say, panel? }.
@@ -1638,6 +1909,131 @@
     // weather is answered locally (Open-Meteo) — no AI key needed
     if (isWeatherQuestion(text)) { answerWeather(text); return; }
 
+    // ---- v2.5 direct commands (instant, no AI key needed) ----
+    // Monitors / TV names
+    if (/\b(what|which|how many)\b[^.]*\b(monitors?|screens?|tvs?|displays?)\b/i.test(text) ||
+        /\bmonitor names?\b/i.test(text)) {
+      if (API && API.getDisplays) {
+        API.getDisplays().then(function (r) {
+          var list = (r && r.displays) || [];
+          var lines = list.map(function (d) {
+            return 'Monitor ' + d.index + ': ' + (d.name || 'name not given by Windows') +
+              ' — ' + d.width + 'x' + d.height + (d.primary ? ' (main)' : ' (second)');
+          });
+          var m = list.length
+            ? 'You have ' + list.length + ' screen' + (list.length === 1 ? '' : 's') + '. ' + lines.join('. ') + '.'
+            : 'I could not see any monitors.';
+          showReply(m, 'Monitors'); speak(m);
+          refreshDisplaysInfo();
+        }).catch(function () { speak('I could not check the monitors.'); });
+      } else speak('Monitor check is not available in this preview.');
+      return;
+    }
+    // Wi-Fi scan
+    if (/\bscan\b[^.]*\b(wi-?fi|network|devices)\b/i.test(text) ||
+        /\bwhat('s| is) on my (wi-?fi|network)\b/i.test(text)) {
+      runWifiScan(true);
+      return;
+    }
+    if (/\bopen\b[^.]*\brouter\b/i.test(text)) {
+      if (API && API.openRouter) {
+        API.openRouter().then(function (res) {
+          var m = (res && res.message) || 'Router page is open.';
+          showReply(m, 'Router'); speak('Router page is open. If it asks for a password, type it yourself.');
+        }).catch(function () { speak('The router page could not be opened.'); });
+      }
+      return;
+    }
+    // Roku control
+    var rokuAppMatch = text.match(/\bopen\s+(youtube|netflix|hulu|disney\+?|spotify|twitch|plex|prime video|apple tv|peacock|max)\b[^.]*\broku\b/i) ||
+      text.match(/\broku\b[^.]*\bopen\s+(youtube|netflix|hulu|disney\+?|spotify|twitch|plex|prime video|apple tv|peacock|max)\b/i);
+    if (rokuAppMatch && API && API.rokuControl) {
+      API.rokuControl({ app: rokuAppMatch[1].toLowerCase() }).then(function (res) {
+        var m = (res && res.result) || 'Done.';
+        if (res && !res.ok && /No Roku IP/.test(m)) m += ' Say "scan my Wi-Fi" and I will find it.';
+        showReply(m, 'Roku'); speak(m);
+      }).catch(function () { speak('The Roku did not answer. Say scan my Wi-Fi to find it.'); });
+      return;
+    }
+    if (/\broku\b/i.test(text) && API && API.rokuControl) {
+      var rokuKey = null;
+      if (/\b(pause|play|resume)\b/i.test(text)) rokuKey = 'Play';
+      else if (/\bhome\b/i.test(text)) rokuKey = 'Home';
+      else if (/\bback\b/i.test(text)) rokuKey = 'Back';
+      else if (/volume up|louder/i.test(text)) rokuKey = 'VolumeUp';
+      else if (/volume down|quieter/i.test(text)) rokuKey = 'VolumeDown';
+      else if (/\bmute\b/i.test(text)) rokuKey = 'VolumeMute';
+      else if (/\bpower off|turn off\b/i.test(text)) rokuKey = 'PowerOff';
+      else if (/\bpower on|turn on\b/i.test(text)) rokuKey = 'PowerOn';
+      if (rokuKey) {
+        API.rokuControl({ key: rokuKey }).then(function (res) {
+          var m = (res && res.result) || 'Done.';
+          if (res && !res.ok && /No Roku IP/.test(m)) m += ' Say "scan my Wi-Fi" and I will find it.';
+          showReply(m, 'Roku'); speak(m);
+        }).catch(function () { speak('The Roku did not answer.'); });
+        return;
+      }
+    }
+    // Video clips
+    if (/\bstop recording\b/i.test(text)) {
+      if (clipRecorder && clipRecorder.state === 'recording') { clipRecorder.stop(); speak('Stopping the recording.'); }
+      else speak('Nothing is recording right now.');
+      return;
+    }
+    var clipSec = text.match(/\brecord\b[^.]*?(\d{1,3})\s*(seconds?|secs?)\b/i);
+    if (/\b(record|make)\b[^.]*\b(clip|screen recording)\b/i.test(text) || clipSec) {
+      recordScreenClip(clipSec ? Math.max(3, Math.min(120, parseInt(clipSec[1], 10))) : 10);
+      return;
+    }
+    var videoMatch = text.match(/\bmake (?:me )?a video (?:about|of|for)?\s*(.+)/i);
+    if (videoMatch) { makeSlideshowVideo(videoMatch[1].replace(/[.!?]+$/, '')); return; }
+    if (/\bmake (?:me )?a video\b/i.test(text)) { makeSlideshowVideo('My video'); return; }
+    // Background / tray
+    if (/\b(go to (the )?background|minimi[sz]e|hide yourself|go hide)\b/i.test(text)) {
+      if (API && API.minimizeTray) {
+        speak('Going to the background. I am still listening — click my icon near the clock to bring me back.');
+        setTimeout(function () { API.minimizeTray(); }, 900);
+      } else speak('Background mode is not available in this preview.');
+      return;
+    }
+    // 3D routing: second screen vs big screen, samples, files
+    var secondScreen = /\b(second|small|other) screen\b/i.test(text);
+    var bigScreen = /\b(big|main) screen\b/i.test(text);
+    var sampleMatch = text.match(/\b(car|robot|heart|house)\b/i);
+    var modelPathMatch25 = text.match(/([\w:\\/ .-]+\.(?:stl|obj|glb|gltf))\s*$/i);
+    if ((secondScreen || bigScreen) && /\b(3d|model|car|robot|heart|house)\b/i.test(text)) {
+      if (bigScreen) {
+        if (modelPathMatch25) openViewerWithPath(modelPathMatch25[1].trim());
+        else if (sampleMatch) { showSampleModel(sampleMatch[1].toLowerCase()); speak('Here it is on the big screen.'); }
+        else { openViewer(); speak('The 3D viewer is open on the big screen.'); }
+        return;
+      }
+      if (API && API.secondModel) {
+        var payload = sampleMatch ? { sample: sampleMatch[1].toLowerCase() } : { sample: 'robot' };
+        var sendSecond = function (pl) {
+          API.secondModel(pl).then(function (res) {
+            var m = (res && res.message) || 'Done.';
+            showReply(m, 'Second screen'); speak(m);
+          }).catch(function () { speak('The second screen did not answer.'); });
+        };
+        if (modelPathMatch25 && API.readModel) {
+          API.readModel(modelPathMatch25[1].trim()).then(function (res) {
+            if (!res || res.error) { speak((res && res.error) || 'That model file could not be opened.'); return; }
+            sendSecond({ name: res.name, base64: res.base64 });
+          });
+        } else sendSecond(payload);
+      } else speak('Second screen is not available in this preview.');
+      return;
+    }
+    if (/\b(show|open|make|give|see)\b[^.]*\b3d\s+(car|robot|heart|house)\b/i.test(text) ||
+        /\b3d\s+(car|robot|heart|house)\b/i.test(text)) {
+      var sm = text.match(/\b(car|robot|heart|house)\b/i);
+      showSampleModel(sm[1].toLowerCase());
+      speak('Here is the 3D ' + sm[1].toLowerCase() + '. Drag to spin it.');
+      return;
+    }
+
+
     // Meta Horizon / Meta Quest app (local — no AI key needed)
     if (/\b(open|launch|start)\b[^.]*\b(meta|horizon|quest|oculus)\b/i.test(text) && API && API.openQuest) {
       API.openQuest().then(function (res) {
@@ -1649,7 +2045,7 @@
     }
 
     // 3D viewer commands (local — no AI key needed)
-    var modelPathMatch = text.match(/([\w:\\/ .-]+\.(?:stl|obj))\s*$/i);
+    var modelPathMatch = text.match(/([\w:\\/ .-]+\.(?:stl|obj|glb|gltf))\s*$/i);
     if (/\b(3d|three[\s-]?d)\b/i.test(text) || modelPathMatch) {
       if (modelPathMatch) { openViewerWithPath(modelPathMatch[1].trim()); return; }
       if (/\b(find|search|get|download)\b/i.test(text)) {
@@ -2006,7 +2402,8 @@
   var PROVIDER_LABELS = {
     gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)',
     groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek',
-    mistral: 'Mistral', together: 'Together'
+    mistral: 'Mistral', together: 'Together',
+    local: 'Local brain (offline, free, no key)'
   };
   var PROVIDER_NOTES = {
     gemini: 'Google Gemini — free tier available.',
@@ -2016,7 +2413,8 @@
     openrouter: 'OpenRouter — one key for many models; some models are free.',
     deepseek: 'DeepSeek — very cheap. Chat only: it cannot look at camera pictures.',
     mistral: 'Mistral — free experiment tier.',
-    together: 'Together — free models available.'
+    together: 'Together — free models available.',
+    local: 'Offline brain on this PC. Download a size in Settings, Local Brain. No key, no internet.'
   };
   var provSelect = document.getElementById('provSelect');
   var provNote = document.getElementById('provNote');
@@ -2098,7 +2496,17 @@
     provSelect.value = currentProvider;
     provNote.textContent = (PROVIDER_NOTES[currentProvider] || '') +
       (s.hasKey && s.hasKey[currentProvider] ? ' Key saved on this PC ✓' : '');
-    keyLabel.textContent = 'API key for ' + (PROVIDER_LABELS[currentProvider] || currentProvider);
+    var isLocal = currentProvider === 'local';
+    keyLabel.textContent = isLocal ? 'Local brain — no API key needed'
+      : 'API key for ' + (PROVIDER_LABELS[currentProvider] || currentProvider);
+    keyInput.disabled = isLocal;
+    document.getElementById('btnSaveKey').disabled = isLocal;
+    var bgT = document.getElementById('backgroundToggle');
+    if (bgT) bgT.checked = s.backgroundMode !== false;
+    var stT = document.getElementById('startupToggle');
+    if (stT) stT.checked = !!s.startWithWindows;
+    var smT = document.getElementById('secondMonitorToggle');
+    if (smT) smT.checked = s.secondMonitor !== false;
     keyInput.placeholder = s.hasKey[currentProvider]
       ? 'Key saved on this PC ✓ — paste a new one to replace it'
       : 'Paste your ' + (PROVIDER_LABELS[currentProvider] || '') + ' API key here';
@@ -2167,7 +2575,11 @@
     }
   }
 
-  function openSettings() { settingsEl.classList.add('open'); }
+  function openSettings() {
+    settingsEl.classList.add('open');
+    if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
+    if (typeof refreshBrains === 'function') refreshBrains();
+  }
   function closeSettings() { settingsEl.classList.remove('open'); }
   btnSettings.addEventListener('click', function () {
     if (settingsEl.classList.contains('open')) closeSettings();
@@ -2606,6 +3018,11 @@
     showAction('Connecting Flipper Zero…');
     API.connectFlipper().then(function (res) {
       var m = (res && res.result) || 'Done.';
+      if (API.flipperBluetooth) {
+        API.flipperBluetooth().then(function (bt) {
+          if (bt && bt.result) result.textContent = m + ' ' + bt.result;
+        }).catch(function () {});
+      }
       result.textContent = m;
       result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
       showReply(m, 'Flipper Zero');
@@ -2615,6 +3032,223 @@
       result.className = 'miniResult bad';
     });
   });
+
+  // ---- v2.5 Settings wiring: local brain, displays, background,
+  // Wi-Fi scan, Roku remote, clips, Flipper Bluetooth ----
+  function refreshDisplaysInfo() {
+    var el = document.getElementById('displaysInfo');
+    if (!el) return;
+    if (!API || !API.getDisplays) { el.textContent = 'Not available in preview.'; return; }
+    API.getDisplays().then(function (r) {
+      var list = (r && r.displays) || [];
+      var toggle = document.getElementById('secondMonitorToggle');
+      if (toggle && r) toggle.checked = r.secondMonitor !== false;
+      el.textContent = list.length
+        ? list.map(function (d) {
+            return 'Monitor ' + d.index + ': ' + (d.name || 'name not given by Windows') +
+              ' — ' + d.width + 'x' + d.height + (d.primary ? ' (main)' : ' (second)');
+          }).join('  ·  ') +
+          (list.length < 2 ? '  ·  Plug in a second monitor/TV with HDMI to use the second screen.' : '')
+        : 'No monitors found.';
+      el.className = 'miniResult ok';
+    }).catch(function () { el.textContent = 'Could not check monitors.'; });
+  }
+  var secondToggle = document.getElementById('secondMonitorToggle');
+  if (secondToggle) secondToggle.addEventListener('change', function () {
+    if (API && API.saveSecondMonitor) {
+      API.saveSecondMonitor(secondToggle.checked).then(function (s) {
+        if (s) applyState(s);
+        refreshDisplaysInfo();
+      }).catch(function () {});
+    }
+  });
+  var btnDisplays = document.getElementById('btnDisplaysRefresh');
+  if (btnDisplays) btnDisplays.addEventListener('click', refreshDisplaysInfo);
+
+  function saveBackgroundFromUi() {
+    var opts = {
+      backgroundMode: document.getElementById('backgroundToggle').checked,
+      startWithWindows: document.getElementById('startupToggle').checked
+    };
+    if (API && API.saveBackground) API.saveBackground(opts).then(applyState).catch(function () {});
+  }
+  ['backgroundToggle', 'startupToggle'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', saveBackgroundFromUi);
+  });
+  var btnTray = document.getElementById('btnMinimizeTray');
+  if (btnTray) btnTray.addEventListener('click', function () {
+    if (API && API.minimizeTray) API.minimizeTray();
+  });
+
+  function renderDeviceList(devices) {
+    var el = document.getElementById('deviceList');
+    if (!el) return;
+    el.innerHTML = '';
+    (devices || []).forEach(function (d) {
+      var row = document.createElement('div');
+      row.textContent = '• ' + (d.name || d.type || 'Device') + ' — ' + d.type +
+        ' — ' + d.ip + (d.mac ? ' — ' + d.mac : '') + (d.isRoku ? '  ★ Roku — remote works' : '');
+      el.appendChild(row);
+    });
+  }
+  function runWifiScan(speakIt) {
+    var result = document.getElementById('scanResult');
+    if (!API || !API.scanWifi) { speak('Wi-Fi scan is not available in this preview.'); return; }
+    if (result) { result.textContent = 'Scanning your Wi-Fi…'; result.className = 'miniResult'; }
+    showAction('Scanning your Wi-Fi…');
+    API.scanWifi().then(function (res) {
+      var m = (res && res.message) || 'Scan finished.';
+      if (result) { result.textContent = m; result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+      renderDeviceList(res && res.devices);
+      if (res && res.rokuIp && rokuIpInput) rokuIpInput.value = res.rokuIp;
+      showReply(m, 'Wi-Fi scan');
+      if (speakIt) speak(m);
+    }).catch(function () {
+      if (result) { result.textContent = 'Scan failed.'; result.className = 'miniResult bad'; }
+      speak('The Wi-Fi scan failed. Check the PC is on your Wi-Fi.');
+    });
+  }
+  var btnScan = document.getElementById('btnScanWifi');
+  if (btnScan) btnScan.addEventListener('click', function () { runWifiScan(false); });
+  var btnRouter2 = document.getElementById('btnRouter2');
+  if (btnRouter2) btnRouter2.addEventListener('click', function () {
+    if (API && API.openRouter) API.openRouter().then(function (res) {
+      var el = document.getElementById('scanResult');
+      if (el && res && res.message) { el.textContent = res.message; el.className = 'miniResult ok'; }
+    }).catch(function () {});
+  });
+  document.querySelectorAll('[data-roku-key],[data-roku-app]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var el = document.getElementById('rokuRemoteResult');
+      if (!API || !API.rokuControl) { if (el) el.textContent = 'Not available in preview.'; return; }
+      var action = b.getAttribute('data-roku-app')
+        ? { app: b.getAttribute('data-roku-app') }
+        : { key: b.getAttribute('data-roku-key') };
+      API.rokuControl(action).then(function (res) {
+        var m = (res && res.result) || 'Done.';
+        if (res && !res.ok && /No Roku IP/.test(m)) m += ' Tap "Scan my Wi-Fi" first.';
+        if (el) { el.textContent = m; el.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+      }).catch(function () { if (el) el.textContent = 'The Roku did not answer.'; });
+    });
+  });
+  var btnClip = document.getElementById('btnRecordClip');
+  if (btnClip) btnClip.addEventListener('click', function () { recordScreenClip(10); });
+
+  function refreshBrains() {
+    var info = document.getElementById('ollamaInfo');
+    var list = document.getElementById('brainList');
+    if (!info || !list) return;
+    if (!API || !API.ollamaStatus) { info.textContent = 'Not available in preview.'; return; }
+    info.textContent = 'Checking…';
+    API.ollamaStatus().then(function (st) {
+      if (!st) return;
+      info.textContent =
+        (st.installed ? 'Ollama engine: installed ✓' : 'Ollama engine: not installed — tap Install (free).') +
+        '  ·  This PC: ' + st.ramGb + ' GB RAM' +
+        (st.freeGb != null ? ', ' + st.freeGb + ' GB free space' : '') +
+        (st.provider === 'local' ? '  ·  Current brain: LOCAL (' + st.selected + ')' : '');
+      info.className = 'miniResult ' + (st.installed ? 'ok' : '');
+      var have = {};
+      (st.models || []).forEach(function (m) { have[m.name] = m; });
+      list.innerHTML = '';
+      (st.brains || []).forEach(function (brain) {
+        var row = document.createElement('div');
+        row.className = 'brainRow';
+        var left = document.createElement('div');
+        var tooBig = st.ramGb < brain.ramGb;
+        left.innerHTML = '';
+        var nameEl = document.createElement('div');
+        nameEl.className = 'bName';
+        nameEl.textContent = brain.label + ' — ' + brain.id +
+          (have[brain.id] ? '  ✓ downloaded' : '') +
+          (st.provider === 'local' && st.selected === brain.id ? '  ★ in use' : '');
+        var metaEl = document.createElement('div');
+        metaEl.className = 'bMeta';
+        metaEl.textContent = 'About ' + brain.sizeGb + ' GB download · needs ~' + brain.ramGb +
+          ' GB RAM · ' + brain.note + (tooBig ? ' ⚠ This PC has ' + st.ramGb + ' GB — may be very slow.' : '');
+        left.appendChild(nameEl); left.appendChild(metaEl);
+        var btns = document.createElement('div');
+        btns.className = 'bBtns';
+        function mkBtn(label, primary, fn) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'jbtn' + (primary ? ' primary' : '');
+          b.textContent = label;
+          b.addEventListener('click', fn);
+          btns.appendChild(b);
+        }
+        if (have[brain.id]) {
+          mkBtn('Use this brain', true, function () {
+            API.ollamaSelect(brain.id).then(function (s) {
+              if (s) applyState(s);
+              refreshBrains();
+              speak('Local brain on. I think offline now, no key needed.');
+            });
+          });
+          mkBtn('Delete', false, function () {
+            API.ollamaDelete(brain.id).then(function (res) {
+              var el = document.getElementById('brainResult');
+              if (el) { el.textContent = (res && res.message) || ''; el.className = 'miniResult'; }
+              refreshBrains();
+            });
+          });
+        } else {
+          mkBtn('Download', true, function () {
+            var el = document.getElementById('brainResult');
+            var bar = document.getElementById('brainBar');
+            if (bar) { bar.hidden = false; document.getElementById('brainBarFill').style.width = '0%'; }
+            if (el) { el.textContent = 'Starting download of ' + brain.label + '…'; el.className = 'miniResult'; }
+            API.ollamaPull(brain.id).then(function (res) {
+              if (el) {
+                el.textContent = (res && res.message) || 'Done.';
+                el.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+              }
+              if (res && res.state) applyState(res.state);
+              if (res && res.ok) speak(res.message);
+              refreshBrains();
+            }).catch(function () {
+              if (el) { el.textContent = 'Download failed.'; el.className = 'miniResult bad'; }
+            });
+          });
+        }
+        row.appendChild(left); row.appendChild(btns);
+        list.appendChild(row);
+      });
+    }).catch(function () { info.textContent = 'Could not check the local brain.'; });
+  }
+  var btnOllamaInstall = document.getElementById('btnOllamaInstall');
+  if (btnOllamaInstall) btnOllamaInstall.addEventListener('click', function () {
+    var el = document.getElementById('brainResult');
+    if (!API || !API.ollamaInstall) return;
+    if (el) el.textContent = 'Checking Ollama…';
+    API.ollamaInstall().then(function (res) {
+      if (el) { el.textContent = (res && res.message) || ''; el.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+      refreshBrains();
+    }).catch(function () { if (el) el.textContent = 'Install check failed.'; });
+  });
+  var btnOllamaRefresh = document.getElementById('btnOllamaRefresh');
+  if (btnOllamaRefresh) btnOllamaRefresh.addEventListener('click', refreshBrains);
+  if (API && API.onOllamaProgress) {
+    API.onOllamaProgress(function (p) {
+      if (!p) return;
+      var bar = document.getElementById('brainBar');
+      var fill = document.getElementById('brainBarFill');
+      var el = document.getElementById('brainResult');
+      if (bar) bar.hidden = false;
+      if (fill && p.percent != null) fill.style.width = p.percent + '%';
+      if (el) el.textContent = 'Downloading ' + p.model + ' — ' + (p.status || '') +
+        (p.percent != null ? ' ' + p.percent + '%' : '');
+      if (p.status === 'done' && bar) setTimeout(function () { bar.hidden = true; }, 2500);
+    });
+  }
+  // Streaming local-brain answers appear as they are written.
+  if (API && API.onChatToken) {
+    API.onChatToken(function (text) {
+      if (text) showReply(text, 'Local brain');
+    });
+  }
+
 
   function savePermsFromUi() {
     var perms = {

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Jarvis — Second Screen</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; color: #fff; overflow: hidden;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  body::before { content: ''; position: fixed; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 64px 64px; pointer-events: none; }
+  #wrap { position: relative; height: 100%; display: grid;
+    grid-template-columns: 38% 62%; }
+  #left { padding: 4vh 3vw; display: flex; flex-direction: column; gap: 2.2vh; }
+  #ringBox { display: flex; align-items: center; gap: 18px; }
+  #ring { width: 92px; height: 92px; border-radius: 50%; flex: none;
+    border: 3px solid #ff2d55; box-shadow: 0 0 26px rgba(255,45,85,.65),
+      inset 0 0 18px rgba(255,45,85,.45);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Segoe Script', cursive; font-size: 21px; color: #ff5c8a;
+    animation: breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  #statusLine { font-size: clamp(15px, 1.6vw, 21px); color: #ffd7de; line-height: 1.45; }
+  #clock { font-size: clamp(56px, 7.5vw, 118px); font-weight: 200; letter-spacing: 2px; line-height: 1; }
+  #dateLine { font-size: clamp(17px, 2vw, 27px); color: #c9c9d4; }
+  .card { border: 1px solid rgba(255,255,255,.22); border-radius: 12px;
+    background: rgba(10,10,14,.72); padding: 16px 20px; }
+  .card h3 { font-size: 12px; letter-spacing: 3px; color: #ff5c8a;
+    text-transform: uppercase; margin-bottom: 8px; font-weight: 700; }
+  .card .big { font-size: clamp(24px, 2.6vw, 38px); font-weight: 300; }
+  .card .small { color: #b5b5c2; font-size: clamp(13px, 1.3vw, 17px); line-height: 1.55; }
+  .bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.14);
+    margin: 7px 0 12px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 99px;
+    background: linear-gradient(90deg, #ff2d55, #ff5c8a); transition: width .6s; }
+  #right { position: relative; border-left: 1px solid rgba(255,255,255,.1); }
+  #modelCanvas { position: absolute; inset: 0; }
+  #modelCanvas canvas { display: block; }
+  #modelHead { position: absolute; top: 3.4vh; left: 2.4vw; right: 2.4vw;
+    display: flex; justify-content: space-between; align-items: baseline; z-index: 3; }
+  #modelHead .t { font-size: 12px; letter-spacing: 3px; color: #ff5c8a;
+    text-transform: uppercase; font-weight: 700; }
+  #modelName { font-size: clamp(16px, 1.8vw, 24px); color: #fff; }
+  #modelHint { position: absolute; bottom: 3.4vh; left: 2.4vw; right: 2.4vw;
+    color: #9a9aa8; font-size: clamp(13px, 1.3vw, 17px); z-index: 3; line-height: 1.5; }
+  #dropVeil { position: fixed; inset: 0; display: none; align-items: center;
+    justify-content: center; background: rgba(0,0,0,.78); z-index: 9;
+    font-size: 30px; color: #ffd7de; border: 3px dashed #ff2d55; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="left">
+    <div id="ringBox">
+      <div id="ring">Jarvis</div>
+      <div id="statusLine">Second screen ready.</div>
+    </div>
+    <div>
+      <div id="clock">--:--</div>
+      <div id="dateLine"></div>
+    </div>
+    <div class="card">
+      <h3 id="weatherHead">Weather</h3>
+      <div class="big" id="weatherBig">Loading…</div>
+      <div class="small" id="weatherSmall"></div>
+    </div>
+    <div class="card">
+      <h3>This PC</h3>
+      <div class="small" id="cpuLine">CPU —</div>
+      <div class="bar"><i id="cpuBar"></i></div>
+      <div class="small" id="ramLine">Memory —</div>
+      <div class="bar"><i id="ramBar"></i></div>
+      <div class="small" id="sysLine"></div>
+    </div>
+  </div>
+  <div id="right">
+    <div id="modelCanvas"></div>
+    <div id="modelHead"><span class="t">3D Model</span><span id="modelName">Robot</span></div>
+    <div id="modelHint">Say “show me a 3D car on the second screen”, or drop an STL / OBJ / GLB file here. Drag to spin, scroll to zoom.</div>
+  </div>
+</div>
+<div id="dropVeil">Drop the 3D model file</div>
+<script src="three.min.js"></script>
+<script src="second.js"></script>
+</body>
+</html>

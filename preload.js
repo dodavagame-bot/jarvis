@@ -65,5 +65,26 @@ contextBridge.exposeInMainWorld('jarvis', {
   callMe: () => ipcRenderer.invoke('jarvis:call-me'),
   saveLedRemote: name => ipcRenderer.invoke('jarvis:save-led-remote', name),
   ledFlipper: action => ipcRenderer.invoke('jarvis:led-flipper', action),
-  connectFlipper: () => ipcRenderer.invoke('jarvis:connect-flipper')
+  connectFlipper: () => ipcRenderer.invoke('jarvis:connect-flipper'),
+  // ---- v2.5 ----
+  getDisplays: () => ipcRenderer.invoke('jarvis:get-displays'),
+  saveSecondMonitor: on => ipcRenderer.invoke('jarvis:save-second-monitor', !!on),
+  secondModel: payload => ipcRenderer.invoke('jarvis:second-model', payload),
+  onSecondModel: cb => ipcRenderer.on('jarvis:second-model', (_e, p) => cb(p)),
+  onSecondStatus: cb => ipcRenderer.on('jarvis:second-status', (_e, t) => cb(t)),
+  systemStats: () => ipcRenderer.invoke('jarvis:system-stats'),
+  scanWifi: () => ipcRenderer.invoke('jarvis:scan-wifi'),
+  rokuControl: action => ipcRenderer.invoke('jarvis:roku-control', action),
+  flipperBluetooth: () => ipcRenderer.invoke('jarvis:flipper-bluetooth'),
+  ollamaStatus: () => ipcRenderer.invoke('jarvis:ollama-status'),
+  ollamaInstall: () => ipcRenderer.invoke('jarvis:ollama-install'),
+  ollamaPull: model => ipcRenderer.invoke('jarvis:ollama-pull', model),
+  ollamaSelect: model => ipcRenderer.invoke('jarvis:ollama-select', model),
+  ollamaDelete: model => ipcRenderer.invoke('jarvis:ollama-delete', model),
+  onOllamaProgress: cb => ipcRenderer.on('jarvis:ollama-progress', (_e, p) => cb(p)),
+  onChatToken: cb => ipcRenderer.on('jarvis:chat-token', (_e, t) => cb(t)),
+  saveBackground: opts => ipcRenderer.invoke('jarvis:save-background', opts),
+  minimizeTray: () => ipcRenderer.invoke('jarvis:minimize-tray'),
+  desktopSource: () => ipcRenderer.invoke('jarvis:desktop-source'),
+  saveClip: payload => ipcRenderer.invoke('jarvis:save-clip', payload)
 });

@@ -1,4 +1,12 @@
-# Jarvis — Live AI Assistant for Windows
+# Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
+
+**v2.5.0:** second-monitor dashboard (clock/weather/PC stats/3D),
+monitor/TV names, 3D viewer for STL/OBJ/GLB + built-in car/robot/
+heart/house, Wi-Fi scan with Roku control, Flipper Bluetooth check,
+free offline **Local Brain** downloads (Small ~1.3 GB to Biggest
+~43 GB, honest RAM warnings), background tray mode, video clips,
+and installers for Windows (.exe), Linux/Chromebook (.AppImage)
+and Mac (.dmg, unsigned). iOS: no app yet (Apple charges yearly).
 
 A full-screen Windows desktop app: a detailed red-pink HUD emblem on a
 completely black screen (with a faint grid of squares behind it), wired to

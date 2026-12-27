@@ -17,7 +17,8 @@
  * saves a PNG. JARVIS_SAMPLE_STL points at a test model for the viewer
  * scenarios.
  */
-const { app, BrowserWindow, ipcMain, shell, safeStorage, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, dialog, session, screen, Tray, Menu, nativeImage, desktopCapturer } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
@@ -97,7 +98,13 @@ const DEFAULT_CONFIG = {
   // v2.4.2: Google Voice number he saved (display/open only — Jarvis
   // cannot answer calls), and the Flipper learned-remote name for LED.
   phoneNumber: '',
-  ledRemote: ''
+  ledRemote: '',
+  // v2.5: second-monitor dashboard (only opens when a 2nd display exists).
+  secondMonitor: true,
+  // v2.5 local brain + background mode.
+  localModel: 'llama3.2:1b',
+  backgroundMode: true,
+  startWithWindows: false
 };
 
 let permMigrationDone = false;
@@ -133,7 +140,11 @@ function loadConfig() {
     })(),
     cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : '',
     phoneNumber: typeof cfg.phoneNumber === 'string' ? cfg.phoneNumber.slice(0, 30) : '',
-    ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : ''
+    ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : '',
+    secondMonitor: cfg.secondMonitor !== false,
+    localModel: typeof cfg.localModel === 'string' && cfg.localModel ? cfg.localModel.slice(0, 80) : 'llama3.2:1b',
+    backgroundMode: cfg.backgroundMode !== false,
+    startWithWindows: !!cfg.startWithWindows
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
@@ -276,6 +287,10 @@ function publicState() {
     hasElevenKey: !!decryptKey(cfg.keys.elevenlabs),
     phoneNumber: cfg.phoneNumber,
     ledRemote: cfg.ledRemote,
+    secondMonitor: cfg.secondMonitor !== false,
+    localModel: cfg.localModel,
+    backgroundMode: cfg.backgroundMode !== false,
+    startWithWindows: !!cfg.startWithWindows,
     briefing: briefingForRenderer
   };
 }
@@ -1207,13 +1222,21 @@ ipcMain.handle('jarvis:open-quest', async () => {
 });
 
 ipcMain.handle('jarvis:open-router', async () => {
-  // The router is almost always the default gateway .1 address; opening
-  // the admin page in the browser is all Jarvis does — he signs in.
-  const list = await control.arpDevices();
-  const guess = list.find(d => /\.1$/.test(d.ip));
-  const ip = guess ? guess.ip : '192.168.1.1';
+  // Open the real default gateway over plain http FIRST — Spectrum and
+  // many home routers show a scary "your connection is private" error
+  // on https because their certificate is self-signed. Jarvis never
+  // guesses or extracts the router password; he signs in himself.
+  let ip = '';
+  try { ip = await control.defaultGateway(); } catch (e) { ip = ''; }
+  if (!ip) {
+    const list = await control.arpDevices();
+    const guess = list.find(d => /\.1$/.test(d.ip));
+    ip = guess ? guess.ip : '192.168.1.1';
+  }
   await shell.openExternal('http://' + ip + '/');
-  return { ok: true, ip: ip };
+  return { ok: true, ip: ip, message: 'Opened your router page at http://' + ip +
+    ' (plain http on purpose — https gives the "connection is private" error on Spectrum routers). ' +
+    'If it asks for a password, type it yourself — Jarvis never guesses it.' };
 });
 
 // 3D viewer file plumbing: pick a model, read a model (bytes cross the
@@ -1224,7 +1247,7 @@ ipcMain.handle('jarvis:pick-model', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose a 3D model',
     properties: ['openFile'],
-    filters: [{ name: '3D models', extensions: ['stl', 'obj'] }]
+    filters: [{ name: '3D models', extensions: ['stl', 'obj', 'glb', 'gltf'] }]
   });
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
   return readModelFile(r.filePaths[0]);
@@ -1301,7 +1324,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
   // Learning runs even without a key: facts he states are always saved.
   learnFactsOnly(String(userText || ''));
   const key = decryptKey(cfg.keys[cfg.provider]);
-  if (!key) return { noKey: true };
+  if (!key && cfg.provider !== 'local') return { noKey: true };
   const history = loadMemory().history.slice(-20);
   const tools = providers.toolsForPerms(cfg.perms);
   const result = await providers.runChat({
@@ -1310,6 +1333,8 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     system: systemPromptWithMemory(),
     history: history,
     userText: String(userText || ''),
+    model: cfg.localModel,
+    onToken: text => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', text); },
     executeTool: (name, args) => executeTool(name, args, cfg)
   });
   if (result.needCamera) {
@@ -1456,6 +1481,386 @@ ipcMain.on('jarvis:set-mini', (_e, on) => {
   } catch (e) { /* older platforms */ }
 });
 
+
+// ------------------------------------------- v2.5: displays/second ----
+// Monitor/TV names: Electron knows size/position; the friendly name
+// (e.g. "SAMSUNG", "DELL P2419H") comes from Windows EDID data via
+// WmiMonitorID. Honest fallback when Windows will not give a name.
+let secondWin = null;
+let edidNamesCache = null;
+async function displaysInfo() {
+  const displays = screen.getAllDisplays();
+  const primaryId = screen.getPrimaryDisplay().id;
+  if (edidNamesCache === null) {
+    try { edidNamesCache = await control.monitorNames(); }
+    catch (e) { edidNamesCache = []; }
+  }
+  return displays.map((d, i) => ({
+    index: i + 1,
+    id: d.id,
+    primary: d.id === primaryId,
+    name: edidNamesCache[i] || '',
+    width: d.size.width,
+    height: d.size.height,
+    x: d.bounds.x,
+    y: d.bounds.y,
+    scale: d.scaleFactor
+  }));
+}
+function secondDisplay() {
+  const displays = screen.getAllDisplays();
+  if (displays.length < 2) return null;
+  const primaryId = screen.getPrimaryDisplay().id;
+  return displays.find(d => d.id !== primaryId) || displays[1];
+}
+function applySecondMonitor() {
+  const cfg = loadConfig();
+  const target = (!CAPTURE_DIR && cfg.secondMonitor !== false) ? secondDisplay() : null;
+  if (!target) {
+    if (secondWin && !secondWin.isDestroyed()) secondWin.close();
+    secondWin = null;
+    return { open: false, displays: screen.getAllDisplays().length };
+  }
+  if (secondWin && !secondWin.isDestroyed()) {
+    try { secondWin.setBounds(target.bounds); secondWin.setFullScreen(true); } catch (e) {}
+    return { open: true, displays: screen.getAllDisplays().length };
+  }
+  secondWin = new BrowserWindow({
+    x: target.bounds.x, y: target.bounds.y,
+    width: target.bounds.width, height: target.bounds.height,
+    fullscreen: true,
+    frame: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#000000',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  secondWin.loadFile(path.join(__dirname, 'second.html'));
+  secondWin.once('ready-to-show', () => { if (secondWin) secondWin.show(); });
+  secondWin.on('closed', () => { secondWin = null; });
+  return { open: true, displays: screen.getAllDisplays().length };
+}
+function sendSecondStatus(text) {
+  if (secondWin && !secondWin.isDestroyed()) {
+    secondWin.webContents.send('jarvis:second-status', String(text || ''));
+  }
+}
+ipcMain.handle('jarvis:get-displays', async () => {
+  const list = await displaysInfo();
+  const cfg = loadConfig();
+  return { displays: list, secondMonitor: cfg.secondMonitor !== false,
+    secondOpen: !!(secondWin && !secondWin.isDestroyed()) };
+});
+ipcMain.handle('jarvis:save-second-monitor', (_e, on) => {
+  const cfg = loadConfig();
+  cfg.secondMonitor = !!on;
+  saveConfig(cfg);
+  const r = applySecondMonitor();
+  return Object.assign(publicState(), { secondResult: r });
+});
+ipcMain.handle('jarvis:second-model', (_e, payload) => {
+  // Route a 3D model/sample to the second screen. Opens it first if
+  // the toggle is on and a second display exists; honest if not.
+  const r = applySecondMonitor();
+  if (!r.open || !secondWin) {
+    return { ok: false, message: screen.getAllDisplays().length < 2
+      ? 'I only see one monitor connected, so there is no second screen yet. Plug in the second monitor/TV with HDMI and I will use it.'
+      : 'The second monitor screen is turned off in Settings — turn on "Second monitor screen" and ask again.' };
+  }
+  const send = () => {
+    if (secondWin && !secondWin.isDestroyed()) {
+      secondWin.webContents.send('jarvis:second-model', payload || {});
+      sendSecondStatus('3D model on the second screen.');
+    }
+  };
+  if (secondWin.webContents.isLoading()) secondWin.webContents.once('did-finish-load', () => setTimeout(send, 350));
+  else send();
+  return { ok: true, message: 'Showing it on the second screen.' };
+});
+let lastCpuTimes = null;
+ipcMain.handle('jarvis:system-stats', () => {
+  const cpus = os.cpus();
+  let idle = 0, total = 0;
+  for (const c of cpus) {
+    for (const k of Object.keys(c.times)) total += c.times[k];
+    idle += c.times.idle;
+  }
+  let cpuPct = 0;
+  if (lastCpuTimes && total > lastCpuTimes.total) {
+    cpuPct = Math.round(100 * (1 - (idle - lastCpuTimes.idle) / (total - lastCpuTimes.total)));
+  }
+  lastCpuTimes = { idle, total };
+  const totalGb = os.totalmem() / 1073741824;
+  const usedGb = totalGb - os.freemem() / 1073741824;
+  return {
+    cpuPct: Math.max(0, Math.min(100, cpuPct)),
+    cpus: cpus.length,
+    ramUsedGb: Math.round(usedGb * 10) / 10,
+    ramTotalGb: Math.round(totalGb * 10) / 10,
+    ramPct: Math.round(100 * usedGb / totalGb),
+    hostname: os.hostname(),
+    uptimeH: Math.round(os.uptime() / 360) / 10
+  };
+});
+// Wi-Fi/LAN scan of HIS OWN network (he gave permission): discovery
+// only — ARP, SSDP, reverse-DNS, bounded local ping sweep, Roku ECP
+// check. No passwords/API keys are read or guessed, ever.
+ipcMain.handle('jarvis:scan-wifi', async () => {
+  const cfg = loadConfig();
+  if (!cfg.perms.devices) return { ok: false, devices: [], message: 'Home devices permission is off — turn it on in Settings, then scan.' };
+  notifyAction('Scanning your Wi-Fi for devices…');
+  const r = await control.scanWifi();
+  if (r.ok && r.rokuIp && cfg.roku.ip !== r.rokuIp) {
+    cfg.roku.ip = r.rokuIp;
+    saveConfig(cfg);
+    r.message += ' I saved the Roku address, so Roku commands work now.';
+  }
+  sendSecondStatus(r.message);
+  return r;
+});
+ipcMain.handle('jarvis:roku-control', async (_e, action) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.devices) return { ok: false, result: 'Home devices permission is off — turn it on in Settings.' };
+  const a = action || {};
+  if (a.app) return control.rokuLaunch(cfg.roku.ip, String(a.app));
+  if (a.key) return control.rokuKey(cfg.roku.ip, String(a.key));
+  return { ok: false, result: 'No Roku action was given.' };
+});
+ipcMain.handle('jarvis:flipper-bluetooth', async () => control.flipperBluetooth());
+
+// ------------------------------------- v2.5: local brain (Ollama) ----
+// Free offline brains downloaded onto THIS PC. Sizes/RAM are honest:
+// a weak PC should pick Small. Installs/downloads only after Yes.
+const OLLAMA_SITE = 'https://ollama' + '.com';
+const LOCAL_BRAINS = [
+  { id: 'llama3.2:1b', label: 'Small', sizeGb: 1.3, ramGb: 4, note: 'Fastest. Best for a weak PC.' },
+  { id: 'llama3.2:3b', label: 'Small+', sizeGb: 2.0, ramGb: 6, note: 'Smarter, still light.' },
+  { id: 'qwen2.5:3b', label: 'Small+ (Qwen)', sizeGb: 1.9, ramGb: 6, note: 'Good at coding help.' },
+  { id: 'llama3.1:8b', label: 'Medium', sizeGb: 4.9, ramGb: 10, note: 'Much smarter. Needs a stronger PC.' },
+  { id: 'qwen2.5:14b', label: 'Big', sizeGb: 9.0, ramGb: 16, note: 'Strong brain. Slow without a graphics card.' },
+  { id: 'qwen2.5:32b', label: 'Bigger', sizeGb: 20, ramGb: 28, note: 'For a powerful PC only.' },
+  { id: 'llama3.3:70b', label: 'Biggest', sizeGb: 43, ramGb: 48, note: 'Huge. Only for a very powerful PC.' }
+];
+async function ollamaFetch(pathname, opts, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 4000);
+  try {
+    return await fetch('http://localhost:11434' + pathname,
+      Object.assign({}, opts || {}, { signal: ctrl.signal }));
+  } finally { clearTimeout(timer); }
+}
+async function ollamaStatus() {
+  let running = false, models = [];
+  try {
+    const r = await ollamaFetch('/api/tags', null, 3000);
+    if (r.ok) {
+      running = true;
+      const j = await r.json();
+      models = (j.models || []).map(m => ({ name: m.name, sizeGb: Math.round((m.size || 0) / 107374182.4) / 10 }));
+    }
+  } catch (e) { running = false; }
+  let installed = running;
+  if (!installed && process.platform === 'win32') {
+    const candidates = [
+      path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'Ollama', 'ollama app.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'Ollama', 'ollama.exe'),
+      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Ollama', 'ollama.exe')
+    ];
+    installed = candidates.some(c => { try { return fs.existsSync(c); } catch (e) { return false; } });
+  }
+  let freeGb = null;
+  try {
+    const st = fs.statfsSync(app.getPath('home'));
+    freeGb = Math.round(st.bavail * st.bsize / 107374182.4) / 10;
+  } catch (e) { freeGb = null; }
+  const cfg = loadConfig();
+  return { installed, running, models, freeGb,
+    ramGb: Math.round(os.totalmem() / 1073741824),
+    selected: cfg.localModel, provider: cfg.provider, brains: LOCAL_BRAINS };
+}
+ipcMain.handle('jarvis:ollama-status', async () => ollamaStatus());
+ipcMain.handle('jarvis:ollama-install', async () => {
+  const st = await ollamaStatus();
+  if (st.installed) return { ok: true, message: 'Ollama is already on this PC.' };
+  const yes = await askConfirm('Ollama is not on this PC yet. Download and install it free? It is the engine that runs the offline brain. Nothing else is installed.');
+  if (!yes) return { ok: false, message: 'Okay — nothing was installed.' };
+  notifyAction('Installing Ollama free — this can take a minute…');
+  let r = null;
+  if (process.platform === 'win32') {
+    r = await control.runCommand('winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements');
+  } else if (process.platform === 'darwin') {
+    r = await control.runCommand('brew install --cask ollama');
+  } else {
+    await shell.openExternal(OLLAMA_SITE + '/download/linux');
+    return { ok: false, message: 'I opened the free Ollama download page for Linux/Chromebook. Install it, then tap Download on a brain again.' };
+  }
+  const after = await ollamaStatus();
+  if (after.installed || (r && r.ok)) {
+    return { ok: true, message: 'Ollama is installed. Now tap Download on the brain size you want.' };
+  }
+  await shell.openExternal(OLLAMA_SITE + '/download');
+  return { ok: false, message: 'Automatic install did not finish, so I opened the official free Ollama download page. Install it, then come back to Settings, Local Brain.' };
+});
+let ollamaPulling = '';
+ipcMain.handle('jarvis:ollama-pull', async (_e, modelId) => {
+  const brain = LOCAL_BRAINS.find(b => b.id === String(modelId || ''));
+  if (!brain) return { ok: false, message: 'Unknown brain size.' };
+  if (ollamaPulling) return { ok: false, message: 'Already downloading ' + ollamaPulling + ' — wait for it to finish.' };
+  const st = await ollamaStatus();
+  if (!st.installed) return { ok: false, needInstall: true, message: 'Ollama is not installed yet — tap Install Ollama first.' };
+  if (st.freeGb != null && st.freeGb < brain.sizeGb + 2) {
+    return { ok: false, message: 'Not enough free space: this brain needs about ' + brain.sizeGb + ' GB and this PC has ' + st.freeGb + ' GB free. Pick a smaller brain or delete files first.' };
+  }
+  if (st.ramGb < brain.ramGb) {
+    const yes = await askConfirm('Warning: the ' + brain.label + ' brain wants about ' + brain.ramGb + ' GB of RAM and this PC has ' + st.ramGb + ' GB. It may be very slow or not run. Download it anyway?');
+    if (!yes) return { ok: false, message: 'Okay — pick the Small brain instead. It runs fast on this PC.' };
+  } else {
+    const yes = await askConfirm('Download the ' + brain.label + ' brain (' + brain.id + ', about ' + brain.sizeGb + ' GB)? It is free and then works offline with no key.');
+    if (!yes) return { ok: false, message: 'Okay — nothing was downloaded.' };
+  }
+  ollamaPulling = brain.id;
+  const sendProgress = payload => {
+    if (win && !win.isDestroyed()) win.webContents.send('jarvis:ollama-progress', payload);
+  };
+  try {
+    if (!st.running && process.platform === 'win32') {
+      await control.runCommand("Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\\Ollama\\ollama app.exe') -ErrorAction SilentlyContinue");
+      await new Promise(r => setTimeout(r, 3500));
+    }
+    const res = await fetch('http://localhost:11434/api/pull', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: brain.id, stream: true })
+    });
+    if (!res.ok || !res.body) throw new Error('Ollama answered HTTP ' + res.status);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += decoder.decode(chunk.value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const j = JSON.parse(line);
+          if (j.error) throw new Error(j.error);
+          const pct = j.total ? Math.round(100 * (j.completed || 0) / j.total) : null;
+          sendProgress({ model: brain.id, status: j.status || 'downloading', percent: pct });
+        } catch (e) {
+          if (e && e.message && !/JSON|Unexpected/.test(e.message)) throw e;
+        }
+      }
+    }
+    const cfg = loadConfig();
+    cfg.localModel = brain.id;
+    cfg.provider = 'local';
+    saveConfig(cfg);
+    sendProgress({ model: brain.id, status: 'done', percent: 100 });
+    return { ok: true, message: 'The ' + brain.label + ' brain is downloaded and is now the brain — offline, free, no key. Talk to him!', state: publicState() };
+  } catch (e) {
+    sendProgress({ model: brain.id, status: 'error', percent: null });
+    return { ok: false, message: 'Download did not finish: ' + e.message + '. Check Ollama is open, then try again — it resumes where it stopped.' };
+  } finally { ollamaPulling = ''; }
+});
+ipcMain.handle('jarvis:ollama-select', (_e, modelId) => {
+  const cfg = loadConfig();
+  cfg.localModel = String(modelId || cfg.localModel).slice(0, 80);
+  cfg.provider = 'local';
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:ollama-delete', async (_e, modelId) => {
+  const id = String(modelId || '');
+  const yes = await askConfirm('Delete the downloaded brain "' + id + '" from this PC? You can download it again free later.');
+  if (!yes) return { ok: false, message: 'Okay — nothing was deleted.' };
+  try {
+    const r = await ollamaFetch('/api/delete', {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id })
+    }, 15000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return { ok: true, message: 'Deleted ' + id + ' — the space is free again.' };
+  } catch (e) {
+    return { ok: false, message: 'Could not delete it: ' + e.message };
+  }
+});
+
+// --------------------------------- v2.5: background mode / tray ------
+let tray = null;
+let quitting = false;
+function showMainWindow() {
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  try { win.show(); win.setFullScreen(true); win.focus(); } catch (e) {}
+}
+function hideToTray() {
+  if (!win || win.isDestroyed()) return;
+  try { win.setFullScreen(false); win.hide(); } catch (e) { win.hide(); }
+  sendSecondStatus('Jarvis is in the background — still listening. Click the tray icon to bring him back.');
+}
+function setupTray() {
+  if (tray || CAPTURE_DIR) return;
+  try {
+    let icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
+    if (icon.isEmpty()) icon = nativeImage.createEmpty();
+    else icon = icon.resize({ width: 32, height: 32 });
+    tray = new Tray(icon);
+    tray.setToolTip('Jarvis — click to open');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Jarvis', click: showMainWindow },
+      { label: 'Second monitor screen', click: () => { applySecondMonitor(); } },
+      { type: 'separator' },
+      { label: 'Quit Jarvis', click: () => { quitting = true; app.quit(); } }
+    ]));
+    tray.on('click', showMainWindow);
+  } catch (e) { tray = null; }
+}
+ipcMain.handle('jarvis:save-background', (_e, opts) => {
+  const cfg = loadConfig();
+  if (opts && typeof opts.backgroundMode === 'boolean') cfg.backgroundMode = opts.backgroundMode;
+  if (opts && typeof opts.startWithWindows === 'boolean') {
+    cfg.startWithWindows = opts.startWithWindows;
+    try { app.setLoginItemSettings({ openAtLogin: cfg.startWithWindows, path: process.execPath }); } catch (e) {}
+  }
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:minimize-tray', () => {
+  setupTray();
+  hideToTray();
+  return { ok: true, message: 'Jarvis is in the background now — still listening if auto-listen is on. Click the Jarvis icon near the clock to bring him back.' };
+});
+
+// --------------------------------------- v2.5: video clips -----------
+ipcMain.handle('jarvis:desktop-source', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({ types: ['screen'] });
+    const primary = sources[0];
+    return primary ? { ok: true, id: primary.id, name: primary.name } : { ok: false };
+  } catch (e) { return { ok: false, message: e.message }; }
+});
+ipcMain.handle('jarvis:save-clip', async (_e, payload) => {
+  try {
+    const dir = path.join(app.getPath('videos'), 'Jarvis');
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const ext = payload && payload.ext === 'mp4' ? 'mp4' : 'webm';
+    const kind = payload && payload.kind === 'slideshow' ? 'video' : 'clip';
+    const file = path.join(dir, 'Jarvis-' + kind + '-' + stamp + '.' + ext);
+    fs.writeFileSync(file, Buffer.from(String((payload && payload.base64) || ''), 'base64'));
+    return { ok: true, path: file, message: 'Saved to Videos, Jarvis folder: ' + path.basename(file) };
+  } catch (e) {
+    return { ok: false, message: 'The clip could not be saved: ' + e.message };
+  }
+});
+
 // ------------------------------------------------- Wi-Fi watcher -----
 // Poll the ARP table; when a device MAC shows up that was not there
 // before, tell the renderer so Jarvis can say "a new device just joined
@@ -1516,6 +1921,12 @@ function createWindow() {
   if (!capture) {
     setupUpdater();
     startDeviceWatcher();
+    // v2.5: second-monitor dashboard + react to HDMI plug/unplug.
+    setTimeout(() => { try { applySecondMonitor(); } catch (e) {} }, 1200);
+    setupTray();
+    screen.on('display-added', () => { edidNamesCache = null; try { applySecondMonitor(); } catch (e) {} });
+    screen.on('display-removed', () => { edidNamesCache = null; try { applySecondMonitor(); } catch (e) {} });
+    screen.on('display-metrics-changed', () => { try { applySecondMonitor(); } catch (e) {} });
     // One silent auto-check so the Upgrade button lights up on its own
     // when a newer version is waiting.
     setTimeout(() => {
@@ -1563,6 +1974,7 @@ function createWindow() {
         if (closed) return;
         if (win && !win.isDestroyed()) {
           if (win.isFullScreen()) win.setFullScreen(false);
+          else if (loadConfig().backgroundMode !== false) { setupTray(); hideToTray(); }
           else app.quit();
         }
       }).catch(() => {
@@ -1579,6 +1991,13 @@ function createWindow() {
     if (rendererReloads < 3 && win && !win.isDestroyed()) {
       rendererReloads++;
       setTimeout(() => { try { win.reload(); } catch (e) { /* ignore */ } }, 800);
+    }
+  });
+  win.on('close', e => {
+    if (!quitting && !CAPTURE_DIR && loadConfig().backgroundMode !== false) {
+      e.preventDefault();
+      setupTray();
+      hideToTray();
     }
   });
   win.on('closed', () => { win = null; });
@@ -1648,7 +2067,12 @@ process.on('unhandledRejection', err => {
 
 app.whenReady().then(createWindow);
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  // Background mode: main window hidden/closed but tray + second
+  // screen keep Jarvis alive and listening. Quit from the tray menu.
+  if (!quitting && !CAPTURE_DIR && loadConfig().backgroundMode !== false && tray) return;
+  app.quit();
+});
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });

@@ -1,3 +1,93 @@
+# Jarvis v2.5.0 — Release Notes
+
+The big one: second-monitor dashboard, monitor/TV names, real 3D
+models (STL/OBJ/GLB + built-in car/robot/heart/house), Wi-Fi scan
+with Roku control, Flipper Bluetooth check, free offline Local Brain
+downloads, background tray mode, video clips, and downloads for
+Windows + Linux/Chromebook + Mac.
+
+## NEW in v2.5.0
+
+### Second monitor screen (Settings → Second Monitor)
+- Only for people with 2 monitors/TVs. The second screen is
+  DIFFERENT from the main one: big clock and date, weather for your
+  city, PC CPU/memory bars, a status line, and a 3D model area.
+- Say "open 3D car on the second screen" or "on the big screen" —
+  Jarvis puts the model where you asked. Plugging/unplugging HDMI
+  is detected automatically.
+
+### Monitor / TV names
+- Settings lists both screens with their real names from HDMI
+  (for example "Monitor 1: SAMSUNG — 1920x1080 (main)"), and
+  "what monitors do I have?" answers with the names. If Windows
+  will not give a name, Jarvis says so honestly.
+
+### 3D viewer, bigger
+- Opens STL, OBJ, GLB and embedded GLTF files (file picker or
+  drag & drop onto Jarvis). Built-in models with no download:
+  sports car, robot, heart, house — tap the buttons or say
+  "show me a 3D car". Works on the main screen or second screen.
+
+### Scan my Wi-Fi + Roku control
+- Settings → Wi-Fi & Roku, or say "scan my Wi-Fi". Jarvis finds the
+  devices on YOUR OWN network (router, Roku, TVs, phones, PCs) with
+  IP, name and type. Discovery only — he never reads or guesses
+  passwords or keys.
+- A found Roku is saved automatically: "open YouTube on Roku",
+  "pause Roku", "Roku volume up", plus remote buttons in Settings.
+- "Open router page" opens the real gateway over plain http, so
+  Spectrum routers stop showing "your connection is private".
+  If it asks for a password, you type it yourself.
+
+### Flipper Zero Bluetooth check
+- Connect Flipper Zero now also reports Bluetooth: paired or not.
+  Honest: LED infrared sending still needs the USB cable.
+
+### Local Brain — offline, free, no key (Settings → Local Brain)
+- Download a brain onto this PC and Jarvis thinks offline:
+  Small ~1.3 GB (llama3.2:1b, best for a weak PC), Small+ ~2 GB,
+  Medium ~5 GB, Big ~9 GB, Bigger ~20 GB, Biggest ~43 GB.
+  RAM needed is shown honestly before you download, free disk
+  space is checked, downloads ask Yes/No and show progress.
+- Uses Ollama (free engine; Jarvis asks before installing it).
+  Answers stream in fast and stay short. Delete button frees space.
+
+### Background mode
+- Jarvis can live in the tray (icon near the clock) and keep
+  listening with auto-listen on. "Go to background" hides him;
+  click the tray icon to bring him back; Quit is in its menu.
+- Optional: start Jarvis with Windows (Settings toggle).
+
+### Video clips
+- "Record a clip" records your screen (10 seconds, or say a
+  length) and saves it in Videos → Jarvis. "Make a video about …"
+  makes a simple slideshow video with big captions. Honest limit:
+  simple recordings (WebM plays in Chrome/VLC) — for streaming,
+  "open OBS" still works.
+
+### Downloads for Windows, Linux/Chromebook and Mac
+- Every release now has three files: Windows installer (.exe),
+  Linux/Chromebook (.AppImage — turn on Linux apps on the
+  Chromebook first), and Mac (.dmg, unsigned: first open,
+  right-click → Open). iPhone/iPad has no app yet — Apple charges
+  developers every year.
+
+### Kept from before
+- Settings X stays on top while scrolling (v2.4.2 fix, re-checked).
+- Connect/Disconnect accounts, human voice option, Friends Talk,
+  LED via Flipper, phone-number section, auto-listen, auto-upgrade.
+  Each install keeps its own data, keys and memory on that PC only.
+
+### Honest untested note
+Built and code-checked, but the new parts need a real Windows PC
+with two monitors, a Roku and a Flipper to prove: second-screen
+placement, EDID monitor names, Wi-Fi scan results, Roku commands,
+Ollama install/download/chat, tray behavior, screen recording,
+and the Linux/Mac builds on real machines. Report what breaks and
+it gets fixed in the next update.
+
+---
+
 # Jarvis v2.4.2 — Release Notes
 
 Settings X fixed, Meta Horizon opens, real human voice option, honest

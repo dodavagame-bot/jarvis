@@ -63,6 +63,14 @@ const PROVIDERS = {
     visionModel: 'pixtral-12b-2409',
     note: 'Free experiment tier'
   },
+  local: {
+    label: 'Local brain (offline, free, no key)',
+    keyPage: 'https://ollama.com/download',
+    baseUrl: 'http://localhost:11434/v1',
+    chatModel: 'llama3.2:1b',
+    visionModel: null,
+    note: 'Offline on this PC — no key, no internet'
+  },
   together: {
     label: 'Together',
     keyPage: 'https://api.together.ai/settings/api-keys',
@@ -364,7 +372,7 @@ function providerError(providerLabel, status, json, text) {
 async function testConnection(provider, key) {
   const meta = PROVIDERS[provider];
   if (!meta) return { ok: false, message: 'Unknown provider.' };
-  if (!key) return { ok: false, message: 'No API key saved for ' + meta.label + ' yet.' };
+  if (!key && provider !== 'local') return { ok: false, message: 'No API key saved for ' + meta.label + ' yet.' };
   try {
     let r;
     if (provider === 'gemini') {
@@ -378,7 +386,7 @@ async function testConnection(provider, key) {
       // OpenAI and every OpenAI-compatible provider (Groq, OpenRouter,
       // DeepSeek, Mistral, Together): GET <base>/models with the key.
       r = await fetchJson((meta.baseUrl || 'https://api.openai.com/v1') + '/models', {
-        method: 'GET', headers: { 'Authorization': 'Bearer ' + key }
+        method: 'GET', headers: key ? { 'Authorization': 'Bearer ' + key } : {}
       }, 20000);
     }
     if (r.ok) return { ok: true, message: 'Connected — the ' + meta.label + ' key works.' };
@@ -402,9 +410,60 @@ async function testConnection(provider, key) {
 async function runChat(opts) {
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
+  if (opts.provider === 'local') return chatLocal(opts, meta);
   if (opts.provider === 'gemini') return chatGemini(opts, meta);
   if (opts.provider === 'anthropic') return chatAnthropic(opts, meta);
   return chatOpenAI(opts, meta); // OpenAI + all OpenAI-compatible providers
+}
+
+
+// Local brain (Ollama on this PC): OpenAI-compatible endpoint, streamed
+// token by token so answers start fast. No key, works offline. Tools
+// are not sent (small local models handle them badly) — direct local
+// commands in the renderer still work instantly.
+async function chatLocal(opts, meta) {
+  const model = opts.model || meta.chatModel;
+  const messages = [{ role: 'system', content: opts.system +
+    ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
+  for (const h of opts.history.slice(-8)) messages.push({ role: h.role, content: h.text });
+  messages.push({ role: 'user', content: opts.userText });
+  let res;
+  try {
+    res = await fetch('http://localhost:11434/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, stream: true, temperature: 0.7 })
+    });
+  } catch (e) {
+    throw new Error('Local brain is not running. Open Settings → Local Brain and download a brain first (Ollama must be installed).');
+  }
+  if (!res.ok || !res.body) {
+    const t = await res.text().catch(() => '');
+    throw new Error('Local brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : '') +
+      ' — is the model downloaded in Settings → Local Brain?');
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '', text = '';
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buf += decoder.decode(chunk.value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const j = JSON.parse(data);
+        const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+        if (delta) { text += delta; if (opts.onToken) opts.onToken(text); }
+      } catch (e) { /* partial line */ }
+    }
+  }
+  return { text: text.trim() || 'I am here.' };
 }
 
 async function chatGemini(opts, meta) {

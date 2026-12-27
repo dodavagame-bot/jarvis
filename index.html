@@ -375,6 +375,15 @@
   .connRow .cStatus { font-size: 11.5px; color: #7ee2a0; margin-left: 8px; }
   .connBtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
+  .brainRow { display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:9px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+  .brainRow .bName { font-size:13.5px; color:rgba(255,255,255,.92); }
+  .brainRow .bMeta { font-size:11.5px; color:rgba(255,255,255,.45); margin-top:2px; line-height:1.45; }
+  .brainRow .bBtns { display:flex; gap:7px; flex:none; flex-wrap:wrap; justify-content:flex-end; }
+  .bar { height:9px; border-radius:99px; background:rgba(255,255,255,.13); margin:12px 0 4px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; border-radius:99px;
+    background:linear-gradient(90deg,#ff2d55,#ff5c8a); transition:width .4s; }
+
   /* ---------- memory viewer ---------- */
   #memViewer {
     position: fixed; inset: 0; z-index: 30; display: none;
@@ -423,6 +432,10 @@
       <button type="button" data-vstyle="transparent">Transparent</button>
       <button type="button" data-vstyle="cubes">Cubes</button>
       <button id="btnViewerOpen" type="button">Open model…</button>
+      <button type="button" data-sample="car">3D Car</button>
+      <button type="button" data-sample="robot">Robot</button>
+      <button type="button" data-sample="heart">Heart</button>
+      <button type="button" data-sample="house">House</button>
       <button id="btnViewerFind" type="button">Find models</button>
       <button id="btnViewerPrint" type="button">Send to printer</button>
       <button id="btnViewerClose" type="button">Close</button>
@@ -732,6 +745,92 @@
     <div class="hint">Jarvis only sends your own LED remote's infrared
       signals through your Flipper. Point the Flipper at the LED
       light, like a remote.</div>
+
+    <h2>Local Brain — offline, free, no key</h2>
+    <div class="hint">Download a brain onto this PC. After that Jarvis
+      thinks offline — no internet, no API key, no money. Bigger brain =
+      smarter, but needs more RAM and space. <strong>Weak PC? Pick
+      Small.</strong> Downloads ask Yes/No first and show progress.</div>
+    <div class="miniResult" id="ollamaInfo">Checking…</div>
+    <div class="btnRow">
+      <button id="btnOllamaInstall" type="button" class="jbtn">Install Ollama (free engine)</button>
+      <button id="btnOllamaRefresh" type="button" class="jbtn">Refresh list</button>
+    </div>
+    <div id="brainList"></div>
+    <div class="bar" id="brainBar" hidden><i id="brainBarFill"></i></div>
+    <div class="miniResult" id="brainResult"></div>
+
+    <h2>Second Monitor</h2>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Second monitor screen</div>
+        <div class="tDesc">Only for people with 2 monitors/TVs. The second
+          screen shows something different: big clock, weather, PC stats
+          and 3D models. Say “open 3D car on the second screen” or
+          “on the big screen”.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="secondMonitorToggle" checked><span class="slider"></span></label>
+    </div>
+    <div class="miniResult" id="displaysInfo">Checking monitors…</div>
+    <div class="btnRow">
+      <button id="btnDisplaysRefresh" type="button" class="jbtn">Refresh monitors</button>
+    </div>
+
+    <h2>Background Mode</h2>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Keep Jarvis in the background (tray)</div>
+        <div class="tDesc">Closing or minimizing keeps Jarvis listening
+          (if auto-listen is on). Click the Jarvis icon near the clock to
+          bring him back. Quit from that icon's menu.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="backgroundToggle" checked><span class="slider"></span></label>
+    </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Start Jarvis with Windows</div>
+        <div class="tDesc">Jarvis opens by himself when the PC starts.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="startupToggle"><span class="slider"></span></label>
+    </div>
+    <div class="btnRow">
+      <button id="btnMinimizeTray" type="button" class="jbtn">Minimize to tray now</button>
+    </div>
+    <div class="miniResult" id="backgroundResult"></div>
+
+    <h2>Wi-Fi &amp; Roku</h2>
+    <div class="hint">Scan finds the devices on <strong>your own</strong>
+      Wi-Fi — Roku, TVs, phones, PCs, router. It only looks; it never
+      reads or guesses passwords or keys. If a Roku is found, Jarvis
+      saves it and you can say “open YouTube on Roku” or “pause Roku”.</div>
+    <div class="btnRow">
+      <button id="btnScanWifi" type="button" class="jbtn primary">Scan my Wi-Fi</button>
+      <button id="btnRouter2" type="button" class="jbtn">Open router page</button>
+    </div>
+    <div class="miniResult" id="scanResult"></div>
+    <div id="deviceList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
+    <label>Roku remote</label>
+    <div class="btnRow">
+      <button type="button" class="jbtn" data-roku-key="Home">Home</button>
+      <button type="button" class="jbtn" data-roku-key="Back">Back</button>
+      <button type="button" class="jbtn" data-roku-key="Play">Play/Pause</button>
+      <button type="button" class="jbtn" data-roku-key="VolumeUp">Vol +</button>
+      <button type="button" class="jbtn" data-roku-key="VolumeDown">Vol −</button>
+      <button type="button" class="jbtn" data-roku-app="youtube">YouTube</button>
+      <button type="button" class="jbtn" data-roku-app="netflix">Netflix</button>
+    </div>
+    <div class="miniResult" id="rokuRemoteResult"></div>
+
+    <h2>Video Clips</h2>
+    <div class="hint">Say “record a clip” and Jarvis records your screen
+      for 10 seconds, saved in Videos → Jarvis. Say “make a video about
+      …” and he makes a simple slideshow video with big captions. For
+      real streaming, say “open OBS”. Honest limit: clips are simple
+      screen recordings, not edited movies.</div>
+    <div class="btnRow">
+      <button id="btnRecordClip" type="button" class="jbtn">Record 10-second clip</button>
+    </div>
+    <div class="miniResult" id="clipResult"></div>
 
     <h2>Building</h2>
     <label for="folderInput">Folder where Jarvis builds projects</label>

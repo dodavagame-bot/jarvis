@@ -652,8 +652,267 @@ async function installQFlipper(onProgress) {
   };
 }
 
+
+// ---- v2.5: monitor names, Flipper Bluetooth, Wi-Fi/LAN scan ----
+// Discovery ONLY on the user's own local network: ARP table, SSDP
+// announcements, reverse-DNS names and one bounded ping sweep of the
+// local /24. No port brute-forcing, no password or API-key extraction,
+// nothing outside the home subnet.
+async function monitorNames() {
+  if (!IS_WIN) return [];
+  const script = [
+    "$ErrorActionPreference='SilentlyContinue';",
+    "Get-CimInstance -Namespace root\\wmi -ClassName WmiMonitorID | ForEach-Object {",
+    "  $name = -join ($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ });",
+    "  $maker = -join ($_.ManufacturerName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ });",
+    "  if ($name) { $name } elseif ($maker) { $maker }",
+    "}"
+  ].join(' ');
+  const r = await runPs(script, 15000);
+  if (!r.ok || !r.out) return [];
+  return r.out.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 8);
+}
+
+async function flipperBluetooth() {
+  if (!IS_WIN) return { ok: false, paired: false, result: 'Bluetooth check only works on Windows.' };
+  const script = [
+    "$ErrorActionPreference='SilentlyContinue';",
+    "$bt = Get-PnpDevice -Class Bluetooth | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1 -ExpandProperty FriendlyName;",
+    "$fl = Get-PnpDevice | Where-Object { $_.FriendlyName -match 'Flipper' -and $_.Class -eq 'Bluetooth' } | Select-Object -First 1 -ExpandProperty FriendlyName;",
+    "if ($fl) { 'FLIPPER_BT:' + $fl } elseif ($bt) { 'BT_OK:' + $bt } else { 'BT_NONE' }"
+  ].join(' ');
+  const r = await runPs(script, 15000);
+  const out = r.ok ? r.out.trim() : '';
+  if (out.indexOf('FLIPPER_BT:') === 0) {
+    return { ok: true, paired: true, result: 'Bluetooth: your Flipper Zero is paired (' + out.slice(11) + '). LED infrared sending still needs the USB cable — Bluetooth cannot send the LED signal.' };
+  }
+  if (out.indexOf('BT_OK:') === 0) {
+    return { ok: true, paired: false, result: 'Bluetooth is on (' + out.slice(6) + ') but no Flipper is paired yet. Pair it in Windows Settings → Bluetooth. LED infrared sending still needs the USB cable.' };
+  }
+  return { ok: true, paired: false, result: 'I do not see Bluetooth on this PC, or it is turned off. The USB cable still works for everything Flipper.' };
+}
+
+function localNetworkInfo() {
+  const ifaces = os.networkInterfaces();
+  let best = null;
+  for (const name of Object.keys(ifaces)) {
+    for (const a of ifaces[name] || []) {
+      if (a.family !== 'IPv4' || a.internal) continue;
+      if (/^169\.254\./.test(a.address)) continue;
+      const score = /wi-?fi|wlan|ethernet/i.test(name) ? 2 : 1;
+      if (!best || score > best.score) best = { ip: a.address, netmask: a.netmask, mac: a.mac, iface: name, score };
+    }
+  }
+  if (!best) return null;
+  const parts = best.ip.split('.').map(Number);
+  const base = parts.slice(0, 3).join('.');
+  return { ip: best.ip, mac: best.mac, iface: best.iface, base, gatewayGuess: base + '.1' };
+}
+
+async function defaultGateway() {
+  if (IS_WIN) {
+    const r = await runPs(
+      "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty NextHop)",
+      12000);
+    const ip = r.ok ? (r.out.match(/\d{1,3}(?:\.\d{1,3}){3}/) || [])[0] : '';
+    if (ip) return ip;
+  }
+  const info = localNetworkInfo();
+  return info ? info.gatewayGuess : '';
+}
+
+function pingOnce(ip) {
+  return new Promise(resolve => {
+    const args = IS_WIN ? ['-n', '1', '-w', '250', ip] : ['-c', '1', '-W', '1', ip];
+    execFile('ping', args, { timeout: 2500, windowsHide: true }, err => resolve(!err));
+  });
+}
+
+async function pingSweep(base) {
+  const ips = [];
+  for (let i = 1; i < 255; i++) ips.push(base + '.' + i);
+  const alive = [];
+  let idx = 0;
+  async function worker() {
+    while (idx < ips.length) {
+      const ip = ips[idx++];
+      if (await pingOnce(ip)) alive.push(ip);
+    }
+  }
+  await Promise.all(Array.from({ length: 32 }, worker));
+  return alive;
+}
+
+function ssdpDiscover(timeoutMs) {
+  return new Promise(resolve => {
+    const dgram = require('dgram');
+    const found = {};
+    let sock;
+    try { sock = dgram.createSocket('udp4'); } catch (e) { resolve([]); return; }
+    const msg = Buffer.from(
+      'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n' +
+      'MAN: "ssdp:discover"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n');
+    sock.on('message', (buf, rinfo) => {
+      const text = buf.toString('utf8');
+      const loc = (text.match(/LOCATION:\s*(\S+)/i) || [])[1] || '';
+      const server = (text.match(/SERVER:\s*(.+)/i) || [])[1] || '';
+      if (!found[rinfo.address]) found[rinfo.address] = { ip: rinfo.address, location: loc, server: server.trim() };
+    });
+    sock.on('error', () => { try { sock.close(); } catch (e) {} resolve(Object.values(found)); });
+    try {
+      sock.bind(() => {
+        try { sock.send(msg, 1900, '239.255.255.250'); } catch (e) {}
+        setTimeout(() => { try { sock.send(msg, 1900, '239.255.255.250'); } catch (e) {} }, 600);
+      });
+    } catch (e) { resolve([]); return; }
+    setTimeout(() => { try { sock.close(); } catch (e) {} resolve(Object.values(found)); }, timeoutMs || 2800);
+  });
+}
+
+const VENDOR_OUI = {
+  'b8:27:eb': 'Raspberry Pi', 'dc:a6:32': 'Raspberry Pi', 'e4:5f:01': 'Raspberry Pi',
+  '00:0d:4b': 'Roku', '08:05:81': 'Roku', 'b0:a7:37': 'Roku', 'cc:6d:a0': 'Roku',
+  'd8:31:34': 'Roku', 'ac:3a:7a': 'Roku', '10:59:32': 'Roku', 'c8:3a:6b': 'Roku',
+  'f0:4d:a2': 'Apple', 'a4:83:e7': 'Apple', '3c:22:fb': 'Apple', '88:66:5a': 'Apple',
+  '5c:f9:38': 'Samsung', '8c:77:12': 'Samsung', 'f4:7b:5e': 'Samsung',
+  '00:1a:11': 'Google', 'f4:f5:d8': 'Google', '54:60:09': 'Google',
+  'fc:a1:83': 'Amazon', '74:c2:46': 'Amazon', '68:54:fd': 'Amazon',
+  '00:17:88': 'Philips Hue', 'ec:b5:fa': 'Philips Hue',
+  '50:c7:bf': 'TP-Link', 'a4:2b:b0': 'TP-Link', '30:b5:c2': 'TP-Link',
+  '00:1d:d8': 'Microsoft', '7c:1e:52': 'Microsoft',
+  '00:04:4b': 'NVIDIA', '48:b0:2d': 'NVIDIA',
+  '00:09:bf': 'Nintendo', '98:b6:e9': 'Nintendo',
+  '00:19:c5': 'Sony', 'fc:0f:e6': 'Sony', 'a8:e3:ee': 'Sony',
+  '00:1c:62': 'LG', 'a8:23:fe': 'LG', '64:bc:0c': 'LG',
+  '00:0e:58': 'Sonos', '5c:aa:fd': 'Sonos', 'b8:e9:37': 'Sonos'
+};
+function vendorGuess(mac) {
+  if (!mac) return '';
+  return VENDOR_OUI[String(mac).toLowerCase().slice(0, 8)] || '';
+}
+function typeGuess(d) {
+  const s = ((d.hostname || '') + ' ' + (d.name || '') + ' ' + (d.server || '') + ' ' + (d.vendor || '')).toLowerCase();
+  if (d.isRoku || /roku/.test(s)) return 'Roku';
+  if (d.isGateway) return 'Router';
+  if (/chromecast|google home|nest/.test(s)) return 'Google device';
+  if (/echo|alexa|fire tv|firetv/.test(s)) return 'Amazon device';
+  if (/iphone|ipad|apple/.test(s)) return 'Apple device';
+  if (/galaxy|samsung.*phone|android/.test(s)) return 'Phone';
+  if (/tv|bravia|webos|tizen/.test(s)) return 'TV';
+  if (/playstation|ps4|ps5|xbox|nintendo|switch/.test(s)) return 'Game console';
+  if (/printer|hp |epson|canon|brother/.test(s)) return 'Printer';
+  if (/desktop|laptop|pc-|win-|macbook|imac/.test(s)) return 'Computer';
+  if (/hue|bulb|light|led/.test(s)) return 'Smart light';
+  return 'Device';
+}
+
+async function scanWifi() {
+  const info = localNetworkInfo();
+  if (!info) return { ok: false, message: 'I could not find a Wi-Fi or network connection on this PC. Connect to your Wi-Fi first, then scan again.', devices: [] };
+  const gateway = await defaultGateway();
+  const [ssdp] = await Promise.all([ssdpDiscover(2800), pingSweep(info.base)]);
+  const arp = await arpDevicesAll();
+  const byIp = {};
+  function slot(ip) {
+    if (!byIp[ip]) byIp[ip] = { ip };
+    return byIp[ip];
+  }
+  for (const d of arp) { const s = slot(d.ip); s.mac = d.mac; }
+  for (const d of ssdp) { const s = slot(d.ip); s.server = d.server; s.location = d.location; }
+  if (gateway) slot(gateway).isGateway = true;
+  slot(info.ip).isThisPc = true;
+  const devices = Object.values(byIp).filter(d => d.ip.indexOf(info.base + '.') === 0);
+  // Friendly names from SSDP description XML (best effort, short timeout).
+  await Promise.all(devices.filter(d => d.location).slice(0, 20).map(async d => {
+    try {
+      const r = await httpRequest(d.location, 'GET', 1800);
+      const friendly = (r.body.match(/<friendlyName>([^<]+)/i) || [])[1];
+      const model = (r.body.match(/<modelName>([^<]+)/i) || [])[1];
+      if (friendly) d.name = friendly.trim();
+      if (model && model.trim() !== d.name) d.model = model.trim();
+    } catch (e) { /* device did not answer — fine */ }
+  }));
+  // Reverse-DNS hostnames (best effort).
+  const dns = require('dns');
+  await Promise.all(devices.slice(0, 60).map(d => new Promise(resolve => {
+    const t = setTimeout(resolve, 900);
+    try {
+      dns.reverse(d.ip, (err, names) => {
+        clearTimeout(t);
+        if (!err && names && names[0]) d.hostname = String(names[0]).replace(/\.local\.?$/i, '').replace(/\.$/, '');
+        resolve();
+      });
+    } catch (e) { clearTimeout(t); resolve(); }
+  })));
+  // Roku check: ECP device-info on likely devices first, then the rest
+  // (bounded, parallel, short timeout — discovery only).
+  let roku = null;
+  const candidates = devices.slice().sort((a, b) => {
+    const score = d => (/roku/i.test((d.hostname || '') + (d.name || '') + (d.server || '') + vendorGuess(d.mac)) ? 0 : 1);
+    return score(a) - score(b);
+  }).slice(0, 40);
+  let cIdx = 0;
+  async function rokuWorker() {
+    while (cIdx < candidates.length && !roku) {
+      const d = candidates[cIdx++];
+      if (d.isThisPc || d.isGateway) continue;
+      try {
+        const r = await httpRequest('http://' + d.ip + ':8060/query/device-info', 'GET', 900);
+        if (r.status === 200 && /<device-info|<model-name>/i.test(r.body)) {
+          d.isRoku = true;
+          d.name = ((r.body.match(/<user-device-name>([^<]+)/) || [])[1] || d.name || 'Roku').trim();
+          d.model = ((r.body.match(/<model-name>([^<]+)/) || [])[1] || '').trim();
+          roku = d;
+        }
+      } catch (e) { /* not a Roku */ }
+    }
+  }
+  await Promise.all(Array.from({ length: 12 }, rokuWorker));
+  for (const d of devices) {
+    d.vendor = vendorGuess(d.mac);
+    d.type = d.isThisPc ? 'This PC' : typeGuess(d);
+    if (!d.name) d.name = d.hostname || d.vendor || d.type;
+    delete d.location; delete d.server;
+  }
+  devices.sort((a, b) => (a.isGateway ? -1 : b.isGateway ? 1 :
+    a.isRoku ? -1 : b.isRoku ? 1 :
+    Number(a.ip.split('.')[3]) - Number(b.ip.split('.')[3])));
+  return {
+    ok: true,
+    ip: info.ip, base: info.base, gateway,
+    rokuIp: roku ? roku.ip : '',
+    devices: devices.slice(0, 60),
+    message: 'Found ' + devices.length + ' device' + (devices.length === 1 ? '' : 's') +
+      ' on your Wi-Fi (' + info.base + '.x).' +
+      (roku ? ' Roku found at ' + roku.ip + ' — say "open YouTube on Roku" or "pause Roku".' : ' No Roku answered this time.')
+  };
+}
+
+function arpDevicesAll() {
+  return new Promise(resolve => {
+    execFile('arp', ['-a'], { timeout: 10000, windowsHide: true }, (err, stdout) => {
+      if (err) { resolve([]); return; }
+      const out = [];
+      const seen = {};
+      for (const line of String(stdout || '').split(/\r?\n/)) {
+        const m = line.match(/(\d{1,3}(?:\.\d{1,3}){3})[^\d]+([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})/);
+        if (!m) continue;
+        const ip = m[1];
+        const mac = m[2].toLowerCase().replace(/-/g, ':');
+        if (ip.endsWith('.255') || ip.startsWith('224.') || mac === 'ff:ff:ff:ff:ff:ff') continue;
+        if (seen[ip]) continue;
+        seen[ip] = true;
+        out.push({ ip, mac });
+      }
+      resolve(out.slice(0, 80));
+    });
+  });
+}
+
+
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
-  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper
+  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
+  monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo
 };
