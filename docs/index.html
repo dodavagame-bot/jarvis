@@ -73,7 +73,7 @@
 
     <div class="title-block">
       <h1><span class="accent">JARVIS</span> Dodava</h1>
-      <div class="tagline">Your personal AI assistant for Windows — alive on your screen.</div>
+      <div class="tagline">Your personal AI assistant for Windows, Linux/Chromebook and Mac — alive on your screen.</div>
     </div>
 
     <div class="version-pill">
@@ -97,6 +97,16 @@
       </a>
       <div class="meta-line">
         Free · Windows 10/11 (64-bit) · This button always downloads the newest installer directly — every upgrade appears here automatically.
+      </div>
+      <div class="secondary-links">
+        <a class="btn-ghost" id="download-linux" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Linux / Chromebook</a>
+        <a class="btn-ghost" id="download-mac" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Mac</a>
+      </div>
+      <div class="meta-line">
+        Chromebook: turn on Linux apps first (Settings → Advanced → Developers → Linux), then open the
+        downloaded <strong>.AppImage</strong> file. Mac: open the <strong>.dmg</strong>, drag Jarvis to
+        Applications; first open, right-click Jarvis → Open (the Mac build is unsigned, so macOS asks once).
+        iPhone/iPad: no app yet — Apple charges developers every year, so for now use this page on a computer.
       </div>
       <div class="meta-line" id="download-note" hidden>
         Direct download could not be verified just now — the button uses the standard installer link, or
@@ -137,6 +147,8 @@
       var RELEASES_LATEST_PAGE = 'https://github.com/dodavagame-bot/jarvis/releases/latest';
       var ALIAS_URL = 'https://github.com/dodavagame-bot/jarvis/releases/latest/download/Jarvis-Setup.exe';
       var btn = document.getElementById('download-btn');
+      var btnLinux = document.getElementById('download-linux');
+      var btnMac = document.getElementById('download-mac');
       var verEl = document.getElementById('latest-version');
       var note = document.getElementById('download-note');
 
@@ -174,6 +186,10 @@
           var asset = rel ? pickInstallerAsset(rel.assets) : null;
           if (!asset || !asset.browser_download_url) { applyFallback(); return; }
           if (btn) btn.href = asset.browser_download_url;
+          (rel.assets || []).forEach(function (a) {
+            if (/\.AppImage$/.test(a.name) && btnLinux) btnLinux.href = a.browser_download_url;
+            if (/\.dmg$/.test(a.name) && btnMac) btnMac.href = a.browser_download_url;
+          });
           if (verEl && rel.tag_name) {
             var txt = 'Latest version: ' + rel.tag_name;
             if (asset.size) txt += ' • ' + (asset.size / 1048576).toFixed(1) + ' MB';
