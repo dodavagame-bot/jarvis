@@ -548,6 +548,14 @@
     <div class="connRow"><span class="cName">Facebook<span class="cStatus" data-conn-status="facebook"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="facebook">Connect</button><button type="button" class="jbtn" data-reconnect="facebook" hidden>Reconnect / switch account</button></span></div>
     <div class="connRow"><span class="cName">Gmail<span class="cStatus" data-conn-status="gmail"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="gmail">Connect</button><button type="button" class="jbtn" data-reconnect="gmail" hidden>Reconnect / switch account</button></span></div>
     <div class="connRow"><span class="cName">Google Calendar<span class="cStatus" data-conn-status="calendar"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="calendar">Connect</button><button type="button" class="jbtn" data-reconnect="calendar" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Shopify<span class="cStatus" data-conn-status="shopify"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="shopify">Connect</button><button type="button" class="jbtn" data-reconnect="shopify" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">WhatsApp<span class="cStatus" data-conn-status="whatsapp"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="whatsapp">Connect</button><button type="button" class="jbtn" data-reconnect="whatsapp" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Telegram<span class="cStatus" data-conn-status="telegram"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="telegram">Connect</button><button type="button" class="jbtn" data-reconnect="telegram" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Discord<span class="cStatus" data-conn-status="discord"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="discord">Connect</button><button type="button" class="jbtn" data-reconnect="discord" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Spotify<span class="cStatus" data-conn-status="spotify"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="spotify">Connect</button><button type="button" class="jbtn" data-reconnect="spotify" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Twitch<span class="cStatus" data-conn-status="twitch"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="twitch">Connect</button><button type="button" class="jbtn" data-reconnect="twitch" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">GitHub<span class="cStatus" data-conn-status="github"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="github">Connect</button><button type="button" class="jbtn" data-reconnect="github" hidden>Reconnect / switch account</button></span></div>
+    <div class="connRow"><span class="cName">Amazon<span class="cStatus" data-conn-status="amazon"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="amazon">Connect</button><button type="button" class="jbtn" data-reconnect="amazon" hidden>Reconnect / switch account</button></span></div>
     <div class="hint">Connect opens the real login page inside Jarvis —
       you sign in yourself (Jarvis never sees your password). When you
       are signed in, the button changes to Disconnect, and Reconnect /
@@ -557,26 +565,45 @@
       message alerts in the background are not part of this — the apps
       only allow that through their own developer systems.</div>
 
-    <h2>Jarvis Phone Number</h2>
-    <div class="hint">Honest answer: a real phone number for Jarvis
-      costs money every month. There is no free real number. The free
-      way is Google Voice: Google gives you a free US number. You sign
-      in yourself and pick the number — Jarvis never sees your
-      password.</div>
+    <h2>Business — Shopify</h2>
+    <div class="hint">Connect Shopify above, then Jarvis helps you design
+      shirts and products. Say "design a shirt" or type an idea.
+      Honest limit: really selling needs an adult's payment setup
+      (real ID + bank) in Shopify — Jarvis cannot do that part, and
+      he never buys anything without your Yes.</div>
+    <label for="shirtIdeaInput">Shirt / product idea</label>
+    <input id="shirtIdeaInput" type="text" placeholder="e.g. legacy racing shirt, red and black" autocomplete="off" spellcheck="false">
     <div class="btnRow">
-      <button id="btnGoogleVoice" type="button" class="jbtn">Get a free Google Voice number</button>
+      <button id="btnDesignShirt" type="button" class="jbtn primary">Design a shirt</button>
+      <button id="btnOpenShopify" type="button" class="jbtn">Open Shopify</button>
+      <button id="btnOpenPrintify" type="button" class="jbtn">Open Printify</button>
     </div>
-    <label for="jarvisPhoneInput">Your Google Voice number (save it here)</label>
+    <div class="miniResult" id="shirtResult"></div>
+
+    <h2>Call Me Free</h2>
+    <div class="hint">Say <strong>"call me"</strong> and Jarvis rings your
+      other Jarvis (on your phone or second PC) free — ring sound plus
+      his voice. Put that Jarvis's Friends Talk username here. Both
+      Jarvis must have each other added in Friends Talk.</div>
+    <label for="callUsernameInput">My other Jarvis username (call target)</label>
+    <input id="callUsernameInput" type="text" placeholder="e.g. jarvis-abc123" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSaveCallUsername" type="button" class="jbtn primary">Save call username</button>
+      <button id="btnCallMe" type="button" class="jbtn">Call me</button>
+    </div>
+    <label for="jarvisPhoneInput">My phone number (for WhatsApp / Telegram calls)</label>
     <input id="jarvisPhoneInput" type="text" placeholder="e.g. 813-555-0123" autocomplete="off" spellcheck="false">
     <div class="btnRow">
       <button id="btnSavePhone" type="button" class="jbtn primary">Save number</button>
-      <button id="btnCallMe" type="button" class="jbtn">Call me</button>
+      <button id="btnCallWhatsApp" type="button" class="jbtn">Call on WhatsApp</button>
+      <button id="btnCallTelegram" type="button" class="jbtn">Call on Telegram</button>
     </div>
     <div class="miniResult" id="phoneResult"></div>
-    <div class="hint">Say "call me" and Jarvis opens Google Voice ready
-      to call your phone — you tap the call button. Honest limit:
-      Jarvis cannot answer phone calls by himself, and he cannot call
-      without you. The number is saved on this PC only.</div>
+    <div class="hint">WhatsApp/Telegram: connect them above first. Jarvis
+      opens your chat ready — you tap the call button (the apps do not
+      let Jarvis press call himself). Small honest note: a real phone
+      number for Jarvis still costs money every month; there is no
+      free real number, so "call me" uses the free Jarvis ring above.</div>
 
     <h2>Friends Talk</h2>
     <label for="friendUsernameInput">Your username (only share it with friends)</label>
@@ -696,15 +723,26 @@
       "lights on/off" for real. If it only works inside its phone app, there
       is no honest link to use — the note above still helps Jarvis know what
       you have.</div>
+    <label>Meta Quest</label>
     <div class="btnRow">
-      <button id="btnQuest" type="button" class="jbtn">Open Meta Horizon / Quest app</button>
+      <button id="btnConnectQuest" type="button" class="jbtn primary">Connect Meta Quest</button>
+      <button id="btnQuest" type="button" class="jbtn">Open Meta Horizon app</button>
     </div>
-    <div class="hint">Opens the Meta Horizon / Meta Quest PC app for
-      your Quest 3S if it is installed (Link / casting). Say "open
-      Meta", "open Meta Horizon" or "open Meta Quest". If it is not
-      installed, Jarvis opens the free download page instead. Jarvis
-      can also list the devices on your network — ask "what's on my
-      network".</div>
+    <div class="miniResult" id="questResult"></div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Watch for my Quest</div>
+        <div class="tDesc">Jarvis checks every 30 seconds. When your Quest
+          turns on and connects, he tells you. Light check only.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="questWatchToggle" checked><span class="slider"></span></label>
+    </div>
+    <div class="hint">Connect Meta Quest really looks for the headset —
+      USB cable, ADB, Meta Horizon Link, and your Wi-Fi — and says
+      Connected or Not found. It does not just open the app. Turn the
+      headset on; for USB tap Allow inside the headset. Deeper control
+      needs Developer Mode (Meta Horizon phone app) + ADB; normal
+      Link/casting does not. "Open Meta" opens the Horizon app.</div>
     <label>Flipper Zero</label>
     <div class="btnRow">
       <button id="btnConnectFlipper" type="button" class="jbtn primary">Connect Flipper Zero</button>
@@ -831,6 +869,28 @@
       <button id="btnRecordClip" type="button" class="jbtn">Record 10-second clip</button>
     </div>
     <div class="miniResult" id="clipResult"></div>
+
+    <h2>See My Screen</h2>
+    <div class="hint">Say "see my screen" or "what do I click" and Jarvis
+      takes ONE picture of your screen and tells you what to click.
+      Only when you ask. The picture is never saved. Needs a vision
+      brain key (free Gemini key works).</div>
+    <div class="btnRow">
+      <button id="btnSeeScreen" type="button" class="jbtn primary">See my screen</button>
+    </div>
+    <div class="miniResult" id="screenResult"></div>
+
+    <h2>My Games</h2>
+    <div class="hint">Jarvis finds your installed Steam, Epic and Start
+      Menu games. Say "what games do I have" or "open War Thunder".
+      Honest limit: opening games works now; Jarvis playing for you
+      is the big research step, not ready yet. Online games can ban
+      accounts for bot play — we start safe.</div>
+    <div class="btnRow">
+      <button id="btnScanGames" type="button" class="jbtn primary">Find my games</button>
+    </div>
+    <div class="miniResult" id="gamesResult"></div>
+    <div id="gamesList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
 
     <h2>Building</h2>
     <label for="folderInput">Folder where Jarvis builds projects</label>

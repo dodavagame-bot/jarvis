@@ -101,6 +101,10 @@ const DEFAULT_CONFIG = {
   ledRemote: '',
   // v2.5: second-monitor dashboard (only opens when a 2nd display exists).
   secondMonitor: true,
+  // v2.5.1: free call target (Friends Talk username of his other
+  // Jarvis, e.g. on his phone/second PC) + Meta Quest auto-watch.
+  callUsername: '',
+  questWatch: true,
   // v2.5 local brain + background mode.
   localModel: 'llama3.2:1b',
   backgroundMode: true,
@@ -142,6 +146,10 @@ function loadConfig() {
     phoneNumber: typeof cfg.phoneNumber === 'string' ? cfg.phoneNumber.slice(0, 30) : '',
     ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : '',
     secondMonitor: cfg.secondMonitor !== false,
+    callUsername: cfg.callUsername,
+    questWatch: cfg.questWatch !== false,
+    callUsername: typeof cfg.callUsername === 'string' ? cfg.callUsername.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) : '',
+    questWatch: cfg.questWatch !== false,
     localModel: typeof cfg.localModel === 'string' && cfg.localModel ? cfg.localModel.slice(0, 80) : 'llama3.2:1b',
     backgroundMode: cfg.backgroundMode !== false,
     startWithWindows: !!cfg.startWithWindows
@@ -761,16 +769,39 @@ ipcMain.handle('jarvis:open-google-voice', () => {
   shell.openExternal('https://voice.google.com');
   return { ok: true, message: 'Opened Google Voice. Sign in yourself and pick your free number, then save it in Settings.' };
 });
-ipcMain.handle('jarvis:call-me', () => {
+// v2.5.1 free call: the ringing call itself is sent by the renderer
+// over Friends Talk (to his other Jarvis). This handler only covers
+// the WhatsApp/Telegram fallback: open the connected app at his
+// saved number's chat so he taps the call button there. Google
+// Voice is NOT opened anymore — he said the popup does not work.
+ipcMain.handle('jarvis:save-call-username', (_e, name) => {
+  const cfg = loadConfig();
+  cfg.callUsername = String(name || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:call-app', (_e, service) => {
   const cfg = loadConfig();
   const digits = String(cfg.phoneNumber || '').replace(/\D/g, '');
+  const svc = service === 'telegram' ? 'telegram' : 'whatsapp';
+  if (!isConnected(svc)) {
+    connectService(svc);
+    return { ok: false, message: 'Connect ' + SERVICES[svc].label + ' first — I opened its login inside Jarvis. Sign in yourself, then say "call me" again.' };
+  }
   if (digits.length < 7) {
-    shell.openExternal('https://voice.google.com');
-    return { ok: false, message: 'No phone number saved yet. I opened Google Voice — get your free number there, then save it in Settings, Jarvis Phone Number.' };
+    openServiceWindow(svc, SERVICES[svc].homeUrl);
+    return { ok: false, message: SERVICES[svc].label + ' is open. Save your phone number in Settings, Call Me Free, and Jarvis will open your chat ready to call.' };
   }
   const intl = digits.length === 10 ? '1' + digits : digits;
-  shell.openExternal('https://voice.google.com/u/0/calls?a=nc,%2B' + intl);
-  return { ok: true, message: 'Google Voice is open, ready to call ' + cfg.phoneNumber + '. Tap the call button there — Jarvis cannot place or answer calls by himself.' };
+  const url = svc === 'telegram' ? 'https://t.me/+' + intl : 'https://wa.me/' + intl;
+  openServiceWindow(svc, url);
+  return { ok: true, message: SERVICES[svc].label + ' is open at your number — tap the call button there. Honest limit: ' + SERVICES[svc].label + ' does not let Jarvis press call by himself.' };
+});
+ipcMain.handle('jarvis:call-me', () => {
+  // Kept for compatibility: never pops Google Voice anymore.
+  const cfg = loadConfig();
+  if (cfg.callUsername) return { ok: true, via: 'friends', message: 'Calling ' + cfg.callUsername + '…' };
+  return { ok: false, message: 'Save your other Jarvis username in Settings, Call Me Free, and "call me" will ring it free. A real phone number still costs money every month.' };
 });
 
 // ---- v2.4.2 LED via Flipper + Connect Flipper Zero ----
@@ -879,13 +910,86 @@ const SERVICES = {
     domains: ['calendar.google.com', 'google.com'],
     authCookies: ['SID', 'HSID', 'SSID'],
     successUrl: /^https:\/\/calendar\.google\.com\/calendar\//i
+  },
+  // ---- v2.5.1: more connections people actually use ----
+  shopify: {
+    label: 'Shopify',
+    loginUrl: 'https://accounts.shopify.com/lookup',
+    homeUrl: 'https://admin.shopify.com/',
+    domains: ['shopify.com'],
+    authCookies: ['identity', '_secure_session_id'],
+    // Signed in lands on admin.shopify.com/store/<store>/...
+    successUrl: /^https:\/\/admin\.shopify\.com\/store\//i
+  },
+  whatsapp: {
+    label: 'WhatsApp',
+    loginUrl: 'https://web.whatsapp.com/',
+    homeUrl: 'https://web.whatsapp.com/',
+    domains: ['whatsapp.com'],
+    authCookies: [],
+    successUrl: null, // QR page and chat page share the URL
+    // Signed in = the chat list is on screen, not the QR code.
+    connectedCheck: "!!document.querySelector('#pane-side, [data-testid=\'chat-list\'], [aria-label=\'Chat list\']')"
+  },
+  telegram: {
+    label: 'Telegram',
+    loginUrl: 'https://web.telegram.org/a/',
+    homeUrl: 'https://web.telegram.org/a/',
+    domains: ['telegram.org'],
+    authCookies: [],
+    successUrl: null,
+    connectedCheck: "!!document.querySelector('.chat-list, #LeftColumn, .LeftMainHeader') && !document.querySelector('.qr-container, canvas.qr-canvas')"
+  },
+  discord: {
+    label: 'Discord',
+    loginUrl: 'https://discord.com/login',
+    homeUrl: 'https://discord.com/channels/@me',
+    domains: ['discord.com'],
+    authCookies: ['__dcfduid'],
+    successUrl: /^https:\/\/discord\.com\/channels\//i,
+    connectedCheck: "!!document.querySelector('[class*=sidebar], nav[aria-label*=Servers i]') && !/\/login/.test(location.pathname)"
+  },
+  spotify: {
+    label: 'Spotify',
+    loginUrl: 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F',
+    homeUrl: 'https://open.spotify.com/',
+    domains: ['spotify.com'],
+    authCookies: ['sp_dc'],
+    successUrl: null // player works logged out; cookie decides
+  },
+  twitch: {
+    label: 'Twitch',
+    loginUrl: 'https://www.twitch.tv/login',
+    homeUrl: 'https://www.twitch.tv/',
+    domains: ['twitch.tv'],
+    authCookies: ['auth-token', 'login'],
+    successUrl: null // home works logged out; cookie decides
+  },
+  github: {
+    label: 'GitHub',
+    loginUrl: 'https://github.com/login',
+    homeUrl: 'https://github.com/',
+    domains: ['github.com'],
+    authCookies: ['user_session', 'logged_in'],
+    successUrl: null
+  },
+  amazon: {
+    label: 'Amazon',
+    loginUrl: 'https://www.amazon.com/ap/signin?openid.return_to=https%3A%2F%2Fwww.amazon.com%2F&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=usflex&openid.mode=checkid_setup&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0',
+    homeUrl: 'https://www.amazon.com/',
+    domains: ['amazon.com'],
+    authCookies: ['x-main', 'at-main'],
+    successUrl: null // store works logged out; cookie decides
   }
 };
 // "open X" names that mean a connected service.
 const SERVICE_ALIASES = {
   instagram: 'instagram', tiktok: 'tiktok', youtube: 'youtube',
   x: 'x', twitter: 'x', facebook: 'facebook', gmail: 'gmail',
-  calendar: 'calendar', 'google calendar': 'calendar'
+  calendar: 'calendar', 'google calendar': 'calendar',
+  shopify: 'shopify', whatsapp: 'whatsapp', telegram: 'telegram',
+  discord: 'discord', spotify: 'spotify', twitch: 'twitch',
+  github: 'github', amazon: 'amazon'
 };
 const serviceWindows = {}; // site -> BrowserWindow (one per service)
 
@@ -910,10 +1014,17 @@ function isLoginUrl(url) {
 }
 // Signed in = an auth cookie for the service exists in its partition,
 // or the window landed on a page only a signed-in user reaches.
-async function detectSignedIn(site, url) {
+async function detectSignedIn(site, url, webContents) {
   const svc = SERVICES[site];
   if (!svc) return false;
   if (url && !isLoginUrl(url) && svc.successUrl && svc.successUrl.test(url)) return true;
+  if (svc.connectedCheck && webContents && !webContents.isDestroyed()) {
+    try {
+      const yes = await webContents.executeJavaScript(
+        '(function(){try{return !!(' + svc.connectedCheck + ')}catch(e){return false}})()', true);
+      if (yes) return true;
+    } catch (e) { /* page still loading */ }
+  }
   try {
     const cookies = await serviceSession(site).cookies.get({});
     return cookies.some(c =>
@@ -924,7 +1035,8 @@ async function detectSignedIn(site, url) {
   }
 }
 async function checkServiceWindow(site, url) {
-  if (await detectSignedIn(site, url)) { setConnected(site, true); return; }
+  const w = serviceWindows[site];
+  if (await detectSignedIn(site, url, w && !w.isDestroyed() ? w.webContents : null)) { setConnected(site, true); return; }
   // Landed back on a login page with no auth cookie left = signed out
   // inside the window, so the button flips back to Connect.
   if (url && isLoginUrl(url) && isConnected(site)) setConnected(site, false);
@@ -971,6 +1083,10 @@ function openServiceWindow(site, startUrl) {
     return { action: 'deny' };
   });
   const onNav = (_e, url) => { checkServiceWindow(site, url); };
+  const recheck = setInterval(() => {
+    if (w.isDestroyed()) { clearInterval(recheck); return; }
+    if (!isConnected(site)) checkServiceWindow(site, w.webContents.getURL());
+  }, 4000);
   w.webContents.on('did-navigate', onNav);
   w.webContents.on('did-navigate-in-page', onNav);
   w.webContents.on('did-finish-load', () => checkServiceWindow(site, w.webContents.getURL()));
@@ -1025,7 +1141,11 @@ function serviceForUrl(url) {
     'instagram.com': 'instagram', 'tiktok.com': 'tiktok',
     'youtube.com': 'youtube', 'x.com': 'x', 'twitter.com': 'x',
     'facebook.com': 'facebook', 'mail.google.com': 'gmail',
-    'calendar.google.com': 'calendar'
+    'calendar.google.com': 'calendar',
+    'admin.shopify.com': 'shopify', 'accounts.shopify.com': 'shopify',
+    'web.whatsapp.com': 'whatsapp', 'web.telegram.org': 'telegram',
+    'discord.com': 'discord', 'open.spotify.com': 'spotify',
+    'twitch.tv': 'twitch', 'github.com': 'github', 'amazon.com': 'amazon'
   };
   return map[host] || null;
 }
@@ -1219,6 +1339,100 @@ ipcMain.handle('jarvis:open-quest', async () => {
   if (!cfg.perms.devices) return { ok: false, message: 'Home devices permission is off — turn it on in Settings.' };
   const r = await control.openQuest();
   return { ok: r.ok, message: r.result };
+});
+
+// ---- v2.5.1 Meta Quest real connect (not just open the app) ----
+let lastQuestConnected = null;
+async function questCheck(withWifi) {
+  const r = await control.questStatus(!!withWifi);
+  if (r && r.connected && lastQuestConnected === false &&
+      win && !win.isDestroyed()) {
+    win.webContents.send('jarvis:quest-alert', r);
+  }
+  if (r) lastQuestConnected = !!r.connected;
+  return r;
+}
+ipcMain.handle('jarvis:connect-quest', async () => {
+  const cfg = loadConfig();
+  if (!cfg.perms.devices) return { ok: false, connected: false, message: 'Home devices permission is off — turn it on in Settings.' };
+  notifyAction('Checking for your Meta Quest…');
+  const r = await questCheck(true);
+  return { ok: true, connected: !!r.connected, status: r, message: r.result };
+});
+ipcMain.handle('jarvis:quest-status', async () => {
+  const r = await questCheck(false);
+  return { ok: true, connected: !!r.connected, status: r, message: r.result };
+});
+ipcMain.handle('jarvis:save-quest-watch', (_e, on) => {
+  const cfg = loadConfig();
+  cfg.questWatch = !!on;
+  saveConfig(cfg);
+  return publicState();
+});
+function startQuestWatcher() {
+  if (CAPTURE_DIR) return;
+  // Light check every 30s (USB/ADB/Link process only, no Wi-Fi scan).
+  setTimeout(() => { if (loadConfig().questWatch !== false) questCheck(false).catch(() => {}); }, 15000);
+  setInterval(() => {
+    if (loadConfig().questWatch !== false) questCheck(false).catch(() => {});
+  }, 30000);
+}
+
+// ---- v2.5.1 screen vision: "see my screen / what do I click" ----
+// One screenshot, only when he asks, never saved to disk. Uses the
+// current brain if it can see, else any saved vision-capable key.
+ipcMain.handle('jarvis:see-screen', async (_e, question) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.camera) {
+    return { ok: false, message: 'The Camera permission is off — turn it on in Settings and Jarvis can look at your screen when you ask.' };
+  }
+  let imageBase64 = '';
+  try {
+    const primary = screen.getPrimaryDisplay();
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1280, height: 720 }
+    });
+    const src = sources.find(s => String(s.display_id) === String(primary.id)) || sources[0];
+    if (!src || src.thumbnail.isEmpty()) return { ok: false, message: 'I could not take a picture of your screen.' };
+    imageBase64 = src.thumbnail.toJPEG(70).toString('base64');
+  } catch (e) {
+    return { ok: false, message: 'I could not take a picture of your screen: ' + e.message };
+  }
+  const order = [cfg.provider, 'gemini', 'openai', 'anthropic', 'groq', 'openrouter', 'mistral', 'together'];
+  let provider = '', key = '';
+  for (const id of order) {
+    const meta = providers.PROVIDERS[id];
+    if (!meta || !meta.visionModel) continue;
+    const k = decryptKey(cfg.keys[id]);
+    if (k) { provider = id; key = k; break; }
+  }
+  if (!provider) {
+    return { ok: false, noKey: true, message: 'I looked at your screen, but I need a vision brain key to understand it. Add a free Gemini key in Settings, AI Brain — then say "see my screen" again. The picture was not saved.' };
+  }
+  try {
+    const result = await providers.runVision({
+      provider: provider,
+      key: key,
+      imageBase64: imageBase64,
+      question: String(question || 'This is my computer screen. What is on it, and what should I click next? Answer in simple words.')
+    });
+    return { ok: true, text: result.text, provider: providers.PROVIDERS[provider].label };
+  } catch (e) {
+    return { ok: false, message: 'Screen vision failed: ' + e.message + ' Check the key in Settings with Test connection.' };
+  }
+});
+
+// ---- v2.5.1 installed games (list + open; no takeover yet) ----
+ipcMain.handle('jarvis:list-games', async () => {
+  const games = await control.listGames();
+  return { ok: true, games: games.map(g => ({ name: g.name, source: g.source })) };
+});
+ipcMain.handle('jarvis:open-game', async (_e, name) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.apps) return { ok: false, message: 'Opening apps is turned off — you can turn it on in Settings.' };
+  notifyAction('Opening ' + String(name || 'game') + '…');
+  return control.openGame(String(name || ''));
 });
 
 ipcMain.handle('jarvis:open-router', async () => {
@@ -1921,6 +2135,7 @@ function createWindow() {
   if (!capture) {
     setupUpdater();
     startDeviceWatcher();
+    startQuestWatcher();
     // v2.5: second-monitor dashboard + react to HDMI plug/unplug.
     setTimeout(() => { try { applySecondMonitor(); } catch (e) {} }, 1200);
     setupTray();

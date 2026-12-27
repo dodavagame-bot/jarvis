@@ -86,5 +86,15 @@ contextBridge.exposeInMainWorld('jarvis', {
   saveBackground: opts => ipcRenderer.invoke('jarvis:save-background', opts),
   minimizeTray: () => ipcRenderer.invoke('jarvis:minimize-tray'),
   desktopSource: () => ipcRenderer.invoke('jarvis:desktop-source'),
-  saveClip: payload => ipcRenderer.invoke('jarvis:save-clip', payload)
+  saveClip: payload => ipcRenderer.invoke('jarvis:save-clip', payload),
+  // ---- v2.5.1 ----
+  saveCallUsername: name => ipcRenderer.invoke('jarvis:save-call-username', name),
+  callApp: service => ipcRenderer.invoke('jarvis:call-app', service),
+  connectQuest: () => ipcRenderer.invoke('jarvis:connect-quest'),
+  questStatus: () => ipcRenderer.invoke('jarvis:quest-status'),
+  saveQuestWatch: on => ipcRenderer.invoke('jarvis:save-quest-watch', !!on),
+  onQuestAlert: cb => ipcRenderer.on('jarvis:quest-alert', (_e, r) => cb(r)),
+  seeScreen: question => ipcRenderer.invoke('jarvis:see-screen', question),
+  listGames: () => ipcRenderer.invoke('jarvis:list-games'),
+  openGame: name => ipcRenderer.invoke('jarvis:open-game', name)
 });

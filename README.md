@@ -1,5 +1,13 @@
 # Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
 
+**v2.5.1:** 8 more Connections (Shopify, WhatsApp, Telegram,
+Discord, Spotify, Twitch, GitHub, Amazon) with in-app
+Connect/Disconnect, Shopify shirt-design help, Meta Quest real
+connect check + 30-second watch, free "call me" ringing your other
+Jarvis (no Google Voice popup), "see my screen" vision, and
+installed-games list/open (Steam/Epic/Start Menu; playing for you
+is not ready yet).
+
 **v2.5.0:** second-monitor dashboard (clock/weather/PC stats/3D),
 monitor/TV names, 3D viewer for STL/OBJ/GLB + built-in car/robot/
 heart/house, Wi-Fi scan with Roku control, Flipper Bluetooth check,

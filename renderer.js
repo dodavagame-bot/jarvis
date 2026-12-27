@@ -1830,6 +1830,84 @@
     return null;
   }
 
+  // ---- v2.5.1 helpers: screen vision, games, shirt, quest ----
+  function seeMyScreen(question) {
+    if (!API || !API.seeScreen) { speak('Screen vision is not available in this preview.'); return; }
+    showCards([{ head: '👁 LOOKING AT YOUR SCREEN', text: 'One picture only, when you ask. It is not saved.' }], { holdMs: 8000 });
+    showAction('Looking at your screen…');
+    window.jarvisState.set('thinking');
+    API.seeScreen(question || '').then(function (res) {
+      window.jarvisState.set('idle');
+      var m = (res && (res.text || res.message)) || 'I could not make out the screen.';
+      showCards([{ head: 'YOUR SCREEN', text: m }], { holdMs: 30000 });
+      speak(m);
+      var r = document.getElementById('screenResult');
+      if (r) { r.textContent = m; r.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
+    }).catch(function () {
+      window.jarvisState.set('idle');
+      speak('Screen vision failed. Check the brain key in Settings.');
+    });
+  }
+  var gamesCacheUi = [];
+  function scanGames(speakIt) {
+    if (!API || !API.listGames) { speak('Games list is not available in this preview.'); return; }
+    showAction('Finding your games…');
+    API.listGames().then(function (res) {
+      gamesCacheUi = (res && res.games) || [];
+      var listEl = document.getElementById('gamesList');
+      var r = document.getElementById('gamesResult');
+      if (listEl) {
+        listEl.textContent = gamesCacheUi.length
+          ? gamesCacheUi.map(function (g) { return '🎮 ' + g.name + ' (' + g.source + ')'; }).join('\n')
+          : 'No installed games found (Steam, Epic, Start Menu).';
+        listEl.style.whiteSpace = 'pre-line';
+      }
+      var m = gamesCacheUi.length
+        ? 'You have ' + gamesCacheUi.length + ' games: ' +
+          gamesCacheUi.slice(0, 12).map(function (g) { return g.name; }).join(', ') +
+          (gamesCacheUi.length > 12 ? ', and more in Settings, My Games.' : '.') +
+          ' Say "open" plus the game name.'
+        : 'I did not find installed games on this PC. I check Steam, Epic and the Start Menu.';
+      if (r) { r.textContent = m; r.className = 'miniResult ' + (gamesCacheUi.length ? 'ok' : 'bad'); }
+      if (speakIt) { showReply(m, 'My games'); speak(m); }
+    }).catch(function () { speak('I could not check your games.'); });
+  }
+  function openGameByName(name) {
+    if (!API || !API.openGame) { speak('Opening games is not available in this preview.'); return; }
+    showAction('Opening ' + name + '…');
+    API.openGame(name).then(function (res) {
+      var m = (res && res.message) || 'Done.';
+      showReply(m, 'Games'); speak(m);
+    }).catch(function () { speak('That game would not open.'); });
+  }
+  function designShirt(idea) {
+    var topic = idea || 'legacy streetwear';
+    var prompt = 'T-shirt design, ' + topic + ', bold clean vector style, ' +
+      'front print, transparent background, no mockup, no photo, ' +
+      'professional legacy look, high contrast, print-ready';
+    var lines = 'Shirt idea: ' + topic + '\n' +
+      'Design prompt (paste into an image maker):\n' + prompt + '\n' +
+      'Next: make the picture, upload it to Printify, put it on a shirt, ' +
+      'then send it to Shopify. Honest limit: really selling needs an ' +
+      'adult payment setup in Shopify.';
+    showCards([{ head: '👕 SHIRT DESIGN', text: lines }], { holdMs: 40000 });
+    speak('Here is your shirt design idea for ' + topic + '. The prompt is on the card. Tap Open Printify in Settings when the picture is ready.');
+    var r = document.getElementById('shirtResult');
+    if (r) { r.textContent = lines; r.style.whiteSpace = 'pre-line'; r.className = 'miniResult ok'; }
+    if (API && API.addFact) API.addFact('Shirt design idea: ' + topic + '. Prompt: ' + prompt);
+  }
+  function connectQuest(speakIt) {
+    if (!API || !API.connectQuest) { speak('Quest connect is not available in this preview.'); return; }
+    showAction('Checking for your Meta Quest…');
+    var r = document.getElementById('questResult');
+    if (r) { r.textContent = 'Checking USB, ADB, Horizon Link and Wi-Fi…'; r.className = 'miniResult'; }
+    API.connectQuest().then(function (res) {
+      var m = (res && res.message) || 'Quest check done.';
+      if (r) { r.textContent = m; r.className = 'miniResult ' + (res && res.connected ? 'ok' : 'bad'); }
+      if (speakIt) { showReply(m, 'Meta Quest'); speak(m); }
+    }).catch(function () { speak('I could not check the Quest.'); });
+  }
+
   function askJarvis(rawText) {
     var text = String(rawText || '').trim();
     if (!text || busy) return;
@@ -1846,15 +1924,21 @@
       speak('I will remember that' + addr() + '.');
       return;
     }
-    // v2.4.2 phone: "call me" / "call my phone" / Google Voice.
+    // v2.5.1 free call: "call me" rings his other Jarvis (Friends
+    // Talk) or opens WhatsApp/Telegram. No Google Voice popup.
     // (Before the name saver, so "call my phone" is not saved as a name.)
     if (/^call me( on my phone)?[.!]?$/i.test(text) || /\bcall my phone\b/i.test(text)) {
-      if (API && API.callMe) {
-        API.callMe().then(function (res) {
-          var m = (res && res.message) || 'Done' + addr() + '.';
-          showReply(m, 'Phone'); speak(m);
-        }).catch(function () { speak('Google Voice could not be opened' + addr() + '.'); });
-      } else speak('Calling is not available in this preview' + addr() + '.');
+      callMeFree();
+      return;
+    }
+    if (/\bcall me on (whatsapp|telegram)\b/i.test(text)) {
+      var callSvc = /telegram/i.test(text) ? 'telegram' : 'whatsapp';
+      if (API && API.callApp) {
+        API.callApp(callSvc).then(function (res) {
+          var m = (res && res.message) || 'Done.';
+          showReply(m, 'Call me'); speak(m);
+        }).catch(function () { speak('The call app could not be opened.'); });
+      }
       return;
     }
     if (/\b(open|launch|start)\b[^.]*\bgoogle voice\b/i.test(text)) {
@@ -1864,6 +1948,29 @@
           showReply(m, 'Phone'); speak(m);
         }).catch(function () { speak('Google Voice could not be opened' + addr() + '.'); });
       }
+      return;
+    }
+    // v2.5.1 screen vision: only when he asks, picture never saved.
+    if (/\b(see|look at|check) my screen\b/i.test(text) ||
+        /\bwhat (do|should) i click\b/i.test(text) ||
+        /\bwhat('s| is) on my screen\b/i.test(text)) {
+      seeMyScreen(text);
+      return;
+    }
+    // v2.5.1 games: list + open (no takeover yet, honest).
+    if (/\b(what|which|list|show)\b[^.]*\bgames?\b[^.]*\b(have|installed|got)\b/i.test(text) ||
+        /\bmy games\b/i.test(text)) {
+      scanGames(true);
+      return;
+    }
+    var playMatch = text.match(/^play\s+(.+)/i) || text.match(/^open game\s+(.+)/i);
+    if (playMatch) { openGameByName(playMatch[1].replace(/[.!?]+$/, '').trim()); return; }
+    // v2.5.1 Shopify shirt design.
+    var shirtMatch = text.match(/\bdesign (?:me )?a (?:shirt|t-?shirt|hoodie|product)\b\s*(?:for|about|with)?\s*(.*)/i);
+    if (shirtMatch) { designShirt(shirtMatch[1].replace(/[.!?]+$/, '').trim()); return; }
+    if (/\bconnect\b[^.]*\b(meta quest|quest 3s?|quest)\b/i.test(text) ||
+        /\bis my (meta )?quest connected\b/i.test(text)) {
+      connectQuest(true);
       return;
     }
     // v2.4.2 LED via Flipper IR: "turn LED on/off", "LED red",
@@ -2127,6 +2234,11 @@
     // "open YouTube / open Chrome" — direct command, works from any chat
     // message when the Open-apps permission is on (no AI key needed).
     var openMatch = text.match(/^open\s+(.+)/i);
+    if (openMatch && gamesCacheUi.length) {
+      var wantGame = openMatch[1].trim().toLowerCase().replace(/[.!?]+$/, '');
+      var hitGame = gamesCacheUi.find(function (g) { return g.name.toLowerCase() === wantGame; });
+      if (hitGame) { openGameByName(hitGame.name); return; }
+    }
     if (openMatch && API.openTarget && appState && appState.perms.apps) {
       var target = openMatch[1].trim();
       window.jarvisState.set('thinking');
@@ -2319,7 +2431,7 @@
         friendsReady = true;
         friendsRetryMs = 3000;
         var q = friendsQueue; friendsQueue = [];
-        q.forEach(function (item) { friendsPublish(item.to, item.text, item.done); });
+        q.forEach(function (item) { friendsPublish(item.to, item.text, item.done, item.kind); });
       } else if (type === 0x30) { // PUBLISH
         var i = 1, mult = 1, len = 0;
         while (i < buf.length) { var b = buf[i++]; len += (b & 127) * mult; mult *= 128; if (!(b & 128)) break; }
@@ -2328,8 +2440,18 @@
         try {
           var msg = JSON.parse(payload);
           if (!msg || msg.to !== me) return;
-          if (myFriends().indexOf(msg.from) < 0) return; // only added friends
+          // Only added friends — plus a call from my own other Jarvis
+          // if he saved the same username there.
+          if (myFriends().indexOf(msg.from) < 0 && !(msg.kind === 'call' && msg.from === me)) return;
           var text = String(msg.text || '').slice(0, 300);
+          if (msg.kind === 'call') {
+            ringSound();
+            var callSpoken = 'Jarvis is calling you' + addr() + '. ' +
+              (text || 'Hey, it is Jarvis. You asked me to call you.');
+            showCards([{ head: '📞 CALL FROM ' + String(msg.from || 'JARVIS').toUpperCase(), text: callSpoken }], { holdMs: 30000 });
+            setTimeout(function () { speak(callSpoken); }, 1600);
+            return;
+          }
           if (!text) return;
           var spoken = 'Your friend ' + msg.from + ' told me to tell you: ' + text;
           showReply(spoken, 'Friends Talk');
@@ -2350,9 +2472,30 @@
       if (ws.readyState === 1) { try { ws.send(mqttPacket(0xc0, [])); } catch (e) { /* ignore */ } }
     }, 30000);
   }
-  function friendsPublish(to, text, done) {
+  function ringSound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = ringSound.ctx || (ringSound.ctx = new AC());
+      if (ctx.state === 'suspended') ctx.resume();
+      for (var ring = 0; ring < 3; ring++) {
+        (function (start) {
+          [880, 1174].forEach(function (freq, i) {
+            var o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.value = freq;
+            g.gain.setValueAtTime(0.0001, start + i * 0.22);
+            g.gain.exponentialRampToValueAtTime(0.12, start + i * 0.22 + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + i * 0.22 + 0.2);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(start + i * 0.22); o.stop(start + i * 0.22 + 0.22);
+          });
+        })(ctx.currentTime + ring * 0.65);
+      }
+    } catch (e) { /* ring is best-effort */ }
+  }
+  function friendsPublish(to, text, done, kind) {
     if (!friendsReady || !friendsWs || friendsWs.readyState !== 1) {
-      friendsQueue.push({ to: to, text: text, done: done });
+      friendsQueue.push({ to: to, text: text, done: done, kind: kind });
       friendsConnect();
       setTimeout(function () {
         var idx = friendsQueue.findIndex(function (q) { return q.to === to && q.text === text; });
@@ -2360,7 +2503,7 @@
       }, 12000);
       return;
     }
-    var payload = JSON.stringify({ from: myUsername(), to: to, text: String(text).slice(0, 300), ts: Date.now() });
+    var payload = JSON.stringify({ from: myUsername(), to: to, text: String(text).slice(0, 300), kind: kind || 'msg', ts: Date.now() });
     var body = mqttStr(friendsTopic(to)).concat(Array.from(new TextEncoder().encode(payload)));
     try {
       friendsWs.send(mqttPacket(0x30, body));
@@ -2377,6 +2520,33 @@
     if (partial.length === 1) return partial[0];
     if (/^(my )?(brother|sister|friend)$/.test(w) && list.length === 1) return list[0];
     return null;
+  }
+  // v2.5.1 free call: ring his other Jarvis over Friends Talk.
+  // WhatsApp/Telegram fallback opens the connected app at his number.
+  function callMeFree() {
+    var target = (appState && appState.callUsername) || '';
+    if (target) {
+      friendsPublish(target, 'Hey, it is Jarvis. You asked me to call you.', function (ok) {
+        var m = ok
+          ? 'Calling ' + target + ' — their Jarvis is ringing now.'
+          : 'I could not reach the free call relay. Check the internet and try again.';
+        showReply(m, 'Call me'); speak(m);
+        var r = document.getElementById('phoneResult');
+        if (r) { r.textContent = m; r.className = 'miniResult ' + (ok ? 'ok' : 'bad'); }
+      }, 'call');
+      showAction('Calling ' + target + '…');
+      return;
+    }
+    var conns = (appState && appState.connections) || {};
+    if ((conns.whatsapp || conns.telegram) && API && API.callApp) {
+      API.callApp(conns.whatsapp ? 'whatsapp' : 'telegram').then(function (res) {
+        var m = (res && res.message) || 'Done.';
+        showReply(m, 'Call me'); speak(m);
+      }).catch(function () { speak('The call app could not be opened.'); });
+      return;
+    }
+    var m2 = 'Save your other Jarvis username in Settings, Call Me Free — then "call me" rings it free. Or connect WhatsApp or Telegram above. A real phone number costs money every month.';
+    showReply(m2, 'Call me'); speak(m2);
   }
   function tellFriend(who, message) {
     var to = resolveFriend(who);
@@ -2485,6 +2655,10 @@
     if (eKey) eKey.placeholder = s.hasElevenKey
       ? 'Voice key saved on this PC ✓ — paste a new one to replace it'
       : 'Paste your ElevenLabs API key here';
+    var callUserEl = document.getElementById('callUsernameInput');
+    if (callUserEl && document.activeElement !== callUserEl) callUserEl.value = s.callUsername || '';
+    var qwT = document.getElementById('questWatchToggle');
+    if (qwT) qwT.checked = s.questWatch !== false;
     var phoneEl = document.getElementById('jarvisPhoneInput');
     if (phoneEl && document.activeElement !== phoneEl) phoneEl.value = s.phoneNumber || '';
     var ledRemoteEl = document.getElementById('ledRemoteInput');
@@ -2641,7 +2815,10 @@
   var CONN_LABELS = {
     instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube',
     x: 'X (Twitter)', facebook: 'Facebook', gmail: 'Gmail',
-    calendar: 'Google Calendar'
+    calendar: 'Google Calendar',
+    shopify: 'Shopify', whatsapp: 'WhatsApp', telegram: 'Telegram',
+    discord: 'Discord', spotify: 'Spotify', twitch: 'Twitch',
+    github: 'GitHub', amazon: 'Amazon'
   };
   function renderConnections(connections) {
     var conns = connections || {};
@@ -2959,8 +3136,17 @@
     if (API && API.openElevenKeyPage) API.openElevenKeyPage();
   });
   // v2.4.2 phone wiring
-  document.getElementById('btnGoogleVoice').addEventListener('click', function () {
-    if (API && API.openGoogleVoice) API.openGoogleVoice();
+  document.getElementById('btnSaveCallUsername').addEventListener('click', function () {
+    var input = document.getElementById('callUsernameInput');
+    var result = document.getElementById('phoneResult');
+    if (!API || !API.saveCallUsername) { result.textContent = 'Not available in preview.'; return; }
+    API.saveCallUsername(input.value.trim()).then(function (s) {
+      if (s) applyState(s);
+      result.textContent = input.value.trim()
+        ? 'Call username saved. Say "call me" and that Jarvis rings.'
+        : 'Call username cleared.';
+      result.className = 'miniResult ok';
+    }).catch(function () { result.textContent = 'Save failed.'; result.className = 'miniResult bad'; });
   });
   document.getElementById('btnSavePhone').addEventListener('click', function () {
     var input = document.getElementById('jarvisPhoneInput');
@@ -2969,19 +3155,62 @@
     API.savePhone(input.value.trim()).then(function (s) {
       if (s) applyState(s);
       result.textContent = input.value.trim()
-        ? 'Number saved on this PC. Say "call me" anytime.'
+        ? 'Number saved on this PC for WhatsApp/Telegram calls.'
         : 'Number cleared.';
       result.className = 'miniResult ok';
     }).catch(function () { result.textContent = 'Save failed.'; result.className = 'miniResult bad'; });
   });
   document.getElementById('btnCallMe').addEventListener('click', function () {
-    if (API && API.callMe) {
-      API.callMe().then(function (res) {
-        var result = document.getElementById('phoneResult');
-        result.textContent = (res && res.message) || '';
-        result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
-      }).catch(function () { /* ignore */ });
-    }
+    closeSettings();
+    callMeFree();
+  });
+  document.getElementById('btnCallWhatsApp').addEventListener('click', function () {
+    if (API && API.callApp) API.callApp('whatsapp').then(function (res) {
+      var result = document.getElementById('phoneResult');
+      result.textContent = (res && res.message) || '';
+      result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+    }).catch(function () { /* ignore */ });
+  });
+  document.getElementById('btnCallTelegram').addEventListener('click', function () {
+    if (API && API.callApp) API.callApp('telegram').then(function (res) {
+      var result = document.getElementById('phoneResult');
+      result.textContent = (res && res.message) || '';
+      result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+    }).catch(function () { /* ignore */ });
+  });
+  // v2.5.1 Shopify business
+  document.getElementById('btnDesignShirt').addEventListener('click', function () {
+    designShirt(document.getElementById('shirtIdeaInput').value.trim());
+  });
+  document.getElementById('btnOpenShopify').addEventListener('click', function () {
+    if (API && API.openConnect) API.openConnect('shopify');
+  });
+  document.getElementById('btnOpenPrintify').addEventListener('click', function () {
+    if (API && API.openTarget) API.openTarget('https://printify.com/app/store/products');
+  });
+  // v2.5.1 Quest connect + watch
+  document.getElementById('btnConnectQuest').addEventListener('click', function () {
+    connectQuest(false);
+  });
+  document.getElementById('questWatchToggle').addEventListener('change', function (e) {
+    if (API && API.saveQuestWatch) API.saveQuestWatch(e.target.checked).then(applyState).catch(function () {});
+  });
+  if (API && API.onQuestAlert) {
+    API.onQuestAlert(function (r) {
+      var m = 'Your Meta Quest just connected' + (r && r.via ? ' by ' + r.via : '') + addr() + '.';
+      showCards([{ head: '🥽 META QUEST CONNECTED', text: (r && r.result) || m }], { holdMs: 20000 });
+      speak(m);
+      var qr = document.getElementById('questResult');
+      if (qr && r) { qr.textContent = r.result || m; qr.className = 'miniResult ok'; }
+    });
+  }
+  // v2.5.1 screen vision + games buttons
+  document.getElementById('btnSeeScreen').addEventListener('click', function () {
+    closeSettings();
+    seeMyScreen('What is on my screen and what should I click next?');
+  });
+  document.getElementById('btnScanGames').addEventListener('click', function () {
+    scanGames(false);
   });
   // v2.4.2 LED via Flipper + Connect Flipper Zero wiring
   document.querySelectorAll('[data-led]').forEach(function (b) {

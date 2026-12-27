@@ -1,3 +1,76 @@
+# Jarvis v2.5.1 — Release Notes
+
+More connections people actually use, a real Meta Quest connect
+check, free "call me" that rings your other Jarvis, screen vision,
+and your installed games list. Main screen design unchanged.
+
+## NEW in v2.5.1
+
+### Connections: 8 more (Settings → Connections)
+- Shopify, WhatsApp, Telegram, Discord, Spotify, Twitch, GitHub
+  and Amazon join Instagram/TikTok/YouTube/X/Facebook/Gmail/
+  Calendar. Same rule: Connect opens the real login inside Jarvis,
+  you sign in yourself, button becomes Disconnect, Reconnect /
+  switch account changes email/username. Jarvis never sees or
+  types your password. WhatsApp/Telegram sign in by QR code from
+  your phone, like their web versions.
+- Say "open Discord", "open Shopify", "open WhatsApp" and it opens
+  inside Jarvis, already signed in.
+
+### Business — Shopify (Settings)
+- "Design a shirt" (or say "design a shirt for racing") makes a
+  design idea + a copy-paste image prompt, saved to memory.
+  Buttons open Shopify and Printify.
+- Honest limit: really selling needs an adult's payment setup
+  (real ID + bank) in Shopify. Jarvis never buys anything without
+  your Yes.
+
+### Meta Quest real connect (Settings → Devices)
+- "Connect Meta Quest" really looks for the headset: USB device,
+  ADB device list, Meta Horizon Link installed/running, and your
+  Wi-Fi. It says Connected (and how) or Not found (and what to do)
+  — it does not just open the app.
+- "Watch for my Quest" checks lightly every 30 seconds and tells
+  you when the headset turns on and connects.
+- Honest limit: deeper control needs Developer Mode (Meta Horizon
+  phone app) + ADB, and tapping Allow inside the headset. Normal
+  Link/casting does not.
+
+### Call Me Free (Settings) — Google Voice popup removed
+- Say "call me": Jarvis rings your other Jarvis (phone/second PC)
+  free — ring sound, call card, and his voice. Save that Jarvis's
+  Friends Talk username in Settings; both must add each other.
+- Or connect WhatsApp/Telegram and save your number: Jarvis opens
+  your chat ready, you tap the call button (the apps do not let
+  Jarvis press call himself).
+- Small honest note: a real phone number still costs money every
+  month. There is no free real number.
+
+### See my screen
+- Say "see my screen" or "what do I click": one screenshot, only
+  when you ask, never saved. Jarvis answers in simple words and
+  speaks it. Needs a vision brain key (free Gemini key works);
+  if your current brain cannot see, Jarvis uses another saved
+  vision key, and says so honestly if none is saved.
+
+### My Games (Settings)
+- Finds installed Steam, Epic and Start Menu games. "What games
+  do I have?" lists them; "open War Thunder" / "play <game>"
+  launches it.
+- Honest limit: Jarvis playing for you is NOT in this update —
+  that is the big research step. Online games can ban accounts
+  for bot play, so we start safe.
+
+## Honest untested note
+Built and code-checked (syntax, wiring, parsers). Not yet tested
+on a real Windows PC: the 8 new logins' Connected detection
+(especially WhatsApp/Telegram QR sign-in), Quest USB/ADB/Wi-Fi
+detection with a real Quest 3S, the ringing call between two
+Jarvis installs, screen-vision screenshot quality, and Steam/Epic
+game lists on a real library. Tell Jarvis what breaks.
+
+---
+
 # Jarvis v2.5.0 — Release Notes
 
 The big one: second-monitor dashboard, monitor/TV names, real 3D

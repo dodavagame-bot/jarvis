@@ -97,6 +97,11 @@ function findExe(candidates) {
 async function openKnownExe(raw, candidates, friendly, installHint) {
   if (!IS_WIN) return { ok: false, result: friendly + ' only opens on Windows.' };
   const found = findExe(candidates);
+  return found || '';
+}
+async function openQuest() {
+  if (!IS_WIN) return { ok: false, result: 'The Meta Horizon app is a Windows app — this only works on the PC.' };
+  const found = await findQuestExe();
   if (found) {
     const r = await runPs('Start-Process ' + psQuote(found));
     return r.ok ? { ok: true, result: 'Opened ' + friendly + '.' }
@@ -473,8 +478,8 @@ async function ledTrigger(url) {
 // Link), so search every known install folder, then Start Menu
 // shortcuts, then the uninstall registry. Honest not-installed message
 // + free download page if nothing is found.
-async function openQuest() {
-  if (!IS_WIN) return { ok: false, result: 'The Meta Horizon app is a Windows app — this only works on the PC.' };
+async function findQuestExe() {
+  if (!IS_WIN) return '';
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const local = process.env['LOCALAPPDATA'] || '';
@@ -910,9 +915,221 @@ function arpDevicesAll() {
 }
 
 
+// ---- Meta Quest real connect status (v2.5.1) ----
+// Not just "open the app": look for the headset itself — USB PnP
+// device, ADB device list, Meta Horizon Link installed/running, and
+// (on a manual check) a Quest-looking device on the Wi-Fi scan.
+function findAdb() {
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const local = process.env['LOCALAPPDATA'] || '';
+  const home = process.env['USERPROFILE'] || '';
+  const candidates = [
+    path.join(local, 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
+    path.join(home, 'platform-tools', 'adb.exe'),
+    path.join(pf, 'SideQuest', 'resources', 'app.asar.unpacked', 'build', 'platform-tools', 'adb.exe'),
+    path.join(local, 'Programs', 'SideQuest', 'resources', 'app.asar.unpacked', 'build', 'platform-tools', 'adb.exe'),
+    path.join(pf, 'Meta Horizon', 'Support', 'oculus-adb', 'adb.exe'),
+    path.join(pf, 'Oculus', 'Support', 'oculus-adb', 'adb.exe')
+  ];
+  return findExe(candidates);
+}
+function adbDevices(adb) {
+  return new Promise(resolve => {
+    if (!adb) { resolve([]); return; }
+    execFile(adb, ['devices'], { timeout: 8000, windowsHide: true }, (err, stdout) => {
+      if (err) { resolve([]); return; }
+      const out = [];
+      for (const line of String(stdout || '').split(/\r?\n/)) {
+        const m = line.match(/^(\S+)\s+(device|unauthorized|offline)\s*$/);
+        if (m) out.push({ serial: m[1], state: m[2] });
+      }
+      resolve(out);
+    });
+  });
+}
+async function questStatus(withWifi) {
+  if (!IS_WIN) {
+    return { ok: false, connected: false, result: 'Meta Quest connect check only works on the Windows PC.' };
+  }
+  const script = [
+    "$ErrorActionPreference='SilentlyContinue';",
+    "$dev = Get-PnpDevice | Where-Object { $_.FriendlyName -match 'Quest|Oculus' } | Select-Object -First 3;",
+    "foreach ($d in $dev) { 'PNP|' + $d.FriendlyName + '|' + $d.Status }",
+    "$proc = Get-Process | Where-Object { $_.ProcessName -match 'OculusClient|MetaHorizon|OVRServer' } | Select-Object -First 1;",
+    "if ($proc) { 'LINKRUNNING|' + $proc.ProcessName }"
+  ].join(' ');
+  const [ps, linkExe] = await Promise.all([runPs(script, 15000), findQuestExe()]);
+  const lines = ps.ok ? ps.out.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
+  const pnp = lines.filter(l => l.startsWith('PNP|')).map(l => {
+    const p = l.split('|'); return { name: p[1] || 'Quest', status: p[2] || '' };
+  });
+  const usbOk = pnp.find(d => /OK/i.test(d.status));
+  const linkRunning = lines.some(l => l.startsWith('LINKRUNNING|'));
+  const adb = findAdb();
+  const adbList = await adbDevices(adb);
+  const adbOk = adbList.find(d => d.state === 'device');
+  const adbUnauth = adbList.find(d => d.state === 'unauthorized');
+  let wifiQuest = null;
+  if (withWifi && !usbOk && !adbOk) {
+    try {
+      const scan = await scanWifi();
+      wifiQuest = (scan.devices || []).find(d =>
+        /quest|oculus|meta/i.test((d.name || '') + ' ' + (d.hostname || '') + ' ' + (d.vendor || ''))) || null;
+    } catch (e) { wifiQuest = null; }
+  }
+  const connected = !!(usbOk || adbOk || wifiQuest);
+  const via = usbOk ? 'USB cable' : adbOk ? 'ADB' : wifiQuest ? 'Wi-Fi' : '';
+  let result;
+  if (connected) {
+    result = 'Meta Quest connected by ' + via + (usbOk ? ' (' + usbOk.name + ')' : '') +
+      (wifiQuest ? ' at ' + wifiQuest.ip : '') + '. ' +
+      (linkRunning ? 'Meta Horizon Link is running.' :
+        linkExe ? 'Meta Horizon Link is installed — say "open Meta" for Link/casting.' :
+        'Meta Horizon Link is not installed; say "open Meta" to get the free download.');
+  } else if (adbUnauth) {
+    result = 'I see your Quest on USB, but it is waiting for you: put the headset on and tap Allow USB debugging inside it. That needs Developer Mode on in the Meta Horizon phone app.';
+  } else if (pnp.length) {
+    result = 'I see a Quest device (' + pnp[0].name + ') but Windows says it is not ready (' + (pnp[0].status || 'unknown') + '). Turn the headset on, plug the USB cable in again, and check the headset screen for an Allow prompt.';
+  } else {
+    result = 'Meta Quest not found yet. Turn the headset on. For USB: plug it into this PC and tap Allow inside the headset. For Wi-Fi: same Wi-Fi as this PC, then tap Connect Meta Quest again.' +
+      (linkExe ? ' Meta Horizon Link is installed' + (linkRunning ? ' and running.' : '.') :
+        ' Meta Horizon Link is not installed — say "open Meta" for the free download.') +
+      ' Deeper control (installing apps, files) needs Developer Mode + ADB — normal Link/casting does not.';
+  }
+  return {
+    ok: true, connected: connected, via: via,
+    usb: pnp, adbFound: !!adb, adbDevices: adbList,
+    linkInstalled: !!linkExe, linkRunning: linkRunning,
+    wifiIp: wifiQuest ? wifiQuest.ip : '', result: result
+  };
+}
+
+// ---- Installed games: list + open (v2.5.1, no takeover yet) ----
+function parseSteamGames() {
+  const games = [];
+  const roots = [];
+  if (IS_WIN) {
+    const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+    roots.push(path.join(pf86, 'Steam'), path.join(pf, 'Steam'));
+  } else {
+    const home = process.env['HOME'] || '';
+    roots.push(path.join(home, '.steam', 'steam'), path.join(home, '.local', 'share', 'Steam'));
+  }
+  const libs = [];
+  for (const root of roots) {
+    const vdf = path.join(root, 'steamapps', 'libraryfolders.vdf');
+    try {
+      const text = fs.readFileSync(vdf, 'utf8');
+      for (const m of text.matchAll(/"path"\s+"([^"]+)"/g)) {
+        libs.push(m[1].replace(/\\\\/g, '\\'));
+      }
+    } catch (e) { /* no steam here */ }
+    if (fs.existsSync(path.join(root, 'steamapps'))) libs.push(root);
+  }
+  const seen = {};
+  for (const lib of libs) {
+    const dir = path.join(lib, 'steamapps');
+    let files = [];
+    try { files = fs.readdirSync(dir).filter(f => /^appmanifest_\d+\.acf$/i.test(f)); } catch (e) { continue; }
+    for (const f of files) {
+      try {
+        const text = fs.readFileSync(path.join(dir, f), 'utf8');
+        const appid = (text.match(/"appid"\s+"(\d+)"/) || [])[1];
+        const name = (text.match(/"name"\s+"([^"]+)"/) || [])[1];
+        if (!appid || !name || seen[appid]) continue;
+        if (/steamworks|redistributable|proton|runtime/i.test(name)) continue;
+        seen[appid] = true;
+        games.push({ name: name, source: 'Steam', launch: { type: 'steam', id: appid } });
+      } catch (e) { /* skip bad manifest */ }
+    }
+  }
+  return games;
+}
+function parseEpicGames() {
+  const games = [];
+  if (!IS_WIN) return games;
+  const dir = path.join(process.env['ProgramData'] || 'C:\\ProgramData',
+    'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => /\.item$/i.test(f)); } catch (e) { return games; }
+  for (const f of files) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (!j.DisplayName || !j.InstallLocation) continue;
+      const exe = j.LaunchExecutable ? path.join(j.InstallLocation, j.LaunchExecutable) : '';
+      games.push({ name: j.DisplayName, source: 'Epic', launch: { type: 'exe', path: exe } });
+    } catch (e) { /* skip */ }
+  }
+  return games;
+}
+async function startMenuGames() {
+  if (!IS_WIN) return [];
+  // Start Menu shortcuts whose names look like games/launchers. This
+  // catches Xbox app games and standalone installs honestly — it is
+  // a name match, not a full Xbox library read.
+  const script = [
+    "$dirs = @(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\", \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\");",
+    "Get-ChildItem $dirs -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |",
+    "Where-Object { $_.Name -match 'War Thunder|Fortnite|Roblox|Minecraft|Valorant|League of Legends|Call of Duty|GTA|Grand Theft|F1 |FIFA|FC 2|Rocket League|Among Us|Fall Guys|Apex|Overwatch|Counter-Strike|Dota|PUBG|Roblox Player|Xbox' } |",
+    "Select-Object -First 30 | ForEach-Object { $_.BaseName + '|' + $_.FullName }"
+  ].join(' ');
+  const r = await runPs(script, 20000);
+  if (!r.ok || !r.out) return [];
+  return r.out.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const i = l.lastIndexOf('|');
+    return { name: l.slice(0, i), source: 'Start Menu', launch: { type: 'lnk', path: l.slice(i + 1) } };
+  }).filter(g => g.name && g.launch.path);
+}
+let gamesCache = null;
+let gamesCacheAt = 0;
+async function listGames() {
+  if (gamesCache && Date.now() - gamesCacheAt < 5 * 60 * 1000) return gamesCache;
+  let games = [];
+  try { games = games.concat(parseSteamGames()); } catch (e) {}
+  try { games = games.concat(parseEpicGames()); } catch (e) {}
+  try { games = games.concat(await startMenuGames()); } catch (e) {}
+  const seen = {};
+  games = games.filter(g => {
+    const k = g.name.toLowerCase();
+    if (seen[k]) return false;
+    seen[k] = true;
+    return true;
+  }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 120);
+  gamesCache = games;
+  gamesCacheAt = Date.now();
+  return games;
+}
+async function openGame(name) {
+  const want = String(name || '').trim().toLowerCase();
+  if (!want) return { ok: false, message: 'Which game? Say "what games do I have" first.' };
+  const games = await listGames();
+  const game = games.find(g => g.name.toLowerCase() === want) ||
+    games.find(g => g.name.toLowerCase().indexOf(want) >= 0) ||
+    games.find(g => want.indexOf(g.name.toLowerCase()) >= 0);
+  if (!game) {
+    return { ok: false, message: 'I did not find "' + name + '" in your installed games. Say "what games do I have" to hear the list.' };
+  }
+  try {
+    if (game.launch.type === 'steam') {
+      await shell.openExternal('steam://rungameid/' + game.launch.id);
+    } else if (game.launch.path) {
+      const err = await shell.openPath(game.launch.path);
+      if (err) return { ok: false, message: game.name + ' would not open: ' + err };
+    } else {
+      return { ok: false, message: 'I found ' + game.name + ' but no way to launch it.' };
+    }
+  } catch (e) {
+    return { ok: false, message: game.name + ' would not open: ' + e.message };
+  }
+  return { ok: true, message: 'Opening ' + game.name + ' (' + game.source + '). Honest limit: Jarvis opens games and can see your screen, but playing for you is not ready yet — that is the big research step.' };
+}
+
+
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
   prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
-  monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo
+  monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo,
+  questStatus, findQuestExe, listGames, openGame
 };
