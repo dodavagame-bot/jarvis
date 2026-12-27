@@ -61,7 +61,7 @@
       "identity": null
     }
   },
-  "description": "Jarvis \u2014 live AI assistant: HUD emblem, 8 cloud brains + free offline local brain, natural voice, memory, camera, PC control, second-monitor dashboard, 3D viewer, Wi-Fi scan + Roku, Flipper LED, video clips. Windows, Linux/Chromebook and Mac.",
+  "description": "Jarvis \u2014 live AI assistant: HUD emblem, 8 cloud brains + free offline local brain, natural voice, memory, camera + screen vision, PC control, connections (Instagram to Shopify), free Jarvis-to-Jarvis calls, Meta Quest connect, installed games, second-monitor dashboard, 3D viewer, Wi-Fi scan + Roku, Flipper LED, video clips. Windows, Linux/Chromebook and Mac.",
   "dependencies": {
     "electron-updater": "^6.3.9"
   },
@@ -78,5 +78,5 @@
     "dist:mac": "electron-builder --mac dmg",
     "start": "electron ."
   },
-  "version": "2.5.0"
+  "version": "2.5.1"
 }
