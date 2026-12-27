@@ -11,6 +11,7 @@
       "providers.js",
       "control.js",
       "blender.js",
+      "piper.js",
       "three.min.js",
       "index.html",
       "renderer.js",
@@ -62,7 +63,7 @@
       "identity": null
     }
   },
-  "description": "Jarvis \u2014 live AI assistant: HUD emblem, 8 cloud brains + free offline local brain, natural voice, memory, camera + screen vision, PC control, connections (Instagram to Shopify), free Jarvis-to-Jarvis calls, Meta Quest connect, installed games, second-monitor dashboard, Blender 3D maker + skills catalog, 3D viewer, Wi-Fi scan + Roku, Flipper LED, video clips. Windows, Linux/Chromebook and Mac.",
+  "description": "Jarvis \u2014 live AI assistant: HUD emblem, 8 cloud brains + free offline local brain, own human voice free no key (10 man voices), memory, camera + screen vision, PC control, connections (Instagram to Shopify), free Jarvis-to-Jarvis calls, Meta Quest connect, installed games, second-monitor dashboard, Blender 3D maker + skills catalog, 3D viewer, Wi-Fi scan + Roku, Flipper LED, video clips. Windows, Linux/Chromebook and Mac.",
   "dependencies": {
     "electron-updater": "^6.3.9"
   },
@@ -79,5 +80,5 @@
     "dist:mac": "electron-builder --mac dmg",
     "start": "electron ."
   },
-  "version": "2.6.0"
+  "version": "2.6.2"
 }
