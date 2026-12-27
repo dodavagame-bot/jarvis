@@ -67,7 +67,7 @@ function writeJson(file, obj) {
 }
 
 const DEFAULT_CONFIG = {
-  provider: 'gemini',
+  provider: 'free',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
   voice: { name: '', rate: 0.95, pitch: 0.9, provider: 'piper', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
   // v2.1: Dodava's direct instruction — "I give him permission for
@@ -123,7 +123,7 @@ function loadConfig() {
   const cfg = readJson(userFile('config.json'), null);
   if (!cfg) return JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   const out = {
-    provider: cfg.provider || 'gemini',
+    provider: cfg.provider || 'free',
     keys: cfg.keys && typeof cfg.keys === 'object' ? cfg.keys : {},
     voice: Object.assign({}, DEFAULT_CONFIG.voice, cfg.voice || {}),
     perms: Object.assign({}, DEFAULT_CONFIG.perms, cfg.perms || {}),
@@ -1664,14 +1664,16 @@ ipcMain.handle('jarvis:clear-memory', () => {
 // TypeError text on screen.
 function greetingReply(userText) {
   const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
-  if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)$/.test(t)) {
+  if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
     return 'Hello. I am here — what do you need?';
   }
-  if (/^(how are you|how are you doing|how is it going|whats up|what's up)$/.test(t)) {
-    return 'I am good, thank you. What do you need?';
+  if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up|how was your day|how is your day( going)?)$/.test(t)) {
+    return 'I am good, thank you. How is your day going?';
   }
-  if (/^(thank you|thanks|merci|gracias)$/.test(t)) return 'You are welcome.';
-  if (/^(bye|goodbye|good night)$/.test(t)) return 'Goodbye. I will be here when you need me.';
+  if (/^(i am|i'm|im) (good|fine|okay|ok|great)$/.test(t)) return 'Good. What do you want to do today?';
+  if (/^(i am|i'm|im) bored$/.test(t)) return 'Let us fix that. Want a game idea, a 3D model, or help with your Jarvis app?';
+  if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
+  if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
   return '';
 }
 function plainChatError(e) {
@@ -1687,7 +1689,7 @@ function plainChatError(e) {
   }
   if (/local brain/i.test(m)) return m;
   if (/HTTP 5\d\d/.test(m)) return 'My brain service is down for a minute. I tried again already — ask me once more soon.';
-  if (/model/i.test(m)) return 'That brain model did not work. Open Settings, AI Brain, pick another brain or tap Test connection.';
+  if (/model/i.test(m)) return 'That brain model did not work, and my backup brains are resting. Ask me again in a minute — time, weather and open-app commands still work.';
   return 'My brain did not answer that one. I tried again already. Check Settings, AI Brain, Test connection — or ask me the time, weather, or to open an app, those work without a key.';
 }
 
@@ -1695,41 +1697,72 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
   const text = String(userText || '').trim();
   try {
     const cfg = loadConfig();
-    // Learning runs even without a key: facts he states are always saved.
     try { learnFactsOnly(text); } catch (e) { /* learning never blocks chat */ }
-    const key = decryptKey(cfg.keys[cfg.provider]);
-    if (!key && cfg.provider !== 'local') {
-      const g = greetingReply(text);
-      if (g) return { text: g };
-      return { noKey: true };
-    }
+    // Instant small talk: no brain wait at all (he asked for 1-2s).
+    const greet = greetingReply(text);
+    if (greet) return { text: greet };
     const mem0 = loadMemory();
-    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-20);
-    const runOnce = () => providers.runChat({
-      provider: cfg.provider,
-      key: key,
-      system: systemPromptWithMemory(),
-      history: history,
-      userText: text,
-      model: cfg.localModel,
-      tools: providers.toolsForPerms(cfg.perms),
-      onToken: t => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', t); },
-      executeTool: (name, args) => executeTool(name, args, cfg)
-    });
-    let result;
-    try { result = await runOnce(); }
-    catch (e1) {
-      const m1 = String((e1 && e1.message) || '');
-      if (/HTTP 401|HTTP 403|invalid.*key/i.test(m1)) throw e1;
-      await new Promise(r => setTimeout(r, 1200));
-      result = await runOnce(); // one automatic retry, no user action
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-12);
+    // v2.8 brain chain — never a dead end, no key needed:
+    // chosen brain (if it has a key) -> other saved-key brains ->
+    // small fast local brain if downloaded -> built-in free brain.
+    // A 14B+ local model alone goes AFTER the free brain (too slow
+    // on a weak PC); a small local model goes before it (fast, and
+    // the free brain has a daily/wait limit).
+    const attempts = [];
+    const seen = new Set();
+    const addAttempt = (provider, model) => {
+      if (seen.has(provider)) return; seen.add(provider);
+      attempts.push({ provider, model: model || '' });
+    };
+    const chosenKey = decryptKey(cfg.keys[cfg.provider]);
+    if (cfg.provider === 'free') addAttempt('free');
+    else if (cfg.provider === 'local') { /* local placed below by size */ }
+    else if (chosenKey) addAttempt(cfg.provider);
+    for (const id of ['groq', 'gemini', 'openrouter', 'anthropic', 'openai', 'mistral', 'together', 'deepseek']) {
+      if (decryptKey(cfg.keys[id])) addAttempt(id);
+    }
+    let localModel = '';
+    try {
+      const st = await ollamaStatus();
+      const names = (st.models || []).map(m => m.name);
+      const fastOrder = ['qwen2.5:3b', 'llama3.2:3b', 'llama3.2:1b', 'qwen2.5:7b', 'llama3.1:8b'];
+      localModel = fastOrder.find(m => names.includes(m)) || '';
+      if (!localModel && cfg.provider === 'local' && names.includes(cfg.localModel)) localModel = cfg.localModel;
+      if (!localModel && names.length) localModel = names[0];
+    } catch (e) { /* Ollama not running: free brain covers it */ }
+    const localIsBig = /:(14b|32b|70b)/i.test(localModel);
+    if (localModel && !localIsBig) addAttempt('local', localModel);
+    addAttempt('free');
+    if (localModel && localIsBig) addAttempt('local', localModel);
+    let result = null, lastErr = null;
+    for (const a of attempts) {
+      try {
+        result = await providers.runChat({
+          provider: a.provider,
+          key: decryptKey(cfg.keys[a.provider]),
+          system: systemPromptWithMemory(),
+          history: history,
+          userText: text,
+          model: a.model || cfg.localModel,
+          // Tools only for key brains; free/local small brains answer
+          // plain and fast (direct commands already ran in renderer).
+          tools: (a.provider === 'free' || a.provider === 'local') ? [] : providers.toolsForPerms(cfg.perms),
+          onToken: t => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', t); },
+          executeTool: (name, args) => executeTool(name, args, cfg)
+        });
+        if (result && (result.needCamera || result.showModel ||
+            (typeof result.text === 'string' && result.text.trim()))) break;
+        result = null;
+      } catch (e) { lastErr = e; result = null; /* auto-switch, no dead end */ }
     }
     if (result && result.needCamera) {
       return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: text };
     }
     if (result && result.showModel) return { showModel: result.showModel };
     const reply = (result && typeof result.text === 'string' && result.text.trim())
-      ? result.text : (greetingReply(text) || 'I am here.');
+      ? result.text
+      : 'I heard you. My brains are resting for a minute — the free brain has a wait limit. Ask me again soon, or say open YouTube, what time is it, or Jarvis rise. Those work right now.';
     try {
       learnFromTurn(text, reply);
       const mem = loadMemory();
@@ -1743,7 +1776,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     console.error('Jarvis chat error:', e && e.message);
     const g = greetingReply(text);
     if (g) return { text: g };
-    return { text: plainChatError(e) };
+    return { text: 'I heard you. Ask me again in a minute, or say open YouTube, what time is it, or Jarvis rise.' };
   }
 });
 
@@ -1984,10 +2017,16 @@ function sendSecondStatus(text) {
     secondWin.webContents.send('jarvis:second-status', String(text || ''));
   }
 }
-ipcMain.handle('jarvis:get-displays', async () => {
+ipcMain.handle('jarvis:get-displays', async (_e, openIt) => {
   const list = await displaysInfo();
   const cfg = loadConfig();
-  return { displays: list, secondMonitor: cfg.secondMonitor !== false,
+  // v2.8: Refresh monitors = explicit ask: pop the second screen
+  // on the other monitor immediately (if there is one).
+  let opened = false;
+  if (openIt && list.length >= 2 && cfg.secondMonitor !== false) {
+    opened = !!applySecondMonitor(true).open;
+  }
+  return { displays: list, secondMonitor: cfg.secondMonitor !== false, opened,
     secondOpen: !!(secondWin && !secondWin.isDestroyed()) };
 });
 ipcMain.handle('jarvis:save-second-monitor', (_e, on) => {
@@ -1995,9 +2034,9 @@ ipcMain.handle('jarvis:save-second-monitor', (_e, on) => {
   cfg.secondMonitor = !!on;
   saveConfig(cfg);
   if (!on) secondWanted = false; // off = close it now
-  // Turning it ON only allows the second screen — it does not pop
-  // up. He opens it by saying "open second screen".
-  const r = applySecondMonitor(false);
+  // v2.8: turning it ON is an explicit ask — pop it on the other
+  // monitor right away. It still never pops up by itself at open.
+  const r = applySecondMonitor(!!on);
   return Object.assign(publicState(), { secondResult: r });
 });
 ipcMain.handle('jarvis:open-second', () => {

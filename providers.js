@@ -9,11 +9,19 @@
  */
 
 const PROVIDERS = {
+  free: {
+    label: 'Free brain (no key)',
+    keyPage: 'https://pollinations.ai',
+    baseUrl: 'https://text.pollinations.ai/openai',
+    chatModel: 'openai',
+    visionModel: null,
+    note: 'Built in, no key, no payment. Free limit: about 100 replies a day and a wait between replies — small talk and the small local brain stay fast.'
+  },
   gemini: {
     label: 'Gemini',
     keyPage: 'https://aistudio.google.com/apikey',
-    chatModel: 'gemini-2.0-flash',
-    visionModel: 'gemini-2.0-flash',
+    chatModel: 'gemini-2.5-flash',
+    visionModel: 'gemini-2.5-flash',
     note: 'Free tier available'
   },
   openai: {
@@ -436,7 +444,7 @@ function providerError(providerLabel, status, json, text) {
 async function testConnection(provider, key) {
   const meta = PROVIDERS[provider];
   if (!meta) return { ok: false, message: 'Unknown provider.' };
-  if (!key && provider !== 'local') return { ok: false, message: 'No API key saved for ' + meta.label + ' yet.' };
+  if (!key && provider !== 'local' && provider !== 'free') return { ok: false, message: 'No API key saved for ' + meta.label + ' yet.' };
   try {
     let r;
     if (provider === 'gemini') {
@@ -476,6 +484,7 @@ async function runChat(rawOpts) {
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
   if (opts.provider === 'local') return chatLocal(opts, meta);
+  if (opts.provider === 'free') return chatFree(opts, meta);
   if (opts.provider === 'gemini') return chatGemini(opts, meta);
   if (opts.provider === 'anthropic') return chatAnthropic(opts, meta);
   return chatOpenAI(opts, meta); // OpenAI + all OpenAI-compatible providers
@@ -531,6 +540,64 @@ async function chatLocal(opts, meta) {
   return { text: text.trim() || 'I am here.' };
 }
 
+
+// v2.8 built-in free brain (Pollinations, no key, no shared secret).
+// Streamed so the first sentence can be spoken while the rest writes.
+// Honest limit: anonymous free use is rate-limited (about 100/day,
+// a wait between replies), so main.js puts instant small talk and a
+// small local brain in front of it for fast conversation.
+async function chatFree(opts, meta) {
+  const messages = [{ role: 'system', content: opts.system +
+    ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
+  for (const h of opts.history.slice(-8)) messages.push({ role: h.role, content: h.text });
+  messages.push({ role: 'user', content: opts.userText });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  let res;
+  try {
+    res = await fetch(meta.baseUrl + '/chat/completions', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: meta.chatModel, messages, stream: true, temperature: 0.7 })
+    });
+  } catch (e) {
+    throw new Error('Free brain could not be reached (network/timeout).');
+  } finally { clearTimeout(timer); }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error('Free brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : ''));
+  }
+  if (!res.body || !res.body.getReader) {
+    const t = await res.text().catch(() => '');
+    try { const j = JSON.parse(t); const c = j.choices && j.choices[0] && j.choices[0].message;
+      if (c && textOf(c.content)) return { text: textOf(c.content) }; } catch (e) {}
+    if (t.trim()) return { text: t.trim().slice(0, 2000) };
+    throw new Error('Free brain returned an empty response.');
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '', text = '';
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buf += decoder.decode(chunk.value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const j = JSON.parse(data);
+        const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+        if (delta) { text += delta; if (opts.onToken) opts.onToken(text); }
+      } catch (e) { /* partial */ }
+    }
+  }
+  if (!text.trim()) throw new Error('Free brain returned an empty response.');
+  return { text: text.trim() };
+}
+
 async function chatGemini(opts, meta) {
   const contents = [];
   for (const h of opts.history) {
@@ -548,10 +615,15 @@ async function chatGemini(opts, meta) {
       contents: contents
     };
     if (decls.length) body.tools = [{ functionDeclarations: decls }];
-    const r = await fetchJson(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + meta.chatModel + ':generateContent?key=' + encodeURIComponent(opts.key),
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-    );
+    let r = null;
+    for (const model of [meta.chatModel, 'gemini-2.0-flash', 'gemini-1.5-flash']) {
+      r = await fetchJson(
+        'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(opts.key),
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 25000
+      );
+      if (r.ok) break;
+      if (!/model|not found|404/i.test(String(r.status) + ' ' + (r.text || ''))) break;
+    }
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const cand = r.json && r.json.candidates && r.json.candidates[0];
     const parts = asArray(cand && cand.content && cand.content.parts).filter(p => p && typeof p === 'object');
@@ -596,7 +668,7 @@ async function chatOpenAI(opts, meta) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + opts.key },
       body: JSON.stringify(body)
-    });
+    }, 25000);
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const msg = r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message;
     if (!msg) throw new Error(meta.label + ' returned an empty response.');
@@ -646,7 +718,7 @@ async function chatAnthropic(opts, meta) {
         'anthropic-version': '2023-06-01'
       },
       body: JSON.stringify(body)
-    });
+    }, 25000);
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const content = asArray(r.json && r.json.content).filter(b => b && typeof b === 'object');
     messages.push({ role: 'assistant', content: content });

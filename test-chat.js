@@ -73,7 +73,7 @@ function jsonRes(obj, ok = true, status = 200) {
 
   // v2.7: every provider mocked
   for (const id of Object.keys(providers.PROVIDERS)) {
-    fetchImpl = async () => id === 'local'
+    fetchImpl = async () => (id === 'local' || id === 'free')
       ? { ok: true, status: 200, text: async () => '', body: { getReader: () => { let sent=false; return { read: async () => sent ? {done:true} : (sent=true,{done:false,value:new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok-local"}}]}\n')}) }; } } }
       : id === 'anthropic'
       ? jsonRes({ content: [{ type: 'text', text: 'ok-' + id }] })
@@ -81,8 +81,32 @@ function jsonRes(obj, ok = true, status = 200) {
         ? jsonRes({ candidates: [{ content: { parts: [{ text: 'ok-' + id }] } }] })
         : jsonRes({ choices: [{ message: { content: 'ok-' + id } }] });
     r = await providers.runChat({ provider: id, key: 'k', userText: 'hello' });
-    assert.strictEqual(r.text, 'ok-' + id, id);
+    assert.strictEqual(r.text, (id === 'local' || id === 'free') ? 'ok-local' : 'ok-' + id, id);
   }
+  // v2.8 free brain: streamed, no key, tokens cumulative
+  let toks = [];
+  fetchImpl = async (url, options) => {
+    assert.ok(String(url).includes('pollinations'), url);
+    assert.strictEqual(options.headers.Authorization, undefined);
+    return { ok: true, status: 200, text: async () => '', body: { getReader: () => {
+      const parts = ['data: {"choices":[{"delta":{"content":"Hello. "}}]}\n',
+        'data: {"choices":[{"delta":{"content":"I am here."}}]}\n', 'data: [DONE]\n'];
+      let i = 0;
+      return { read: async () => i < parts.length
+        ? { done: false, value: new TextEncoder().encode(parts[i++]) } : { done: true } };
+    } } };
+  };
+  r = await providers.runChat({ provider: 'free', userText: 'hello', onToken: t => toks.push(t) });
+  assert.strictEqual(r.text, 'Hello. I am here.');
+  assert.strictEqual(toks[toks.length - 1], 'Hello. I am here.');
+  // v2.8 Gemini model fallback: first model 404 -> next model answers
+  let gCalls = 0;
+  fetchImpl = async () => (++gCalls === 1)
+    ? jsonRes({ error: { message: 'model not found' } }, false, 404)
+    : jsonRes({ candidates: [{ content: { parts: [{ text: 'gemini-back' }] } }] });
+  r = await providers.runChat({ provider: 'gemini', key: 'k', userText: 'hello' });
+  assert.strictEqual(r.text, 'gemini-back');
+  assert.strictEqual(gCalls, 2);
   // provider HTTP error is plain, carries status
   fetchImpl = async () => jsonRes({ error: { message: 'bad key' } }, false, 401);
   await assert.rejects(() => providers.runChat({ provider: 'openai', key: 'k', userText: 'hi' }), /HTTP 401/);

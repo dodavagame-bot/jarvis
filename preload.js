@@ -75,7 +75,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   ledFlipper: action => ipcRenderer.invoke('jarvis:led-flipper', action),
   connectFlipper: () => ipcRenderer.invoke('jarvis:connect-flipper'),
   // ---- v2.5 ----
-  getDisplays: () => ipcRenderer.invoke('jarvis:get-displays'),
+  getDisplays: (openIt) => ipcRenderer.invoke('jarvis:get-displays', !!openIt),
   saveSecondMonitor: on => ipcRenderer.invoke('jarvis:save-second-monitor', !!on),
   secondModel: payload => ipcRenderer.invoke('jarvis:second-model', payload),
   openSecond: () => ipcRenderer.invoke('jarvis:open-second'),

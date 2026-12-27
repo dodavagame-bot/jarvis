@@ -2628,6 +2628,35 @@
     });
   }
 
+
+  // v2.8: speak streamed answers sentence by sentence as they are
+  // written, so talking starts fast instead of after the full reply.
+  var streamSpoken = '', streamQueue = [], streamSpeaking = false, streamActive = false, streamSpokeAny = false;
+  function streamSpeakNext() {
+    if (streamSpeaking) return;
+    var next = streamQueue.shift();
+    if (!next) return;
+    streamSpeaking = true;
+    speak(next, function () { streamSpeaking = false; streamSpeakNext(); });
+  }
+  function streamFeed(fullText) {
+    if (!streamActive) return;
+    var rest = String(fullText || '').slice(streamSpoken.length);
+    var m = rest.match(/^[^.!?]+[.!?]+\s*/);
+    if (m && m[0].trim().length > 2) {
+      streamSpoken += m[0];
+      streamQueue.push(m[0].trim()); streamSpokeAny = true;
+      streamSpeakNext();
+    }
+  }
+  function streamFinish(fullText) {
+    var rest = String(fullText || '').slice(streamSpoken.length).trim();
+    var wasActive = streamActive;
+    streamActive = false; streamSpoken = '';
+    if (rest) { streamQueue.push(rest); streamSpeakNext(); return true; }
+    return wasActive && streamSpokeAny;
+  }
+
   function askJarvis(rawText) {
     var text = String(rawText || '').trim();
     if (!text || busy) return;
@@ -2648,6 +2677,38 @@
     // v2.5.1 free call: "call me" rings his other Jarvis (Friends
     // Talk) or opens WhatsApp/Telegram. No Google Voice popup.
     // (Before the name saver, so "call my phone" is not saved as a name.)
+
+    // v2.8: "call me in 5 minutes" / "after five minutes call me" —
+    // voice only, no Settings buttons. Rings WhatsApp/Telegram/other
+    // Jarvis free; honest: Jarvis must stay open, no real phone line.
+    var callIn = text.match(/call me(?: on (whatsapp|telegram))? in (\d{1,3}|one|two|three|four|five|ten|fifteen|twenty|thirty) (minute|minutes|min|second|seconds)/i) ||
+      text.match(/(?:after|in) (\d{1,3}|one|two|three|four|five|ten|fifteen|twenty|thirty) (minute|minutes|min) (?:please )?call me(?: on (whatsapp|telegram))?/i);
+    if (/cancel (the )?call/i.test(text) && window._callTimer) {
+      clearTimeout(window._callTimer); window._callTimer = null;
+      speak('Okay, call cancelled.'); return;
+    }
+    if (callIn) {
+      var words = { one:1, two:2, three:3, four:4, five:5, ten:10, fifteen:15, twenty:20, thirty:30 };
+      var svc2 = /telegram/i.test(text) ? 'telegram' : (/whatsapp/i.test(text) ? 'whatsapp' : '');
+      var amtRaw = callIn[2] && /^(\d+|one|two|three|four|five|ten|fifteen|twenty|thirty)$/i.test(callIn[2]) ? callIn[2] : callIn[1];
+      var amt = words[String(amtRaw).toLowerCase()] || parseInt(amtRaw, 10) || 5;
+      var isSec = /second/i.test(text);
+      var ms = amt * (isSec ? 1000 : 60000);
+      if (window._callTimer) clearTimeout(window._callTimer);
+      window._callTimer = setTimeout(function () {
+        window._callTimer = null;
+        if (svc2 && API && API.callApp) {
+          API.callApp(svc2).then(function (res) {
+            var m = (res && res.message) || 'Calling you now.';
+            showReply(m, 'Call me'); speak(m);
+          }).catch(function () { speak('The call app could not be opened.'); });
+        } else callMeFree();
+      }, ms);
+      var cm = 'Okay. I will call you in ' + amt + ' ' + (isSec ? 'seconds' : 'minutes') +
+        (svc2 ? ' on ' + svc2 : '') + '. Keep Jarvis open. Say cancel call to stop it.';
+      showReply(cm, 'Call me'); speak(cm);
+      return;
+    }
     if (/^call me( on my phone)?[.!]?$/i.test(text) || /\bcall my phone\b/i.test(text)) {
       callMeFree();
       return;
@@ -2781,7 +2842,7 @@
     if (/\b(what|which|how many)\b[^.]*\b(monitors?|screens?|tvs?|displays?)\b/i.test(text) ||
         /\bmonitor names?\b/i.test(text)) {
       if (API && API.getDisplays) {
-        API.getDisplays().then(function (r) {
+        API.getDisplays(!!openIt).then(function (r) {
           var list = (r && r.displays) || [];
           var lines = list.map(function (d) {
             return 'Monitor ' + d.index + ': ' + (d.name || 'name not given by Windows') +
@@ -3055,6 +3116,7 @@
     }
 
     busy = true;
+    streamActive = true; streamSpoken = ''; streamQueue = []; streamSpokeAny = false;
     window.jarvisState.set('thinking');
     showAction('Thinking…');
     API.chat(text).then(function (res) {
@@ -3071,9 +3133,9 @@
       }
       window.jarvisState.set('idle');
       if (res && res.noKey) {
-        var msg = 'I need an API key to think' + addr() + '. Open Settings, pick a brain — Gemini, OpenAI, Claude, Groq and the others — and paste a key.';
-        showReply(msg, 'Setup');
-        speak('I need an API key first' + addr() + '. Please add one in Settings.');
+        var msg = 'My free brain is resting for a minute. Ask me again soon — no key needed.';
+        showReply(msg, 'Brain');
+        speak(msg);
         return;
       }
       var reply = (res && res.text) || 'I am here' + addr() + '.';
@@ -3082,10 +3144,9 @@
       else showReply(reply);
       speak(reply);
     }).catch(function (err) {
-      busy = false;
+      busy = false; streamActive = false;
       window.jarvisState.set('idle');
-      var msg = 'I could not reach my brain. Check the internet, ' +
-        'or open Settings, AI Brain, and tap Test connection.';
+      var msg = 'My brain is resting for a minute. Ask me again soon — no key needed.';
       showReply(msg, 'Connection');
       speak('I could not reach the AI' + addr() + '. Please check my connection in Settings.');
     });
@@ -3367,14 +3428,15 @@
   }
 
   // ------------------------------------------------------- settings ----
-  var currentProvider = 'gemini';
+  var currentProvider = 'free';
   var PROVIDER_LABELS = {
-    gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)',
+    free: 'Free brain (no key) — built in', gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)',
     groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek',
     mistral: 'Mistral', together: 'Together',
     local: 'Local brain (offline, free, no key)'
   };
   var PROVIDER_NOTES = {
+    free: 'Built-in free brain. No key, no payment. Limit: about 100 replies a day with a wait between replies — small talk is instant and a small local brain (Local Brain below) is fastest for talking a lot.',
     gemini: 'Google Gemini — free tier available.',
     openai: 'OpenAI (ChatGPT models) — pay as you go.',
     anthropic: 'Anthropic Claude — pay as you go.',
@@ -3436,7 +3498,7 @@
   function applyState(s) {
     if (!s) return;
     appState = s;
-    currentProvider = s.provider || 'gemini';
+    currentProvider = s.provider || 'free';
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
       rate: (s.voice && s.voice.rate) || 0.98,
@@ -3493,8 +3555,8 @@
     provSelect.value = currentProvider;
     provNote.textContent = (PROVIDER_NOTES[currentProvider] || '') +
       (s.hasKey && s.hasKey[currentProvider] ? ' Key saved on this PC ✓' : '');
-    var isLocal = currentProvider === 'local';
-    keyLabel.textContent = isLocal ? 'Local brain — no API key needed'
+    var isLocal = currentProvider === 'local' || currentProvider === 'free';
+    keyLabel.textContent = isLocal ? 'No API key needed for this brain'
       : 'API key for ' + (PROVIDER_LABELS[currentProvider] || currentProvider);
     keyInput.disabled = isLocal;
     document.getElementById('btnSaveKey').disabled = isLocal;
@@ -4322,11 +4384,11 @@
 
   // ---- v2.5 Settings wiring: local brain, displays, background,
   // Wi-Fi scan, Roku remote, clips, Flipper Bluetooth ----
-  function refreshDisplaysInfo() {
+  function refreshDisplaysInfo(openIt) {
     var el = document.getElementById('displaysInfo');
     if (!el) return;
     if (!API || !API.getDisplays) { el.textContent = 'Not available in preview.'; return; }
-    API.getDisplays().then(function (r) {
+    API.getDisplays(!!openIt).then(function (r) {
       var list = (r && r.displays) || [];
       var toggle = document.getElementById('secondMonitorToggle');
       if (toggle && r) toggle.checked = r.secondMonitor !== false;
@@ -4335,7 +4397,7 @@
             return 'Monitor ' + d.index + ': ' + (d.name || 'name not given by Windows') +
               ' — ' + d.width + 'x' + d.height + (d.primary ? ' (main)' : ' (second)');
           }).join('  ·  ') +
-          (list.length < 2 ? '  ·  Plug in a second monitor/TV with HDMI to use the second screen.' : '')
+          (list.length < 2 ? '  ·  Plug in a second monitor/TV with HDMI to use the second screen.' : (r.opened ? '  ·  Second screen is open on the other monitor ✓' : ''))
         : 'No monitors found.';
       el.className = 'miniResult ok';
     }).catch(function () { el.textContent = 'Could not check monitors.'; });
@@ -4350,7 +4412,7 @@
     }
   });
   var btnDisplays = document.getElementById('btnDisplaysRefresh');
-  if (btnDisplays) btnDisplays.addEventListener('click', refreshDisplaysInfo);
+  if (btnDisplays) btnDisplays.addEventListener('click', function () { refreshDisplaysInfo(true); });
 
   function saveBackgroundFromUi() {
     var opts = {
@@ -4532,7 +4594,7 @@
   // Streaming local-brain answers appear as they are written.
   if (API && API.onChatToken) {
     API.onChatToken(function (text) {
-      if (text) showReply(text, 'Local brain');
+      if (text) { showReply(text, 'Jarvis'); streamFeed(text); }
     });
   }
 

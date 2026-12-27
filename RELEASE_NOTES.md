@@ -1,3 +1,32 @@
+# Jarvis v2.8.0 — free brain, no key, fast talk
+
+**Plain:** No API key anymore. Jarvis has a built-in free brain for
+everybody. Say hello — instant. Ask something — he starts talking
+while the answer is still writing. If one brain fails he switches
+by himself. Never "that brain model did not work" dead end.
+
+| You said | Fix |
+|---|---|
+| Brain model did not work (photo), Gemini not working | Gemini new model + auto model fallback, then auto-switch: other saved-key brains → small local brain → built-in free brain |
+| I don't want to put API key anymore, for all people | Built-in Free brain (Pollinations, no key, no payment, no shared secret key in the app — a shared key would be stolen and billed). Keys are extra option only |
+| Answer fast, 1-2 seconds, normal conversation | Small talk instant local; streamed answers spoken sentence by sentence as written; short history |
+| Downloading Qwen 14B | Honest: 14B is slow on a weak PC. Small/Small+ Qwen 3B is preferred automatically for fast talking; 14B only after free brain |
+| Refresh monitor, no second screen pop | Refresh monitors now pops second screen on other monitor immediately; turning Allow ON pops it too. Still never pops by itself at open |
+| Call me in 5 minutes, no Settings buttons, no payment | Voice: "call me in 5 minutes" / "call me on WhatsApp in five minutes" / "cancel call". Rings WhatsApp/Telegram/other Jarvis free. Honest: Jarvis must stay open; a real phone line costs money, so no fake promise |
+
+**Free brain honest limit:** about 100 replies a day per internet
+connection and a wait between replies (free service rule). That is
+why small talk is instant and the small local brain is fastest for
+talking a lot. No key can fix a free limit without payment.
+
+Test: Upgrade → say "hello, how are you doing today" (instant) →
+ask a real question (starts talking fast) → Settings → Refresh
+monitors (second screen pops) → say "call me in 1 minute".
+
+Honest untested on Windows PC: free brain speed/limit on his
+internet, local Qwen speed, second screen pop on his monitors,
+WhatsApp/Telegram ring timing.
+
 # Jarvis v2.7.0 — everything automatic + Rise
 
 **Plain:** Open Jarvis. Listening and human voice download by themselves in the background — no buttons, no Yes/No. Headphone mic found by itself. Just talk.
