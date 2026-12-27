@@ -3,8 +3,9 @@ name: Build Jarvis (Windows + Linux + Mac)
 # Builds the REAL standalone installers with electron-builder and
 # attaches them to the GitHub Release for the version in package.json
 # (tag "v<version>"), creating that release first when needed:
-#   Windows: Jarvis-Setup-v<version>.exe (+ stable alias Jarvis-Setup.exe,
-#            latest.yml + blockmap for the in-app Upgrade button)
+#   Windows: Jarvis-Setup-v<version>.exe only (no duplicate alias,
+#            no blockmap). latest.yml is the one small text file the
+#            in-app Upgrade button needs to find the new version.
 #   Linux / Chromebook (Linux apps): Jarvis-Linux-v<version>.AppImage
 #   Mac: Jarvis-Mac-v<version>.dmg (unsigned — Gatekeeper note in docs)
 # Windows builds first and creates the release; Linux/Mac then upload
@@ -24,6 +25,10 @@ on:
       - "renderer.js"
       - "second.html"
       - "second.js"
+      - "blender.js"
+      - "piper.js"
+      - "whisper.js"
+      - "LICENSE"
       - "package.json"
       - "build/**"
       - ".github/workflows/build-windows.yml"
@@ -77,28 +82,40 @@ jobs:
             exit 1
           }
           Get-Item $yml | Select-Object Name, Length, FullName
-          Get-ChildItem "dist/*.exe.blockmap" | Select-Object Name, Length, FullName
 
-      - name: Create the stable alias installer (Jarvis-Setup.exe)
+
+      # Free code signing via SignPath Foundation (open-source projects).
+      # Runs ONLY when the SignPath secrets exist; until approval the
+      # build stays unsigned and this step is skipped, nothing breaks.
+      - name: Sign Windows installer (SignPath, if configured)
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1.1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ secrets.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist-signed
+
+      - name: Use signed installer if signing ran
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
         shell: pwsh
         run: |
-          $versioned = Get-ChildItem "dist/Jarvis-Setup-v*.exe" | Select-Object -First 1
-          if (-not $versioned) {
-            Write-Error "BUILD FAILED: no versioned installer found in dist to alias."
-            exit 1
-          }
-          Copy-Item $versioned.FullName "dist/Jarvis-Setup.exe" -Force
-          Get-Item "dist/Jarvis-Setup.exe" | Select-Object Name, Length, FullName
+          $signed = Get-ChildItem "dist-signed/*.exe" -Recurse | Select-Object -First 1
+          if ($signed) { Copy-Item $signed.FullName "dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe" -Force; Write-Host "Signed installer in place." }
+          else { Write-Host "No signed file returned; keeping unsigned installer." }
 
-      - name: Upload installer + alias + updater metadata as workflow artifacts
+      - name: Upload installer + updater metadata as workflow artifacts
+        id: upload-unsigned
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Setup-${{ steps.ver.outputs.tag }}
           path: |
             dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe
-            dist/Jarvis-Setup.exe
             dist/latest.yml
-            dist/*.exe.blockmap
           if-no-files-found: error
 
       - name: Publish to the version's GitHub Release
@@ -112,8 +129,7 @@ jobs:
             gh release create "$tag" --title "Jarvis $tag" --notes-file RELEASE_NOTES.md
             if ($LASTEXITCODE -ne 0) { Write-Error "RELEASE FAILED: could not create GitHub Release $tag."; exit 1 }
           }
-          $assets = @("dist/Jarvis-Setup-$tag.exe", "dist/Jarvis-Setup.exe", "dist/latest.yml")
-          $assets += Get-ChildItem "dist/*.exe.blockmap" | ForEach-Object { $_.FullName }
+          $assets = @("dist/Jarvis-Setup-$tag.exe", "dist/latest.yml")
           gh release upload "$tag" $assets --clobber
 
   build-linux:
@@ -144,7 +160,7 @@ jobs:
           file="dist/Jarvis-Linux-${tag}.AppImage"
           if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
           ls -lh "$file"
-          gh release upload "$tag" "$file" --clobber
+          gh release upload "$tag" "$file" dist/latest-linux.yml --clobber
 
   build-mac:
     needs: build-windows
@@ -174,4 +190,4 @@ jobs:
           file="dist/Jarvis-Mac-${tag}.dmg"
           if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
           ls -lh "$file"
-          gh release upload "$tag" "$file" --clobber
+          gh release upload "$tag" "$file" dist/latest-mac.yml --clobber
