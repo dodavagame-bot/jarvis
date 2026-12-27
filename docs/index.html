@@ -103,9 +103,12 @@
         <a class="btn-ghost" id="download-mac" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Mac</a>
       </div>
       <div class="meta-line">
-        <strong>Chromebook:</strong> 1) Settings → Advanced → Developers → Linux → Turn on.
+        <strong>Chromebook:</strong> Double-click install no longer works (Google removed it — "Debian package installs are no longer supported").
+        1) Settings → About ChromeOS → Developers → Linux development environment → <strong>Set up</strong> (turn Linux on, wait for Terminal).
         2) Click <strong>Download for Chromebook / Linux</strong> above.
-        3) Open Files → Downloads → double-click the <strong>.deb</strong> file → <strong>Install</strong>.
+        3) Files → Downloads → move the <strong>.deb</strong> file into <strong>Linux files</strong>.
+        4) Open <strong>Terminal</strong>, paste this, press Enter, type <strong>Y</strong>:<br>
+        <code>sudo apt install ./Jarvis-Chromebook-Linux-v2.12.0.deb</code>
         School Chromebook may block Linux — if Linux is blocked, Jarvis cannot install on that Chromebook.
         <strong>Mac (Intel and Apple silicon, one file):</strong> open the <strong>.dmg</strong>, drag Jarvis to
         Applications; first open, right-click Jarvis → Open (the Mac build is unsigned, so macOS asks once).
@@ -124,7 +127,7 @@
 
     <div class="grid">
       <div class="card"><h3>Alive on Screen</h3><p>A detailed red-pink HUD emblem on pure black with a faint grid — breathing at idle, reacting to your voice, spinning while it thinks, pulsing like a heartbeat while it talks.</p></div>
-      <div class="card"><h3>Your Choice of Brain</h3><p>Pick Gemini, OpenAI, or Claude in Settings and paste your own API key. Keys stay encrypted on your PC only.</p></div>
+      <div class="card"><h3>Built-in Brain</h3><p>One built-in free brain for everybody. No API key, no picking, nothing to set up.</p></div>
       <div class="card"><h3>Memory</h3><p>Jarvis saves what you tell it and remembers you between sessions, so it gets better the more you use it.</p></div>
       <div class="card"><h3>Voice, Vision &amp; Control</h3><p>A natural human voice, camera vision when you ask "what do you see," and mouse/keyboard control — each behind a permission switch you control.</p></div>
     </div>
