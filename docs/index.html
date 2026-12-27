@@ -129,7 +129,7 @@
     <div class="install">
       <h2>How to Install</h2>
       <ol>
-        <li>Click <strong>Download for Windows</strong> above — the installer <strong>Jarvis-Setup.exe</strong> downloads right away.</li>
+        <li>Click <strong>Download for Windows</strong> above — the installer <strong>Jarvis-Setup-v…​.exe</strong> downloads right away.</li>
         <li>Run the installer. If Windows SmartScreen appears, click <strong>More info → Run anyway</strong> (the installer is not yet code-signed).</li>
         <li>Jarvis installs with a Desktop + Start Menu shortcut — click the red-pink emblem icon to open it.</li>
         <li>Open <strong>Settings</strong> inside Jarvis, pick your AI provider, and paste your API key to unlock the full brain.</li>
@@ -145,15 +145,14 @@
     (function () {
       var API_URL = 'https://api.github.com/repos/dodavagame-bot/jarvis/releases/latest';
       var RELEASES_LATEST_PAGE = 'https://github.com/dodavagame-bot/jarvis/releases/latest';
-      var ALIAS_URL = 'https://github.com/dodavagame-bot/jarvis/releases/latest/download/Jarvis-Setup.exe';
       var btn = document.getElementById('download-btn');
       var btnLinux = document.getElementById('download-linux');
       var btnMac = document.getElementById('download-mac');
       var verEl = document.getElementById('latest-version');
       var note = document.getElementById('download-note');
 
-      // Asset preference: (a) the versioned installer Jarvis-Setup-v*.exe,
-      // (b) the stable alias Jarvis-Setup.exe, (c) any other .exe asset.
+      // Only 3 downloads on the release: Windows .exe, Mac .dmg,
+      // Linux .AppImage (plus tiny latest*.yml files for Upgrade).
       function pickInstallerAsset(assets) {
         var i, a;
         if (!assets || !assets.length) return null;
@@ -163,17 +162,13 @@
         }
         for (i = 0; i < assets.length; i++) {
           a = assets[i];
-          if (a.name === 'Jarvis-Setup.exe') return a;
-        }
-        for (i = 0; i < assets.length; i++) {
-          a = assets[i];
           if (/\.exe$/.test(a.name)) return a;
         }
         return null;
       }
 
       function applyFallback() {
-        if (btn) btn.href = ALIAS_URL;
+        if (btn) btn.href = RELEASES_LATEST_PAGE;
         if (note) note.hidden = false;
       }
 
