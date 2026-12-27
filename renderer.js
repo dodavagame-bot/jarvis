@@ -67,7 +67,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 0.98, pitch: 1.0, provider: 'builtin', elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
+  var voiceCfg = { name: '', rate: 0.95, pitch: 0.9, provider: 'piper', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -604,19 +604,27 @@
     ensureBestVoice();
   }
   // Most natural voices first — exact names, in priority order.
+  // Deepest natural English man first — closest to a real Jarvis.
   var VOICE_PRIORITY = [
-    'Microsoft Aria Online (Natural)',
-    'Microsoft Jenny Online (Natural)',
-    'Microsoft Guy Online (Natural)',
     'Microsoft Andrew Online (Natural)',
     'Microsoft Brian Online (Natural)',
-    'Microsoft Emma Online (Natural)',
-    'Google US English',
-    'Microsoft Aria',
-    'Microsoft Jenny',
+    'Microsoft Christopher Online (Natural)',
+    'Microsoft Eric Online (Natural)',
+    'Microsoft Guy Online (Natural)',
+    'Microsoft Roger Online (Natural)',
+    'Microsoft Steffan Online (Natural)',
+    'Microsoft Andrew',
+    'Microsoft Brian',
     'Microsoft Guy',
-    'Microsoft Zira'
+    'Google UK English Male',
+    'Microsoft David',
+    'Microsoft George',
+    'Microsoft Ryan',
+    'Google US English',
+    'Microsoft Aria Online (Natural)',
+    'Microsoft Jenny Online (Natural)'
   ];
+  var DEEP_VOICE_NAMES = /andrew|brian|christopher|eric|guy|roger|steffan|david|george|ryan|male/i;
   function pickVoice() {
     if (!voices.length) return null;
     var i, p;
@@ -633,6 +641,14 @@
         if (voices[i].name.indexOf(VOICE_PRIORITY[p]) >= 0) return voices[i];
       }
     }
+    // deepest natural man voice, whatever Windows named it
+    for (i = 0; i < voices.length; i++) {
+      if (/natural/i.test(voices[i].name) && DEEP_VOICE_NAMES.test(voices[i].name) &&
+          /^en/i.test(voices[i].lang || 'en')) return voices[i];
+    }
+    for (i = 0; i < voices.length; i++) {
+      if (DEEP_VOICE_NAMES.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
+    }
     // any other "Natural" voice beats the robotic defaults
     for (i = 0; i < voices.length; i++) if (/natural/i.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
     for (i = 0; i < voices.length; i++) if (/^en[-_]US/i.test(voices[i].lang || '')) return voices[i];
@@ -644,7 +660,11 @@
   var bestVoiceTried = false;
   function ensureBestVoice() {
     if (bestVoiceTried || !voices.length || !appState) return;
-    if (voiceCfg.name) { bestVoiceTried = true; return; }
+    if (voiceCfg.name && !/aria|jenny|zira|emma/i.test(voiceCfg.name)) {
+      bestVoiceTried = true; return;
+    }
+    // v2.6.1: an old auto-picked woman voice (Aria/Jenny/Zira/Emma)
+    // is replaced once by the deepest natural man voice, if one exists.
     var v = pickVoice();
     if (!v) return;
     bestVoiceTried = true;
@@ -708,15 +728,25 @@
     speaking = true;
     var my = ++speakToken;
     stopElevenAudio();
-    // v2.4.2 human voice: ElevenLabs when selected. Any failure falls
-    // back to the built-in voice with an honest card — never silence.
-    if (!forceBuiltin && voiceCfg.provider === 'elevenlabs' && API && API.ttsEleven) {
+    // v2.6.2 human voice: Piper (Jarvis's own, free, no key) is the
+    // default; ElevenLabs is an extra option. Typed replies and
+    // mic-talk replies both come through speak(), so both use the
+    // same human voice. Any failure falls back to the normal voice
+    // with an honest card — never silence. First Piper use asks
+    // Yes/No in main before downloading; No = normal voice.
+    var ttsFn = null, ttsMime = 'audio/wav';
+    if (!forceBuiltin && API && voiceCfg.provider === 'piper' && API.ttsPiper) {
+      ttsFn = API.ttsPiper; ttsMime = 'audio/wav';
+    } else if (!forceBuiltin && API && voiceCfg.provider === 'elevenlabs' && API.ttsEleven) {
+      ttsFn = API.ttsEleven; ttsMime = 'audio/mpeg';
+    }
+    if (ttsFn) {
       if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
       window.jarvisState.set('thinking');
-      API.ttsEleven(clean).then(function (res) {
+      ttsFn(clean).then(function (res) {
         if (my !== speakToken) return;
         if (res && res.ok && res.base64) {
-          var audio = new Audio('data:audio/mpeg;base64,' + res.base64);
+          var audio = new Audio('data:' + (res.mime || ttsMime) + ';base64,' + res.base64);
           elevenAudio = audio;
           audio.onplay = function () { if (my === speakToken) window.jarvisState.set('talking'); };
           var ended = false;
@@ -739,7 +769,10 @@
             speak(clean, done, true);
           });
         } else {
-          showReply(((res && res.message) || 'The human voice failed.') + ' Using the normal voice for now.', 'Voice');
+          // Declined download: quiet fallback, no nagging card every time.
+          if (!(res && res.declined)) {
+            showReply(((res && res.message) || 'The human voice failed.') + ' Using the normal voice for now.', 'Voice');
+          }
           speak(clean, done, true);
         }
       }).catch(function () {
@@ -758,8 +791,8 @@
         chunks.forEach(function (chunk, idx) {
           var u = new SpeechSynthesisUtterance(chunk);
           if (v) u.voice = v;
-          u.rate = voiceCfg.rate || 0.98;
-          u.pitch = voiceCfg.pitch == null ? 1.0 : voiceCfg.pitch;
+          u.rate = voiceCfg.rate || 0.95;
+          u.pitch = voiceCfg.pitch == null ? 0.9 : voiceCfg.pitch;
           if (idx === 0) {
             u.onstart = function () {
               if (my === speakToken) window.jarvisState.set('talking');
@@ -1155,7 +1188,7 @@
           speak(text);
         })
         .catch(function (err) {
-          showCards([{ head: 'SCAN', text: 'Scanning failed: ' + (err && err.message ? err.message : 'connection problem') + '. Check the key in Settings with Test connection.' }]);
+          showCards([{ head: 'SCAN', text: 'Scanning failed. Check the internet and the key in Settings, AI Brain, Test connection.' }]);
           speak('Something went wrong with the scan' + addr() + '.');
         });
     }, 350);
@@ -1879,7 +1912,8 @@
     sk('3D Maker', 'Viewer blueprint', 'Blue hologram look', 'blueprint', 'blueprint hologram wireframe'),
     sk('3D Maker', 'Viewer transparent', 'See-through model', 'transparent', 'transparent see through'),
     // Voice
-    sk('Voice', 'Human voice (ElevenLabs)', 'Real human voice with a free key', 'Settings → VOICE → Get a free ElevenLabs key', 'voice human elevenlabs key'),
+    sk('Voice', 'Human voice (free, no key)', 'Jarvis own human voice, 10 man voices, free forever offline', 'Settings → VOICE → Download / Use this voice', 'voice human piper free no key man'),
+    sk('Voice', 'ElevenLabs (extra)', 'Extra voice option if you have your own key', 'Settings → VOICE → Extra option', 'voice elevenlabs key extra'),
     sk('Voice', 'Normal voice', 'Free voice already on this PC, natural voices first', 'Settings → VOICE → Normal voice', 'voice normal windows builtin'),
     sk('Voice', 'Voice preview', 'Pick a voice and Jarvis speaks a sample right away', 'Settings → VOICE → pick a voice', 'voice preview hear sample pick'),
     sk('Voice', 'Voice speed', 'Faster or slower talking, with preview', 'Settings → VOICE → Speed', 'voice speed rate fast slow'),
@@ -1946,7 +1980,7 @@
     sk('Home', 'Quest watch', 'Silent check every 30 seconds, card when Quest connects', 'Settings → Devices → Watch for my Quest', 'quest watch auto connect alert'),
     sk('Home', 'Open Meta Horizon', 'Opens the Meta Horizon / Quest app — only when you ask', 'open Meta Horizon', 'meta horizon quest oculus open app'),
     sk('Home', 'Monitor names', 'Jarvis knows both monitor/TV names over HDMI', 'what monitors do I have', 'monitors tv names hdmi screens'),
-    sk('Home', 'Second monitor screen', 'Clock, weather, PC stats and 3D on monitor 2', 'Settings → Second Monitor', 'second monitor dashboard clock weather'),
+    sk('Home', 'Second screen (only when asked)', 'Never pops up alone. Say open second screen', 'open second screen', 'second monitor screen open close dashboard'),
     // Games
     sk('Games', 'List my games', 'Finds Steam, Epic and Start Menu games', 'what games do I have', 'games list installed steam epic'),
     sk('Games', 'Open a game', 'Launches a game by name', 'open War Thunder', 'open play game launch'),
@@ -2097,7 +2131,7 @@
       speak(m);
     }).catch(function () {
       blenderMaking = false;
-      speak('Blender could not build that. Check Settings, 3D Maker.');
+      speak('Blender could not build that. Say it again, or check Blender is installed.');
     });
   }
   function refreshBlenderInfo() {
@@ -2404,6 +2438,26 @@
       } else speak('Background mode is not available in this preview.');
       return;
     }
+    // Second screen: opens ONLY when he asks. Never by itself.
+    if (/\b(open|show|turn on)\b[^.]*\b(second|small|other) (screen|monitor)\b/i.test(text) &&
+        !/\b(3d|model|car|robot|heart|house)\b/i.test(text)) {
+      if (API && API.openSecond) {
+        API.openSecond().then(function (res) {
+          var m = (res && res.message) || 'Done.';
+          showReply(m, 'Second screen'); speak(m);
+        }).catch(function () { speak('The second screen did not answer.'); });
+      } else speak('Second screen is not available in this preview.');
+      return;
+    }
+    if (/\b(close|hide|turn off)\b[^.]*\b(second|small|other) (screen|monitor)\b/i.test(text)) {
+      if (API && API.closeSecond) {
+        API.closeSecond().then(function (res) {
+          var m = (res && res.message) || 'Closed.';
+          showReply(m, 'Second screen'); speak(m);
+        }).catch(function () { speak('The second screen did not answer.'); });
+      } else speak('Second screen is not available in this preview.');
+      return;
+    }
     // 3D routing: second screen vs big screen, samples, files
     var secondScreen = /\b(second|small|other) screen\b/i.test(text);
     var bigScreen = /\b(big|main) screen\b/i.test(text);
@@ -2605,8 +2659,8 @@
     }).catch(function (err) {
       busy = false;
       window.jarvisState.set('idle');
-      var msg = 'I could not reach the AI: ' + (err && err.message ? err.message : 'connection problem') +
-        '. Check the key in Settings with Test connection.';
+      var msg = 'I could not reach my brain. Check the internet, ' +
+        'or open Settings, AI Brain, and tap Test connection.';
       showReply(msg, 'Connection');
       speak('I could not reach the AI' + addr() + '. Please check my connection in Settings.');
     });
@@ -2942,16 +2996,37 @@
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
       rate: (s.voice && s.voice.rate) || 0.98,
-      pitch: (s.voice && s.voice.pitch == null ? 1.0 : s.voice.pitch),
-      provider: (s.voice && s.voice.provider) || 'builtin',
+      pitch: (s.voice && s.voice.pitch == null ? 0.9 : s.voice.pitch),
+      provider: (s.voice && s.voice.provider) || 'piper',
+      piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
+      piperDeclined: !!(s.voice && s.voice.piperDeclined),
       elevenVoiceId: (s.voice && s.voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB'
     };
+    // 10 man voices: fill the picker once from main's catalog,
+    // mark downloaded ones, show honest status.
+    var pSel = document.getElementById('piperVoiceSelect');
+    if (pSel && s.piper && s.piper.voices) {
+      var want = voiceCfg.piperVoice;
+      pSel.innerHTML = '';
+      s.piper.voices.forEach(function (v) {
+        var o = document.createElement('option');
+        o.value = v.id;
+        o.textContent = v.name + ' — ' + v.desc + (v.downloaded ? ' ✓ downloaded' : '');
+        pSel.appendChild(o);
+      });
+      pSel.value = want;
+      var pRes = document.getElementById('piperResult');
+      if (pRes && !pRes.dataset.busy) {
+        pRes.textContent = s.piper.message;
+        pRes.className = 'miniResult ' + (s.piper.installed ? 'ok' : '');
+      }
+    }
     var vpSel = document.getElementById('voiceProviderSelect');
     if (vpSel) vpSel.value = voiceCfg.provider;
     var evSel = document.getElementById('elevenVoiceSelect');
     if (evSel) evSel.value = voiceCfg.elevenVoiceId;
     var eBlock = document.getElementById('elevenBlock');
-    if (eBlock) eBlock.hidden = false; // v2.5.3 voice key box always visible
+    if (eBlock) eBlock.hidden = false; // ElevenLabs = extra option, collapsed
     var eKey = document.getElementById('elevenKeyInput');
     if (eKey) eKey.placeholder = s.hasElevenKey
       ? 'Voice key saved on this PC ✓ — paste a new one to replace it'
@@ -3362,7 +3437,7 @@
       testResult.textContent = 'Key saved — encrypted on this PC.';
       testResult.className = 'ok';
     }).catch(function (err) {
-      testResult.textContent = 'Save failed: ' + (err && err.message ? err.message : 'error');
+      testResult.textContent = 'Save failed. Try again.';
       testResult.className = 'bad';
     });
   });
@@ -3379,7 +3454,7 @@
       testResult.textContent = res.message || (res.ok ? 'Connected.' : 'Failed.');
       testResult.className = res.ok ? 'ok' : 'bad';
     }).catch(function (err) {
-      testResult.textContent = 'Test failed: ' + (err && err.message ? err.message : 'error');
+      testResult.textContent = 'Test failed. Check the internet and the key, then try again.';
       testResult.className = 'bad';
     });
   });
@@ -3392,11 +3467,14 @@
   function collectVoiceFromUi() {
     var vp = document.getElementById('voiceProviderSelect');
     var ev = document.getElementById('elevenVoiceSelect');
+    var pv = document.getElementById('piperVoiceSelect');
     return {
       name: voiceSelect.value || '',
-      rate: parseFloat(rateRange.value) || 0.98,
-      pitch: parseFloat(pitchRange.value) || 1.0,
-      provider: vp ? vp.value : (voiceCfg.provider || 'builtin'),
+      rate: parseFloat(rateRange.value) || 0.95,
+      pitch: parseFloat(pitchRange.value) || 0.9,
+      provider: vp ? vp.value : (voiceCfg.provider || 'piper'),
+      piperVoice: pv ? pv.value : (voiceCfg.piperVoice || 'ryan'),
+      piperDeclined: !!voiceCfg.piperDeclined,
       elevenVoiceId: ev ? ev.value : (voiceCfg.elevenVoiceId || 'pNInz6obpgDQGcFmaJgB')
     };
   }
@@ -3468,6 +3546,53 @@
     if (vpSel3) vpSel3.value = 'elevenlabs';
     saveVoiceFromUi();
     previewVoice();
+  });
+  // v2.6.2 human voice buttons: download/use chosen man voice, test.
+  var btnPiperInstall = document.getElementById('btnPiperInstall');
+  if (btnPiperInstall) btnPiperInstall.addEventListener('click', function () {
+    var pSel2 = document.getElementById('piperVoiceSelect');
+    var result = document.getElementById('piperResult');
+    if (!API || !API.piperInstall) { result.textContent = 'Not available in preview.'; return; }
+    result.dataset.busy = '1';
+    result.textContent = 'Asking first, then downloading only this voice… watch the top of the screen for progress.';
+    result.className = 'miniResult';
+    API.piperInstall(pSel2 ? pSel2.value : 'ryan').then(function (res) {
+      delete result.dataset.busy;
+      if (res && res.state) applyState(res.state);
+      result.textContent = (res && res.message) || 'Done.';
+      result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+      if (res && res.ok) previewVoice();
+    }).catch(function () {
+      delete result.dataset.busy;
+      result.textContent = 'Download failed. Check the internet and try again.';
+      result.className = 'miniResult bad';
+    });
+  });
+  var btnPiperTest = document.getElementById('btnPiperTest');
+  if (btnPiperTest) btnPiperTest.addEventListener('click', function () {
+    var vpSel4 = document.getElementById('voiceProviderSelect');
+    if (vpSel4) vpSel4.value = 'piper';
+    saveVoiceFromUi();
+    previewVoice();
+  });
+  var piperSelEl = document.getElementById('piperVoiceSelect');
+  if (piperSelEl) piperSelEl.addEventListener('change', function () {
+    // Picking a voice only selects it — download happens on the
+    // Download button (or first speak asks Yes/No). No surprise
+    // 61 MB downloads from just browsing the list.
+    var vpSel5 = document.getElementById('voiceProviderSelect');
+    if (vpSel5) vpSel5.value = 'piper';
+    saveVoiceFromUi();
+    var result = document.getElementById('piperResult');
+    if (API && API.piperStatus) {
+      API.piperStatus().then(function (st) {
+        if (st && result) {
+          result.textContent = st.message;
+          result.className = 'miniResult ' + (st.installed ? 'ok' : '');
+          if (st.installed) previewVoice();
+        }
+      }).catch(function () {});
+    }
   });
   document.getElementById('speakAlertsToggle').addEventListener('change', function (e) {
     speakAlerts = !!e.target.checked;

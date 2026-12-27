@@ -1,0 +1,75 @@
+'use strict';
+/* v2.6.1 chat simulation: payload shapes that used to crash with
+ * "Cannot read properties of undefined (reading 'map')".
+ * Run: node test-chat.js  (fetch is mocked, no network, no key). */
+const assert = require('assert');
+const providers = require('./providers');
+
+let fetchImpl = null;
+global.fetch = async (url, options) => fetchImpl(url, options);
+function jsonRes(obj, ok = true, status = 200) {
+  return { ok, status, text: async () => JSON.stringify(obj), body: null };
+}
+
+(async () => {
+  // normalize: empty / missing / wrong shapes
+  assert.deepStrictEqual(providers.normalizeHistory(undefined), []);
+  assert.deepStrictEqual(providers.normalizeHistory('nope'), []);
+  assert.deepStrictEqual(providers.normalizeTools(undefined), []);
+  assert.deepStrictEqual(
+    providers.normalizeHistory([{ role: 'user', content: 'hi' },
+      { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+      null, { role: 'user' }, 'junk']),
+    [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }]);
+
+  // Anthropic: no tools, empty history, string content reply
+  fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    assert.strictEqual(body.tools, undefined);
+    assert.deepStrictEqual(body.messages, [{ role: 'user', content: 'hello' }]);
+    return jsonRes({ content: [{ type: 'text', text: 'Hello, Sir.' }] });
+  };
+  let r = await providers.runChat({ provider: 'anthropic', key: 'k', userText: 'hello' });
+  assert.strictEqual(r.text, 'Hello, Sir.');
+
+  // Anthropic: content missing / not array / blocks without text
+  for (const content of [undefined, 'text', [null, { type: 'text' }, { type: 'text', text: 5 }]]) {
+    fetchImpl = async () => jsonRes({ content });
+    r = await providers.runChat({ provider: 'anthropic', key: 'k', userText: 'hello',
+      history: undefined, tools: undefined });
+    assert.strictEqual(r.text, 'I am here.');
+  }
+
+  // Anthropic tool_use round with executeTool missing -> defaults, no crash
+  let round = 0;
+  fetchImpl = async () => (++round === 1)
+    ? jsonRes({ content: [{ type: 'tool_use', id: '1', name: 'get_time', input: {} }] })
+    : jsonRes({ content: [{ type: 'text', text: 'Done.' }] });
+  r = await providers.runChat({ provider: 'anthropic', key: 'k', userText: 'time?',
+    tools: providers.toolsForPerms(null) });
+  assert.strictEqual(r.text, 'Done.');
+
+  // OpenAI-compatible: array content, tool_calls junk
+  fetchImpl = async () => jsonRes({ choices: [{ message: {
+    content: [{ type: 'text', text: 'Hello back.' }], tool_calls: 'junk' } }] });
+  r = await providers.runChat({ provider: 'groq', key: 'k', userText: 'hello',
+    history: [{ role: 'user', content: [{ text: 'earlier' }] }], tools: null });
+  assert.strictEqual(r.text, 'Hello back.');
+
+  // Gemini: candidates/parts missing shapes
+  for (const payload of [{}, { candidates: [] }, { candidates: [{ content: {} }] },
+      { candidates: [{ content: { parts: 'x' } }] }]) {
+    fetchImpl = async () => jsonRes(payload);
+    r = await providers.runChat({ provider: 'gemini', key: 'k', userText: 'hello' });
+    assert.strictEqual(r.text, 'I am here.');
+  }
+  fetchImpl = async () => jsonRes({ candidates: [{ content: { parts: [{ text: 'Hi.' }] } }] });
+  r = await providers.runChat({ provider: 'gemini', key: 'k', userText: 'hello', tools: [] });
+  assert.strictEqual(r.text, 'Hi.');
+
+  // totally empty opts -> plain error, not TypeError map
+  await assert.rejects(() => providers.runChat(), /Unknown provider/);
+  await assert.rejects(() => providers.runChat({ provider: 'nope' }), /Unknown provider/);
+
+  console.log('test-chat: ALL PASS');
+})().catch(e => { console.error('test-chat FAIL:', e); process.exit(1); });

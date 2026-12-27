@@ -413,7 +413,11 @@
   #memBox ul { margin: 0; padding-left: 18px; }
   #memBox li { font-size: 14px; line-height: 1.55; color: rgba(255,255,255,.88); }
   #memBox .empty { font-size: 13.5px; color: rgba(255,255,255,.5); }
-</style>
+    details.moreSettings { margin: 18px 0; border: 1px solid rgba(255,255,255,.16);
+      border-radius: 12px; padding: 10px 14px; }
+    details.moreSettings > summary { cursor: pointer; font-size: 15px;
+      letter-spacing: .04em; padding: 6px 0; }
+  </style>
 </head>
 <body>
   <img id="bgImg" alt="">
@@ -493,7 +497,7 @@
     <div id="settingsHead">
       <button id="settingsClose" type="button" title="Close settings">&times;</button>
       <h1>Jarvis</h1>
-      <div class="sub">Settings — everything is saved on this PC only. Tap &times; or press Esc to close.</div>
+      <div class="sub">Simple Settings: Brain, Voice, Connections. Everything else is under “More settings”. Saved on this PC only. Tap &times; or press Esc to close.</div>
     </div>
     <div id="settingsBody">
 
@@ -514,15 +518,26 @@
       encrypted on this PC (Windows safe storage) and never leaves it except
       to talk to the AI you picked. It is never put in the app files.</div>
 
-    <h2>VOICE — make Jarvis sound human</h2>
-    <div class="hint" style="font-size:13px;color:rgba(255,255,255,.75)"><strong>Easy 1-2-3:</strong> 1) Tap <strong>Get a free ElevenLabs key</strong>. 2) Copy your key and paste it in the box below. 3) Tap <strong>Save voice key</strong>, then <strong>Test voice</strong>. Done — Jarvis sounds human.</div>
+    <h2>VOICE — Jarvis human voice (free, no key)</h2>
+    <div class="voiceBox">
+      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)"><strong>Jarvis has his own human voice now.</strong> Free forever, <strong>no API key, no payment, no account</strong>. Pick one of 10 man voices, tap <strong>Download / Use this voice</strong> — only that one voice downloads (about 86 MB the first time, 61 MB for another voice later), then it works offline on this PC forever.</div>
+      <label for="piperVoiceSelect">Man voice (10 to choose)</label>
+      <select id="piperVoiceSelect"></select>
+      <div class="btnRow">
+        <button id="btnPiperInstall" type="button" class="jbtn primary">Download / Use this voice</button>
+        <button id="btnPiperTest" type="button" class="jbtn">Test voice</button>
+      </div>
+      <div class="miniResult" id="piperResult"></div>
+    </div>
     <label for="voiceProviderSelect">Voice type</label>
     <select id="voiceProviderSelect">
+      <option value="piper">Human voice (free, no key) — recommended</option>
       <option value="builtin">Normal voice (free, already on this PC)</option>
-      <option value="elevenlabs">Human voice ElevenLabs (free key)</option>
+      <option value="elevenlabs">ElevenLabs voice (extra option, needs your key)</option>
     </select>
+    <details class="moreSettings"><summary>Extra option: ElevenLabs key (only if you want it)</summary>
     <div id="elevenBlock" class="voiceBox">
-      <label for="elevenVoiceSelect">Human voice</label>
+      <label for="elevenVoiceSelect">ElevenLabs voice</label>
       <select id="elevenVoiceSelect">
         <option value="pNInz6obpgDQGcFmaJgB">Adam — deep man (Jarvis-like)</option>
         <option value="ErXwobaYiN019PkySvjV">Antoni — warm man</option>
@@ -533,33 +548,31 @@
         <option value="EXAVITQu4vr4xnSDxMaL">Bella — soft woman</option>
         <option value="MF3mGyEYCl7XYWbV9V6O">Elli — young woman</option>
       </select>
-      <label for="elevenKeyInput">ElevenLabs voice API key (this is the VOICE key — not the brain key)</label>
+      <label for="elevenKeyInput">ElevenLabs voice API key (extra option only — the human voice above needs NO key)</label>
       <input id="elevenKeyInput" type="password" placeholder="Paste your ElevenLabs API key here" autocomplete="off">
       <div class="btnRow">
         <button id="btnSaveElevenKey" type="button" class="jbtn primary">Save voice key</button>
-        <button id="btnGetElevenKey" type="button" class="jbtn">Get a free ElevenLabs key</button>
-        <button id="btnElevenTest" type="button" class="jbtn">Test voice</button>
+        <button id="btnGetElevenKey" type="button" class="jbtn">Get an ElevenLabs key</button>
+        <button id="btnElevenTest" type="button" class="jbtn">Test ElevenLabs</button>
       </div>
       <div class="miniResult" id="elevenResult"></div>
-      <div class="hint">This is the real-human voice. Make a free
-        ElevenLabs account, copy your API key, paste it here. The free
-        plan gives about 10 minutes of talking every month — when it
-        runs out, Jarvis honestly falls back to the normal voice
-        until next month. Your key is encrypted on this PC only, like
-        the brain key. Pick a voice and Jarvis speaks a sample right
-        away so you can hear it.</div>
+      <div class="hint">Extra option only. ElevenLabs may ask for payment —
+        you do NOT need it. The free human voice above is the real one:
+        no key, no payment, forever.</div>
     </div>
+    </details>
     <label for="voiceSelect">Normal speaking voice</label>
     <select id="voiceSelect"></select>
-    <label for="rateRange">Speed: <span id="rateVal">0.98</span></label>
-    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="0.98">
-    <label for="pitchRange">Pitch: <span id="pitchVal">1.00</span></label>
-    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="1">
+    <label for="rateRange">Speed: <span id="rateVal">0.95</span></label>
+    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="0.95">
+    <label for="pitchRange">Pitch: <span id="pitchVal">0.90</span></label>
+    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="0.9">
     <div class="btnRow">
       <button id="btnVoiceTest" type="button" class="jbtn">Hear this voice</button>
     </div>
-    <div class="hint">On first run Jarvis automatically picks the most
-      natural voice Windows offers (the "Natural" voices first). Pick a
+    <div class="hint">Jarvis automatically picks the deepest natural English man voice
+      Windows offers (the "Natural" voices first), a little slower and
+      deeper — the closest to a real Jarvis. Pick a
       different one here and Jarvis speaks a sample right away so you can
       hear it. Moving Speed or Pitch plays a sample too.</div>
 
@@ -571,6 +584,7 @@
       <label class="switch"><input type="checkbox" id="speakAlertsToggle"><span class="slider"></span></label>
     </div>
 
+    <details class="moreSettings"><summary>More: names &amp; look</summary>
     <h2>Names &amp; Personality</h2>
     <label for="userTitleInput">Jarvis calls you</label>
     <input id="userTitleInput" type="text" placeholder="Sir" autocomplete="off" spellcheck="false">
@@ -609,6 +623,8 @@
     <div class="hint">Your red-pink setup stays the default — this is for anyone
       who wants their Jarvis to look different.</div>
 
+    </details>
+
     <h2>Connections</h2>
     <div class="connRow"><span class="cName">Instagram<span class="cStatus" data-conn-status="instagram"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="instagram">Connect</button><button type="button" class="jbtn" data-reconnect="instagram" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="instagram" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
     <div class="connRow"><span class="cName">TikTok<span class="cStatus" data-conn-status="tiktok"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="tiktok">Connect</button><button type="button" class="jbtn" data-reconnect="tiktok" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="tiktok" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
@@ -637,6 +653,7 @@
       <strong>"I signed in ✓"</strong> next to it and Jarvis will mark
       it Connected (Disconnect still signs you out for real).</div>
 
+    <details class="moreSettings"><summary>More settings (tap to open)</summary>
     <h2>Business — design shirts</h2>
     <div class="hint">Shopify connects in the ONE Shopify row in Connections above — there is no second Shopify button here. Then Jarvis helps you design
       shirts and products. Say "design a shirt" or type an idea.
@@ -811,40 +828,6 @@
       signals through your Flipper. Point the Flipper at the LED
       light, like a remote.</div>
 
-    <h2>3D Maker (Blender)</h2>
-    <div class="hint">Jarvis uses the free <strong>Blender</strong> app on
-      this PC to build a <strong>detailed</strong> 3D model in the
-      background — real form, color, reflection and little details,
-      never a plain box. Saved in Documents → Jarvis3D, then shown on
-      the second screen (or say “on the big screen”). It takes a
-      little time on a weak PC. Say: “make a detailed 3D car in
-      Blender”.</div>
-    <div class="miniResult" id="blenderInfo">Checking Blender…</div>
-    <div class="btnRow">
-      <button id="btnBlenderCheck" type="button" class="jbtn">Check Blender</button>
-      <button id="btnBlenderOpen" type="button" class="jbtn">Open Blender</button>
-      <button id="btnBlenderInstall" type="button" class="jbtn">Install Blender (free)</button>
-    </div>
-    <label>Make a detailed 3D model now</label>
-    <div class="btnRow">
-      <button type="button" class="jbtn primary" data-make3d="car">3D Car</button>
-      <button type="button" class="jbtn" data-make3d="robot">3D Robot</button>
-      <button type="button" class="jbtn" data-make3d="house">3D House</button>
-      <button type="button" class="jbtn" data-make3d="rocket">3D Rocket</button>
-      <button type="button" class="jbtn" data-make3d="chair">3D Chair</button>
-      <button type="button" class="jbtn" data-make3d="table">3D Table</button>
-    </div>
-    <div class="miniResult" id="blenderResult"></div>
-
-    <h2>Skills</h2>
-    <div class="hint" id="skillsCount">Counting skills…</div>
-    <label for="skillSearch">Search a skill</label>
-    <input id="skillSearch" type="text" placeholder="e.g. 3D, voice, Roku, Shopify…" autocomplete="off" spellcheck="false">
-    <div class="hint">Tap a skill and Jarvis puts its example command in
-      the type bar — press Send, or say it. Only real skills are listed;
-      more are added every update. Say “what skills do you have”.</div>
-    <div id="skillsList"></div>
-
     <h2>Local Brain — offline, free, no key</h2>
     <div class="hint">Download a brain onto this PC. After that Jarvis
       thinks offline — no internet, no API key, no money. Bigger brain =
@@ -862,11 +845,12 @@
     <h2>Second Monitor</h2>
     <div class="toggleRow">
       <div>
-        <div class="tText">Second monitor screen</div>
-        <div class="tDesc">Only for people with 2 monitors/TVs. The second
-          screen shows something different: big clock, weather, PC stats
-          and 3D models. Say “open 3D car on the second screen” or
-          “on the big screen”.</div>
+        <div class="tText">Allow second screen</div>
+        <div class="tDesc">Only for people with 2 monitors/TVs. This switch
+          only ALLOWS the second screen — it never pops up by itself when
+          Jarvis opens. It opens only when you say “open second screen” or
+          “show 3D car on the second screen”, or a project sends a model
+          there. Say “close second screen” to close it.</div>
       </div>
       <label class="switch"><input type="checkbox" id="secondMonitorToggle" checked><span class="slider"></span></label>
     </div>
@@ -1017,6 +1001,7 @@
     <h2>Keys</h2>
     <div class="hint">Esc — close Settings first, then leave full screen / quit &nbsp;•&nbsp; F11 — full screen
       &nbsp;•&nbsp; 1/2/3/4 — demo the ring states (idle / listening / thinking / talking)</div>
+    </details>
     </div>
   </div>
 

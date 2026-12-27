@@ -24,6 +24,7 @@ const fs = require('fs');
 const providers = require('./providers');
 const control = require('./control');
 const blender = require('./blender');
+const piper = require('./piper');
 
 // electron-updater powers the in-app Upgrade button. Guarded so the app
 // (and the headless screenshot runs) still works where the package is not
@@ -67,7 +68,7 @@ function writeJson(file, obj) {
 const DEFAULT_CONFIG = {
   provider: 'gemini',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
-  voice: { name: '', rate: 0.98, pitch: 1.0, provider: 'builtin', elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
+  voice: { name: '', rate: 0.95, pitch: 0.9, provider: 'piper', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
   // v2.1: Dodava's direct instruction — "I give him permission for
   // everything." All toggles start ON (still switchable in Settings).
   perms: { control: true, camera: true, apps: true, system: true, devices: true },
@@ -159,6 +160,21 @@ function loadConfig() {
     startWithWindows: !!cfg.startWithWindows,
     speakAlerts: cfg.speakAlerts === true
   };
+  // v2.6.1: old voice defaults (0.98 / 1.0) sounded bad — move only
+  // untouched defaults to the deeper, calmer 0.95 / 0.9. A voice the
+  // user picked himself is never changed here.
+  if (out.voice.rate === 0.98 && out.voice.pitch === 1.0) {
+    out.voice.rate = 0.95; out.voice.pitch = 0.9;
+  }
+  // v2.6.2: Jarvis has his OWN human voice now (Piper, free forever,
+  // no key). Old "builtin" users move to it — first speak asks Yes/No
+  // before the one-time download; No = normal voice, no nagging.
+  // ElevenLabs users keep their choice (extra option only).
+  if (out.voice.provider !== 'elevenlabs' && out.voice.provider !== 'piper') {
+    out.voice.provider = 'piper';
+  }
+  out.voice.piperVoice = piper.voiceById(out.voice.piperVoice).id;
+  out.voice.piperDeclined = out.voice.piperDeclined === true;
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
   // after that, whatever he sets in Settings is what persists.
@@ -209,9 +225,9 @@ function decryptKey(entry) {
 function loadMemory() {
   const mem = readJson(userFile('memory.json'), null);
   return {
-    facts: mem && Array.isArray(mem.facts) ? mem.facts.slice(0, 200) : [],
+    facts: mem && Array.isArray(mem.facts) ? mem.facts.filter(f => typeof f === 'string').slice(0, 200) : [],
     history: mem && Array.isArray(mem.history) ? mem.history.slice(-60) : [],
-    log: mem && Array.isArray(mem.log) ? mem.log.slice(-120) : []
+    log: mem && Array.isArray(mem.log) ? mem.log.filter(e => e && typeof e === 'object').slice(-120) : []
   };
 }
 
@@ -298,6 +314,7 @@ function publicState() {
     connections: cfg.connections,
     cameraId: cfg.cameraId,
     hasElevenKey: !!decryptKey(cfg.keys.elevenlabs),
+    piper: piper.status(app.getPath('userData'), cfg.voice.piperVoice),
     phoneNumber: cfg.phoneNumber,
     ledRemote: cfg.ledRemote,
     secondMonitor: cfg.secondMonitor !== false,
@@ -692,7 +709,10 @@ ipcMain.handle('jarvis:save-voice', (_e, voice) => {
     name: String((voice && voice.name) || ''),
     rate: Math.min(1.5, Math.max(0.6, Number(voice && voice.rate) || 0.98)),
     pitch: Math.min(1.4, Math.max(0.5, Number(voice && voice.pitch) || 1.0)),
-    provider: voice && voice.provider === 'elevenlabs' ? 'elevenlabs' : 'builtin',
+    provider: voice && (voice.provider === 'elevenlabs' || voice.provider === 'builtin')
+      ? voice.provider : 'piper',
+    piperVoice: piper.voiceById(voice && voice.piperVoice).id,
+    piperDeclined: !!(voice && voice.piperDeclined),
     elevenVoiceId: String((voice && voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB').slice(0, 60)
   };
   saveConfig(cfg);
@@ -770,6 +790,62 @@ ipcMain.handle('jarvis:tts-eleven', async (_e, text) => {
     req.write(body);
     req.end();
   });
+});
+
+// ---- v2.6.2 Jarvis's OWN human voice (Piper) ----
+// Free forever, no API key, no payment, no account. Runs on this
+// PC offline after one download (program ~22 MB + chosen man voice
+// ~61 MB; only the chosen voice downloads). First use asks Yes/No;
+// No = normal Windows voice and Jarvis does not nag again (Settings
+// Voice button can still download later). ElevenLabs stays as an
+// extra option only.
+function piperProgress(text) { notifyAction(text); }
+async function ensurePiper(forceAsk) {
+  const cfg = loadConfig();
+  const st = piper.status(app.getPath('userData'), cfg.voice.piperVoice);
+  if (st.installed) return { ok: true };
+  if (!st.supported) return { ok: false, message: st.message };
+  if (cfg.voice.piperDeclined && !forceAsk) {
+    return { ok: false, declined: true, message: 'Human voice download was declined. Using the normal voice. Settings, Voice can download it any time.' };
+  }
+  const yes = await askConfirm(
+    'Download Jarvis human voice free?\n\n' +
+    'One download, about ' + st.downloadMb + ' MB: the free voice program plus the ' +
+    st.voice + ' voice. No API key, no payment, no account — free forever, ' +
+    'and after this it works offline on this PC.\n\nDownload now?');
+  if (!yes) {
+    const c2 = loadConfig();
+    c2.voice.piperDeclined = true;
+    saveConfig(c2);
+    return { ok: false, declined: true, message: 'Okay — nothing downloaded. Using the normal voice. Settings, Voice can download the human voice any time.' };
+  }
+  const c3 = loadConfig();
+  c3.voice.piperDeclined = false;
+  saveConfig(c3);
+  notifyAction('Downloading human voice…');
+  const r = await piper.install(app.getPath('userData'), piperProgress, cfg.voice.piperVoice);
+  return r;
+}
+ipcMain.handle('jarvis:piper-status', () => {
+  const cfg = loadConfig();
+  return piper.status(app.getPath('userData'), cfg.voice.piperVoice);
+});
+ipcMain.handle('jarvis:piper-install', async (_e, voiceId) => {
+  if (voiceId) {
+    const cfg = loadConfig();
+    cfg.voice.piperVoice = piper.voiceById(voiceId).id;
+    cfg.voice.provider = 'piper';
+    cfg.voice.piperDeclined = false;
+    saveConfig(cfg);
+  }
+  const r = await ensurePiper(true);
+  return Object.assign({}, r, { state: publicState() });
+});
+ipcMain.handle('jarvis:tts-piper', async (_e, text) => {
+  const cfg = loadConfig();
+  const ready = await ensurePiper(false);
+  if (!ready.ok) return ready;
+  return piper.synthesize(app.getPath('userData'), text, cfg.voice.rate, cfg.voice.piperVoice);
 });
 
 // ---- v2.4.2 Jarvis phone number (Google Voice, honest) ----
@@ -1597,36 +1673,82 @@ ipcMain.handle('jarvis:clear-memory', () => {
   return publicState();
 });
 
+// v2.6.1: a plain greeting always gets an answer, even with no key or
+// a broken connection — and chat errors are plain words, never raw
+// TypeError text on screen.
+function greetingReply(userText) {
+  const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
+  if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)$/.test(t)) {
+    return 'Hello. I am here — what do you need?';
+  }
+  if (/^(how are you|how are you doing|how is it going|whats up|what's up)$/.test(t)) {
+    return 'I am good, thank you. What do you need?';
+  }
+  if (/^(thank you|thanks|merci|gracias)$/.test(t)) return 'You are welcome.';
+  if (/^(bye|goodbye|good night)$/.test(t)) return 'Goodbye. I will be here when you need me.';
+  return '';
+}
+function plainChatError(e) {
+  const m = String((e && e.message) || '');
+  if (/HTTP 401|HTTP 403|invalid.*key|api key/i.test(m)) {
+    return 'My brain key did not work. Open Settings, AI Brain, check the key, then tap Test connection.';
+  }
+  if (/HTTP 429|rate limit|quota/i.test(m)) {
+    return 'My brain is busy right now (too many messages). Wait a little and try again.';
+  }
+  if (/timed out|timeout|fetch failed|network|ENOTFOUND|ECONN/i.test(m)) {
+    return 'I could not reach my brain. Check the internet, then try again.';
+  }
+  if (/local brain/i.test(m)) return m;
+  return 'Something went wrong in my brain. Try again, or check Settings, AI Brain, Test connection.';
+}
+
 ipcMain.handle('jarvis:chat', async (_e, userText) => {
-  const cfg = loadConfig();
-  // Learning runs even without a key: facts he states are always saved.
-  learnFactsOnly(String(userText || ''));
-  const key = decryptKey(cfg.keys[cfg.provider]);
-  if (!key && cfg.provider !== 'local') return { noKey: true };
-  const history = loadMemory().history.slice(-20);
-  const tools = providers.toolsForPerms(cfg.perms);
-  const result = await providers.runChat({
-    provider: cfg.provider,
-    key: key,
-    system: systemPromptWithMemory(),
-    history: history,
-    userText: String(userText || ''),
-    model: cfg.localModel,
-    onToken: text => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', text); },
-    executeTool: (name, args) => executeTool(name, args, cfg)
-  });
-  if (result.needCamera) {
-    return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: String(userText || '') };
+  const text = String(userText || '').trim();
+  try {
+    const cfg = loadConfig();
+    // Learning runs even without a key: facts he states are always saved.
+    try { learnFactsOnly(text); } catch (e) { /* learning never blocks chat */ }
+    const key = decryptKey(cfg.keys[cfg.provider]);
+    if (!key && cfg.provider !== 'local') {
+      const g = greetingReply(text);
+      if (g) return { text: g };
+      return { noKey: true };
+    }
+    const mem0 = loadMemory();
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-20);
+    const result = await providers.runChat({
+      provider: cfg.provider,
+      key: key,
+      system: systemPromptWithMemory(),
+      history: history,
+      userText: text,
+      model: cfg.localModel,
+      tools: providers.toolsForPerms(cfg.perms),
+      onToken: t => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', t); },
+      executeTool: (name, args) => executeTool(name, args, cfg)
+    });
+    if (result && result.needCamera) {
+      return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: text };
+    }
+    if (result && result.showModel) return { showModel: result.showModel };
+    const reply = (result && typeof result.text === 'string' && result.text.trim())
+      ? result.text : (greetingReply(text) || 'I am here.');
+    try {
+      learnFromTurn(text, reply);
+      const mem = loadMemory();
+      if (!Array.isArray(mem.history)) mem.history = [];
+      mem.history.push({ role: 'user', text: text, ts: Date.now() });
+      mem.history.push({ role: 'assistant', text: reply, ts: Date.now() });
+      saveMemory(mem);
+    } catch (e) { /* memory never blocks the answer */ }
+    return { text: reply };
+  } catch (e) {
+    console.error('Jarvis chat error:', e && e.message);
+    const g = greetingReply(text);
+    if (g) return { text: g };
+    return { text: plainChatError(e) };
   }
-  if (result.showModel) {
-    return { showModel: result.showModel };
-  }
-  learnFromTurn(String(userText || ''), result.text);
-  const mem = loadMemory();
-  mem.history.push({ role: 'user', text: String(userText || ''), ts: Date.now() });
-  mem.history.push({ role: 'assistant', text: result.text, ts: Date.now() });
-  saveMemory(mem);
-  return { text: result.text };
 });
 
 ipcMain.handle('jarvis:vision', async (_e, imageBase64, question, userText) => {
@@ -1791,9 +1913,18 @@ function secondDisplay() {
   const primaryId = screen.getPrimaryDisplay().id;
   return displays.find(d => d.id !== primaryId) || displays[1];
 }
-function applySecondMonitor() {
+// v2.6.2: the second screen NEVER pops up by itself — not when
+// Jarvis opens, not when a monitor is plugged in. It opens only
+// when he asks ("open second screen", "show 3D on second monitor")
+// or a project/Blender build sends a model there. The Settings
+// toggle only ALLOWS it. secondWanted remembers an explicit open
+// so HDMI replug can restore a screen he asked for.
+let secondWanted = false;
+function applySecondMonitor(explicit) {
   const cfg = loadConfig();
-  const target = (!CAPTURE_DIR && cfg.secondMonitor !== false) ? secondDisplay() : null;
+  if (explicit) secondWanted = true;
+  const allowed = !CAPTURE_DIR && cfg.secondMonitor !== false && secondWanted;
+  const target = allowed ? secondDisplay() : null;
   if (!target) {
     if (secondWin && !secondWin.isDestroyed()) secondWin.close();
     secondWin = null;
@@ -1838,17 +1969,38 @@ ipcMain.handle('jarvis:save-second-monitor', (_e, on) => {
   const cfg = loadConfig();
   cfg.secondMonitor = !!on;
   saveConfig(cfg);
-  const r = applySecondMonitor();
+  if (!on) secondWanted = false; // off = close it now
+  // Turning it ON only allows the second screen — it does not pop
+  // up. He opens it by saying "open second screen".
+  const r = applySecondMonitor(false);
   return Object.assign(publicState(), { secondResult: r });
+});
+ipcMain.handle('jarvis:open-second', () => {
+  const cfg = loadConfig();
+  if (screen.getAllDisplays().length < 2) {
+    return { ok: false, message: 'I only see one monitor connected, so there is no second screen yet. Plug in the second monitor/TV with HDMI and ask again.' };
+  }
+  if (cfg.secondMonitor === false) {
+    return { ok: false, message: 'The second screen is not allowed in Settings — turn on "Allow second screen" in More settings, Second Monitor, and ask again.' };
+  }
+  const r = applySecondMonitor(true);
+  return r.open
+    ? { ok: true, message: 'Second screen is open.' }
+    : { ok: false, message: 'The second screen would not open.' };
+});
+ipcMain.handle('jarvis:close-second', () => {
+  secondWanted = false;
+  applySecondMonitor(false);
+  return { ok: true, message: 'Second screen is closed.' };
 });
 ipcMain.handle('jarvis:second-model', (_e, payload) => {
   // Route a 3D model/sample to the second screen. Opens it first if
   // the toggle is on and a second display exists; honest if not.
-  const r = applySecondMonitor();
+  const r = applySecondMonitor(true); // he asked / a project sent it
   if (!r.open || !secondWin) {
     return { ok: false, message: screen.getAllDisplays().length < 2
       ? 'I only see one monitor connected, so there is no second screen yet. Plug in the second monitor/TV with HDMI and I will use it.'
-      : 'The second monitor screen is turned off in Settings — turn on "Second monitor screen" and ask again.' };
+      : 'The second screen is not allowed in Settings — turn on "Allow second screen" in More settings, Second Monitor, and ask again.' };
   }
   const send = () => {
     if (secondWin && !secondWin.isDestroyed()) {
@@ -2135,7 +2287,7 @@ function setupTray() {
     tray.setToolTip('Jarvis — click to open');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open Jarvis', click: showMainWindow },
-      { label: 'Second monitor screen', click: () => { applySecondMonitor(); } },
+      { label: 'Open second screen', click: () => { applySecondMonitor(true); } },
       { type: 'separator' },
       { label: 'Quit Jarvis', click: () => { quitting = true; app.quit(); } }
     ]));
@@ -2242,12 +2394,13 @@ function createWindow() {
     setupUpdater();
     startDeviceWatcher();
     startQuestWatcher();
-    // v2.5: second-monitor dashboard + react to HDMI plug/unplug.
-    setTimeout(() => { try { applySecondMonitor(); } catch (e) {} }, 1200);
+    // v2.6.2: second screen NEVER auto-opens at start (he hated the
+    // pop-up). HDMI events only restore/close a screen he already
+    // asked for (secondWanted), never open a new one.
     setupTray();
-    screen.on('display-added', () => { edidNamesCache = null; try { applySecondMonitor(); } catch (e) {} });
-    screen.on('display-removed', () => { edidNamesCache = null; try { applySecondMonitor(); } catch (e) {} });
-    screen.on('display-metrics-changed', () => { try { applySecondMonitor(); } catch (e) {} });
+    screen.on('display-added', () => { edidNamesCache = null; try { applySecondMonitor(false); } catch (e) {} });
+    screen.on('display-removed', () => { edidNamesCache = null; try { applySecondMonitor(false); } catch (e) {} });
+    screen.on('display-metrics-changed', () => { try { applySecondMonitor(false); } catch (e) {} });
     // One silent auto-check so the Upgrade button lights up on its own
     // when a newer version is waiting.
     setTimeout(() => {

@@ -358,8 +358,65 @@ const ALL_TOOLS = [
   }
 ];
 
+
+// ---- v2.6.1 chat hardening -------------------------------------------
+// Root cause of the "hello" crash: chat code assumed opts.tools /
+// opts.history / response content were always arrays of one exact shape
+// and called .map/.filter on them unchecked; any other shape threw a
+// raw TypeError that reached the screen. Everything is normalized here.
+function asArray(v) { return Array.isArray(v) ? v : []; }
+function textOf(v) {
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) {
+    return v.map(function (b) {
+      if (typeof b === 'string') return b;
+      if (b && typeof b.text === 'string') return b.text;
+      if (b && typeof b.content === 'string') return b.content;
+      return '';
+    }).filter(Boolean).join(' ').trim();
+  }
+  if (v && typeof v.text === 'string') return v.text;
+  if (v && typeof v.content === 'string') return v.content;
+  return '';
+}
+function normalizeHistory(history) {
+  return asArray(history).map(function (h) {
+    if (!h || typeof h !== 'object') return null;
+    var text = textOf(h.text != null ? h.text : h.content);
+    if (!text) return null;
+    return { role: h.role === 'assistant' || h.role === 'model' ? 'assistant' : 'user', text: text };
+  }).filter(Boolean).slice(-20);
+}
+function normalizeTools(tools) {
+  return asArray(tools).filter(function (t) {
+    return t && typeof t.name === 'string' && t.name;
+  }).map(function (t) {
+    return {
+      name: t.name,
+      description: typeof t.description === 'string' ? t.description : '',
+      parameters: (t.parameters && typeof t.parameters === 'object')
+        ? t.parameters : { type: 'object', properties: {} }
+    };
+  });
+}
+function normalizeChatOpts(opts) {
+  var o = (opts && typeof opts === 'object') ? opts : {};
+  return {
+    provider: typeof o.provider === 'string' ? o.provider : '',
+    key: typeof o.key === 'string' ? o.key : '',
+    system: typeof o.system === 'string' && o.system ? o.system : 'You are Jarvis. Answer short and plain.',
+    history: normalizeHistory(o.history),
+    userText: textOf(o.userText) || 'hello',
+    tools: normalizeTools(o.tools),
+    model: typeof o.model === 'string' ? o.model : '',
+    onToken: typeof o.onToken === 'function' ? o.onToken : null,
+    executeTool: typeof o.executeTool === 'function'
+      ? o.executeTool : async function () { return { result: 'done' }; }
+  };
+}
+
 function toolsForPerms(perms) {
-  return ALL_TOOLS.filter(t => t.perm === null || (perms && perms[t.perm]));
+  return ALL_TOOLS.filter(t => t.perm === null || (perms && typeof perms === 'object' && perms[t.perm]));
 }
 
 async function fetchJson(url, options, timeoutMs) {
@@ -423,7 +480,8 @@ async function testConnection(provider, key) {
  * function stops and returns { needCamera:true, cameraQuestion } so the
  * renderer can grab a frame and call runVision, then continue the chat.
  */
-async function runChat(opts) {
+async function runChat(rawOpts) {
+  const opts = normalizeChatOpts(rawOpts);
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
   if (opts.provider === 'local') return chatLocal(opts, meta);
@@ -505,7 +563,7 @@ async function chatGemini(opts, meta) {
     );
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const cand = r.json && r.json.candidates && r.json.candidates[0];
-    const parts = (cand && cand.content && cand.content.parts) || [];
+    const parts = asArray(cand && cand.content && cand.content.parts).filter(p => p && typeof p === 'object');
     contents.push({ role: 'model', parts: parts.length ? parts : [{ text: '' }] });
 
     const calls = parts.filter(p => p.functionCall);
@@ -552,9 +610,9 @@ async function chatOpenAI(opts, meta) {
     const msg = r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message;
     if (!msg) throw new Error(meta.label + ' returned an empty response.');
     messages.push(msg);
-    const calls = msg.tool_calls || [];
+    const calls = asArray(msg.tool_calls).filter(c => c && c.function && typeof c.function.name === 'string');
     if (!calls.length) {
-      return { text: (msg.content || '').trim() || 'I am here.' };
+      return { text: textOf(msg.content) || 'I am here.' };
     }
     for (const c of calls) {
       let args = {};
@@ -599,11 +657,11 @@ async function chatAnthropic(opts, meta) {
       body: JSON.stringify(body)
     });
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
-    const content = (r.json && r.json.content) || [];
+    const content = asArray(r.json && r.json.content).filter(b => b && typeof b === 'object');
     messages.push({ role: 'assistant', content: content });
     const uses = content.filter(b => b.type === 'tool_use');
     if (!uses.length) {
-      const text = content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
+      const text = content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ').trim();
       return { text: text || 'I am here.' };
     }
     const results = [];
@@ -623,7 +681,8 @@ async function chatAnthropic(opts, meta) {
 }
 
 // -------------------------------------------------------------- vision ----
-async function runVision(opts) {
+async function runVision(rawOpts) {
+  const opts = (rawOpts && typeof rawOpts === 'object') ? rawOpts : {};
   const meta = PROVIDERS[opts.provider];
   if (!meta) throw new Error('Unknown provider.');
   if (!meta.visionModel) {
@@ -631,7 +690,7 @@ async function runVision(opts) {
   }
   const prompt = (opts.question || 'Describe what you see in this photo.') +
     ' Answer in one or two short spoken-style sentences.';
-  const b64 = opts.imageBase64;
+  const b64 = typeof opts.imageBase64 === 'string' ? opts.imageBase64 : '';
   let r;
   if (opts.provider === 'gemini') {
     r = await fetchJson(
@@ -651,7 +710,7 @@ async function runVision(opts) {
     );
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const cand = r.json && r.json.candidates && r.json.candidates[0];
-    const parts = (cand && cand.content && cand.content.parts) || [];
+    const parts = asArray(cand && cand.content && cand.content.parts).filter(p => p && typeof p === 'object');
     return { text: parts.filter(p => typeof p.text === 'string').map(p => p.text).join(' ').trim() || 'I could not make out the image.' };
   }
   if (opts.provider !== 'anthropic') {
@@ -672,7 +731,7 @@ async function runVision(opts) {
     });
     if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
     const msg = r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message;
-    return { text: ((msg && msg.content) || '').trim() || 'I could not make out the image.' };
+    return { text: textOf(msg && msg.content) || 'I could not make out the image.' };
   }
   // anthropic
   r = await fetchJson('https://api.anthropic.com/v1/messages', {
@@ -695,8 +754,8 @@ async function runVision(opts) {
     })
   });
   if (!r.ok) throw providerError(meta.label, r.status, r.json, r.text);
-  const content = (r.json && r.json.content) || [];
-  return { text: content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim() || 'I could not make out the image.' };
+  const content = asArray(r.json && r.json.content).filter(b => b && typeof b === 'object');
+  return { text: content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ').trim() || 'I could not make out the image.' };
 }
 
-module.exports = { PROVIDERS, SYSTEM_PROMPT, ALL_TOOLS, toolsForPerms, testConnection, runChat, runVision };
+module.exports = { PROVIDERS, SYSTEM_PROMPT, ALL_TOOLS, toolsForPerms, testConnection, runChat, runVision, normalizeChatOpts, normalizeHistory, normalizeTools, textOf };

@@ -1,3 +1,84 @@
+# Jarvis v2.6.2 — Release Notes
+
+Jarvis has his OWN human voice. Second screen never pops up alone.
+Includes the v2.6.1 chat fix (typing "hello" always answered).
+Main screen unchanged. Settings stays simple.
+
+## New in v2.6.2
+- **Human voice, free forever, NO API key, NO payment.** Jarvis
+  uses Piper, free open-source voice that runs on this PC.
+  Settings → VOICE: pick one of **10 man voices** (Ryan natural
+  recommended, Danny, Bryce, Joe, John, Kusal, Norman, Sam,
+  HFC Male, Reza — natural, not too deep), tap
+  **Download / Use this voice**, tap **Test voice**.
+  Only the chosen voice downloads: about 86 MB the first time
+  (voice program ~22 MB + voice ~61 MB), about 61 MB for another
+  voice later. After that it works offline forever.
+- **First speak asks Yes/No** before downloading. No = normal
+  Windows voice, no nagging; Settings can download any time.
+  Download or voice failure honestly falls back to normal voice.
+- **Same voice everywhere:** typed chat replies and mic-talk
+  replies both speak with the human voice.
+- **ElevenLabs is only an extra option** now, collapsed in
+  Settings. You do not need it and it may ask for payment —
+  the free human voice needs no key at all. No key is built
+  into the app, for anyone.
+- **Second screen NEVER pops up by itself** — not when Jarvis
+  opens, not when a monitor is plugged in. The Settings switch
+  is now "Allow second screen" (permission only). It opens only
+  when you say "open second screen" / "show 3D car on the second
+  screen", or a project/Blender build sends a model there.
+  Say "close second screen" to close it.
+
+Honest untested note: the Ryan voice download + speaking was
+tested live outside the app (real WAV made, pinned voice version
+v1.0.0 because today's voice files crash this Piper program);
+all 10 voice files were checked to exist. The full download,
+voice sound and second screen on his Windows PC still need his
+test after Upgrade. Code + chat test checked 10+ times.
+
+---
+
+# Jarvis v2.6.1 — Release Notes
+
+URGENT chat fix + simple Settings. Main screen unchanged.
+
+## Fixed in v2.6.1
+- **Typing "hello" works.** It showed a CONNECTION error with raw
+  code words ("Cannot read properties of undefined (reading
+  'map')"). Cause: the chat code assumed the tools list, history
+  and AI reply always had one exact shape and used .map on them
+  without checking. Now every chat shape is checked first
+  (empty history, no tools, text or block replies, Claude /
+  Gemini / OpenAI-style answers), with a simulation test
+  (test-chat.js) covering those shapes.
+- **Hello always gets an answer** — even with no brain key or a
+  broken connection, Jarvis says hello back. Other chat problems
+  now show plain words ("My brain key did not work… tap Test
+  connection"), never raw error code.
+- **Simple Settings.** The Skills section and the 3D Maker
+  section are REMOVED from Settings. Settings now shows only
+  AI Brain, Voice and Connections; everything else is collapsed
+  under "More settings" (tap to open). Blender still works by
+  voice/type in the background ("make a detailed 3D car in
+  Blender") and the skills still work by command ("what skills
+  do you have") — they are just not in Settings. The second
+  monitor screen only opens when 2 or more monitors/TVs are
+  connected.
+- **Better normal voice.** Jarvis now picks the deepest natural
+  English man voice Windows offers, a little slower and deeper
+  (speed 0.95, pitch 0.9). An old auto-picked woman voice is
+  replaced once if a deep voice exists. For the real human
+  voice, Settings → Voice has simple 1-2-3 steps to get your
+  own free ElevenLabs key — each person uses their own key,
+  like a password; no key is built into the app.
+
+Honest untested note: checked in code + chat simulation 3
+times; the real voice on his Windows PC and a live brain reply
+still need his test after Upgrade.
+
+---
+
 # Jarvis v2.6.0 — Release Notes
 
 3D Maker + Skills update. Main screen design unchanged.
