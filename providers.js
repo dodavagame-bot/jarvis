@@ -13,7 +13,7 @@ const PROVIDERS = {
     label: 'Free brain (no key)',
     keyPage: 'https://pollinations.ai',
     baseUrl: 'https://text.pollinations.ai/openai',
-    chatModel: 'openai',
+    chatModel: 'openai-fast',
     visionModel: null,
     note: 'Built in, no key, no payment. Free limit: about 100 replies a day and a wait between replies — small talk and the small local brain stay fast.'
   },
@@ -407,7 +407,7 @@ function normalizeChatOpts(opts) {
     history: normalizeHistory(o.history),
     userText: textOf(o.userText) || 'hello',
     tools: normalizeTools(o.tools),
-    model: typeof o.model === 'string' ? o.model : '',
+    model: typeof o.model === 'string' ? o.model : '', deadlineMs: o.deadlineMs||4500,
     onToken: typeof o.onToken === 'function' ? o.onToken : null,
     executeTool: typeof o.executeTool === 'function'
       ? o.executeTool : async function () { return { result: 'done' }; }
@@ -496,22 +496,24 @@ async function runChat(rawOpts) {
 // are not sent (small local models handle them badly) — direct local
 // commands in the renderer still work instantly.
 async function chatLocal(opts, meta) {
+  const deadlineMs = opts.deadlineMs || 4500;
   const model = opts.model || meta.chatModel;
   const messages = [{ role: 'system', content: opts.system +
     ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-8)) messages.push({ role: h.role, content: h.text });
+  for (const h of opts.history.slice(-4)) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: opts.userText });
-  let res;
+  let res; const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),deadlineMs);
   try {
     res = await fetch('http://localhost:11434/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, stream: true, temperature: 0.7 })
+      signal: ctrl.signal,
+      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 160 })
     });
   } catch (e) {
     throw new Error('Local brain is not running. Open Settings → Local Brain and download a brain first (Ollama must be installed).');
   }
-  if (!res.ok || !res.body) {
+  if (!res.ok || !res.body) { clearTimeout(timer);
     const t = await res.text().catch(() => '');
     throw new Error('Local brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : '') +
       ' — is the model downloaded in Settings → Local Brain?');
@@ -537,6 +539,7 @@ async function chatLocal(opts, meta) {
       } catch (e) { /* partial line */ }
     }
   }
+  clearTimeout(timer);
   return { text: text.trim() || 'I am here.' };
 }
 
@@ -549,21 +552,21 @@ async function chatLocal(opts, meta) {
 async function chatFree(opts, meta) {
   const messages = [{ role: 'system', content: opts.system +
     ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-8)) messages.push({ role: h.role, content: h.text });
+  for (const h of opts.history.slice(-4)) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: opts.userText });
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 30000);
+  const timer = setTimeout(() => ctrl.abort(), opts.deadlineMs || 4500);
   let res;
   try {
     res = await fetch(meta.baseUrl + '/chat/completions', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: meta.chatModel, messages, stream: true, temperature: 0.7 })
+      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 160 })
     });
   } catch (e) {
     throw new Error('Free brain could not be reached (network/timeout).');
-  } finally { clearTimeout(timer); }
-  if (!res.ok) {
+  }
+  if (!res.ok) { clearTimeout(timer);
     const t = await res.text().catch(() => '');
     throw new Error('Free brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : ''));
   }
@@ -571,7 +574,7 @@ async function chatFree(opts, meta) {
     const t = await res.text().catch(() => '');
     try { const j = JSON.parse(t); const c = j.choices && j.choices[0] && j.choices[0].message;
       if (c && textOf(c.content)) return { text: textOf(c.content) }; } catch (e) {}
-    if (t.trim()) return { text: t.trim().slice(0, 2000) };
+    clearTimeout(timer); if (t.trim()) return { text: t.trim().slice(0, 2000) };
     throw new Error('Free brain returned an empty response.');
   }
   const reader = res.body.getReader();
@@ -594,6 +597,7 @@ async function chatFree(opts, meta) {
       } catch (e) { /* partial */ }
     }
   }
+  clearTimeout(timer);
   if (!text.trim()) throw new Error('Free brain returned an empty response.');
   return { text: text.trim() };
 }

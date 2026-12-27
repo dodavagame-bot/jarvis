@@ -1,3 +1,12 @@
+# Jarvis v2.12.0
+- FAST: answer target 3-5s. Free fast brain + local brain race together, hard deadline, no 32s chain, no Ollama wait.
+- No Listening label, no reply writing. Just talk, Jarvis answers. Circle flat idle, opens/turns 3D rings + vibrates like speaker talking, stops quiet, never freezes (30fps always).
+- Second monitor: "replace the car with a jet" works, "put X on second screen", "open YouTube on second screen". Detailed fighter jet model (canopy, wings, engines, missiles, flame), detailed car tires/spokes/lights.
+- Workspace popups: picture of cat/Iron Man, time, storage left, weather, news. "Clear workspace" removes them. Highlight object red box (camera).
+- Chromebook: double-click .deb no longer supported by Google. Download page now: Linux on, move .deb to Linux files, Terminal sudo apt install ./file.deb.
+- One built-in brain, no API key UI, Kokoro man voice, simple Settings unchanged.
+Honest untested on Windows PC: real answer seconds on his internet/PC, Kokoro freeze, second-monitor jet, Chromebook terminal install. Code/mock checked only.
+
 # Jarvis v2.10.0
 - Less freezing/fan: animation slows while voice/brain works, voice chunks smaller + cached, downloads staggered.
 - Say rise anywhere: 'before you close the TV can you rise' = rise, then Roku home. 'Close the TV' = Roku home.

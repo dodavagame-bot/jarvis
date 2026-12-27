@@ -385,6 +385,39 @@
     car.position.y = 6;
     return car;
   }
+
+  function buildJet() {
+    var jet=new THREE.Group();
+    var body=mat(0x8f9bb0,0.9,0.25), dark=mat(0x14181f,0.7,0.35),
+        glass=mat(0x0b2a44,0.95,0.06), glow=mat(0xff2d55,0.2,0.3,0xff2d55),
+        fire=mat(0xffa028,0.1,0.2,0xff7a00), white=mat(0xe8ecf4,0.6,0.3);
+    var fus=addMesh(jet,new THREE.CylinderGeometry(6.5,8.5,62,24),body,0,0,0,0,0,Math.PI/2);
+    var nose=addMesh(jet,new THREE.ConeGeometry(6.5,26,24),body,44,0,0,0,0,-Math.PI/2);
+    addMesh(jet,new THREE.CylinderGeometry(1.2,3.2,10,12),dark,60,0,0,0,0,-Math.PI/2);
+    var can=addMesh(jet,new THREE.SphereGeometry(7,24,16),glass,24,4.5,0); can.scale.set(1.9,0.62,0.78);
+    // swept wings (extruded shape, both sides)
+    [-1,1].forEach(function(side){
+      var sh=new THREE.Shape(); sh.moveTo(8,0); sh.lineTo(-16,34*side); sh.lineTo(-24,34*side); sh.lineTo(-14,0); sh.closePath();
+      var wg=new THREE.ExtrudeGeometry(sh,{depth:1.6,bevelEnabled:true,bevelThickness:0.5,bevelSize:0.5,bevelSegments:1});
+      var w=addMesh(jet,wg,body,0,-2.5,-0.8); w.rotation.x=side>0?0:0;
+      addMesh(jet,new THREE.BoxGeometry(10,1.2,2.2),glow,-19,-1.4,32*side,0,side*0.35,0); // wingtip light
+      // tail fin + stabilizer
+      var tf=new THREE.Shape(); tf.moveTo(-24,0); tf.lineTo(-36,17); tf.lineTo(-42,17); tf.lineTo(-38,0); tf.closePath();
+      if(side===1){ var tg=new THREE.ExtrudeGeometry(tf,{depth:1.4,bevelEnabled:false}); addMesh(jet,tg,dark,0,4,-0.7);
+        addMesh(jet,new THREE.BoxGeometry(8,6,1.8),glow,-38,14,0,0,0,0.2); }
+      var st=new THREE.Shape(); st.moveTo(-30,0); st.lineTo(-42,16*side); st.lineTo(-47,16*side); st.lineTo(-40,0); st.closePath();
+      addMesh(jet,new THREE.ExtrudeGeometry(st,{depth:1.2,bevelEnabled:false}),body,0,1,-0.6);
+      // engine intake + exhaust flame
+      addMesh(jet,new THREE.CylinderGeometry(4.2,4.8,20,18),dark,-8,-5.5,8.5*side,0,0,Math.PI/2);
+      addMesh(jet,new THREE.CircleGeometry(3.6,18),mat(0x05070a,0.4,0.6),2.2,-5.5,8.5*side,0,Math.PI/2,0);
+      var fl=addMesh(jet,new THREE.ConeGeometry(3.4,16,16),fire,-26,-5.5,8.5*side,0,0,Math.PI/2); fl.scale.set(1,1,0.8);
+      // missiles under wing
+      [18,26].forEach(function(z){ addMesh(jet,new THREE.CylinderGeometry(1.3,1.3,15,10),white,-8,-5,z*side,0,0,Math.PI/2);
+        addMesh(jet,new THREE.ConeGeometry(1.3,4,10),glow,1.5,-5,z*side,0,0,-Math.PI/2); });
+    });
+    addMesh(jet,new THREE.BoxGeometry(46,1,13.6),glow,2,5.8,0); // spine stripe
+    jet.position.y=4; return jet;
+  }
   function buildRobot() {
     var bot = new THREE.Group();
     var shell = mat(0xe8e9ee, 0.55, 0.28);
@@ -421,6 +454,7 @@
   function sample(name) {
     if (typeof THREE === 'undefined') return;
     if (name === 'car') { showGroup('Sports Car', buildCar()); return; }
+    if (name === 'jet' || name === 'plane' || name === 'airplane') { showGroup('Fighter Jet', buildJet(), -0.18); return; }
     if (name === 'robot') { showGroup('Robot', buildRobot(), -0.05); return; }
     if (name === 'house') {
       var house = new THREE.Group();
@@ -449,6 +483,7 @@
     API.onSecondModel(function (payload) {
       if (!payload) return;
       if (payload.sample) { sample(payload.sample); return; }
+      if (payload.text) { $('modelName').textContent=payload.title||'Jarvis'; $('statusLine').textContent=payload.text; return; }
       if (payload.base64) {
         var binStr = atob(payload.base64), bytes = new Uint8Array(binStr.length);
         for (var i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);

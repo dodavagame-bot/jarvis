@@ -1680,6 +1680,14 @@ function plainChatError(e) {
   return 'I heard you. Ask me again, or say open YouTube, what time is it, or Jarvis rise.';
 }
 
+let cachedLocalModel='', localCacheAt=0;
+function refreshLocalCache(){
+  if(Date.now()-localCacheAt<60000) return; localCacheAt=Date.now();
+  ollamaStatus().then(st=>{
+    const names=(st.models||[]).map(m=>m.name);
+    cachedLocalModel=['qwen3:4b','qwen2.5:3b','llama3.2:3b','llama3.2:1b','qwen2.5:7b','llama3.1:8b'].find(m=>names.includes(m))||'';
+  }).catch(()=>{});
+}
 ipcMain.handle('jarvis:chat', async (_e, userText) => {
   const text = String(userText || '').trim();
   try {
@@ -1689,60 +1697,40 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     const greet = greetingReply(text);
     if (greet) return { text: greet };
     const mem0 = loadMemory();
-    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-12);
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-6);
     // v2.8 brain chain — never a dead end, no key needed:
     // chosen brain (if it has a key) -> other saved-key brains ->
     // small fast local brain if downloaded -> built-in free brain.
     // A 14B+ local model alone goes AFTER the free brain (too slow
     // on a weak PC); a small local model goes before it (fast, and
     // the free brain has a daily/wait limit).
-    const attempts = [];
-    const seen = new Set();
-    const addAttempt = (provider, model) => {
-      if (seen.has(provider)) return; seen.add(provider);
-      attempts.push({ provider, model: model || '' });
-    };
-    const chosenKey = decryptKey(cfg.keys[cfg.provider]);
-    if (cfg.provider === 'free') addAttempt('free');
-    else if (cfg.provider === 'local') { /* local placed below by size */ }
-    else if (chosenKey) addAttempt(cfg.provider);
-    for (const id of ['groq', 'gemini', 'openrouter', 'anthropic', 'openai', 'mistral', 'together', 'deepseek']) {
-      if (decryptKey(cfg.keys[id])) addAttempt(id);
+    // v2.12 SPEED: no 3s Ollama wait, no 32s chain. Free fast brain and
+    // cached local brain race in parallel, hard 4.5s deadline, first
+    // good answer wins. Key brains (tools) run alone, 6s deadline.
+    const keyAttempts=[];
+    if (cfg.provider !== 'free' && cfg.provider !== 'local' && decryptKey(cfg.keys[cfg.provider])) keyAttempts.push(cfg.provider);
+    for (const id of ['groq','gemini','openrouter','anthropic','openai','mistral','together','deepseek']) {
+      if (decryptKey(cfg.keys[id]) && !keyAttempts.includes(id)) keyAttempts.push(id);
     }
-    let localModel = '';
-    try {
-      const st = await ollamaStatus();
-      const names = (st.models || []).map(m => m.name);
-      const fastOrder = ['qwen3:4b', 'qwen2.5:3b', 'llama3.2:3b', 'llama3.2:1b', 'qwen2.5:7b', 'llama3.1:8b'];
-      localModel = fastOrder.find(m => names.includes(m)) || '';
-      if (!localModel && cfg.provider === 'local' && names.includes(cfg.localModel)) localModel = cfg.localModel;
-      if (!localModel && names.length) localModel = names[0];
-    } catch (e) { /* Ollama not running: free brain covers it */ }
-    const localIsBig = /:(14b|32b|70b)/i.test(localModel);
-    if (localModel && !localIsBig) addAttempt('local', localModel);
-    addAttempt('free');
-    if (localModel && localIsBig) addAttempt('local', localModel);
-    attempts.push({ provider: 'free', model: 'openai-fast' }); // v2.9 retry/switch, never busy message
-    let result = null, lastErr = null;
-    for (const a of attempts) {
-      try {
-        result = await providers.runChat({
-          provider: a.provider,
-          key: decryptKey(cfg.keys[a.provider]),
-          system: systemPromptWithMemory(),
-          history: history,
-          userText: text,
-          model: a.provider === 'local' ? (a.model || cfg.localModel) : (a.model || ''),
-          // Tools only for key brains; free/local small brains answer
-          // plain and fast (direct commands already ran in renderer).
-          tools: (a.provider === 'free' || a.provider === 'local') ? [] : providers.toolsForPerms(cfg.perms),
-          onToken: t => { if (win && !win.isDestroyed()) win.webContents.send('jarvis:chat-token', t); },
-          executeTool: (name, args) => executeTool(name, args, cfg)
-        });
-        if (result && (result.needCamera || result.showModel ||
-            (typeof result.text === 'string' && result.text.trim()))) break;
-        result = null;
-      } catch (e) { lastErr = e; result = null; /* auto-switch, no dead end */ }
+    refreshLocalCache(); // background only, never blocks the answer
+    const runOne=(provider,model,deadlineMs)=>providers.runChat({
+      provider, model:model||'', deadlineMs,
+      key: decryptKey(cfg.keys[provider]),
+      system: systemPromptWithMemory(), history, userText:text,
+      tools:(provider==='free'||provider==='local')?[]:providers.toolsForPerms(cfg.perms),
+      onToken:t=>{ if(win&&!win.isDestroyed()) win.webContents.send('jarvis:chat-token',t); },
+      executeTool:(n,a)=>executeTool(n,a,cfg)
+    }).then(r=>{ if(r&&(r.needCamera||r.showModel||(typeof r.text==='string'&&r.text.trim()))) return r; throw new Error('empty'); });
+    let result=null,lastErr=null;
+    if (keyAttempts.length) {
+      for (const id of keyAttempts.slice(0,2)) {
+        try { result=await runOne(id,'',6000); break; } catch(e){ lastErr=e; }
+      }
+      if(!result){ try{ result=await runOne('free','openai-fast',4500);}catch(e){lastErr=e;} }
+    } else {
+      const racers=[runOne('free','openai-fast',4500)];
+      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,4500));
+      try { result=await Promise.any(racers); } catch(e){ lastErr=e; }
     }
     if (result && result.needCamera) {
       return { needCamera: true, cameraQuestion: result.cameraQuestion, pendingUserText: text };
@@ -2086,6 +2074,8 @@ ipcMain.handle('jarvis:system-stats', () => {
     ramTotalGb: Math.round(totalGb * 10) / 10,
     ramPct: Math.round(100 * usedGb / totalGb),
     hostname: os.hostname(),
+    diskFreeGb: (()=>{try{const st=fs.statfsSync(app.getPath('home'));return Math.round(st.bavail*st.bsize/107374182.4)/10;}catch(e){return null;}})(),
+    diskTotalGb: (()=>{try{const st=fs.statfsSync(app.getPath('home'));return Math.round(st.blocks*st.bsize/107374182.4)/10;}catch(e){return null;}})(),
     uptimeH: Math.round(os.uptime() / 360) / 10
   };
 });

@@ -459,15 +459,17 @@
   }
 
   // --------------------------------------------------------- frame -----
-  var last = performance.now(); var lastDraw=0;
+  var last = performance.now(); var lastDraw=0; var openT=0;
   function frame(now) {
     if (document.hidden) { requestAnimationFrame(frame); return; }
     var busyPerf = (typeof kokoroBusy!=='undefined'&&kokoroBusy)||state==='thinking'||state==='talking';
-    var minMs = busyPerf?50:33; // v2.10: 20fps while voice/brain works, 30fps idle - less fan, no freeze
+    var minMs = 33; // v2.12: always 30fps, circle never freezes/stops
     if(now-lastDraw<minMs){requestAnimationFrame(frame);return;} lastDraw=now;
     var dt = Math.min(50, now - last); last = now;
 
-    var speedBase = state === 'thinking' ? 0.30 : (state === 'talking' ? 0.09 : 0.05);
+    var active = state==='thinking'||state==='talking'||speaking||busy||(state==='listening'&&micLevel>0.18);
+    openT += ((active?1:0)-openT)*0.08; // flat idle -> opens 3D when talking/working
+    var speedBase = state === 'thinking' ? 0.30 : (state === 'talking' ? 0.16 : (active?0.12:0.015));
     rotOuter += speedBase * dt * 0.001 * 3.0;
     rotMid -= speedBase * dt * 0.001 * 5.1;
 
@@ -527,7 +529,8 @@
     }
 
     // emblem layers
-    var sAll = (1 + pulse * ((state==='talking'||state==='listening') ? 0.11 : 0.03)) * (1 - ease * 0.68);
+    var vib = active ? Math.sin(now*0.09)*0.035*(0.4+pulse) : 0; // speaker vibrate, stops quiet
+    var sAll = (1 + vib + pulse * ((state==='talking'||state==='listening') ? 0.11 : 0.03)) * (1 - ease * 0.68);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sAll, sAll);
@@ -546,6 +549,17 @@
     ctx.drawImage(layerCore, -layerHalf, -layerHalf, layerHalf * 2, layerHalf * 2);
     ctx.restore();
     ctx.drawImage(layerCore, -layerHalf, -layerHalf, layerHalf * 2, layerHalf * 2);
+    // v2.12 Huw/IronMan 3D turning rings (cheap ellipses, only when open)
+    if (openT>0.03) {
+      ctx.save(); ctx.globalAlpha=openT*0.85;
+      for (var ri=0;ri<3;ri++) {
+        var tilt=Math.sin(now*0.0016+ri*1.05)*0.55*openT;
+        ctx.beginPath();
+        ctx.ellipse(0,0,R*(1.28+ri*0.17),R*(1.28+ri*0.17)*Math.max(0.18,Math.abs(Math.cos(tilt))),tilt,0,Math.PI*2);
+        ctx.strokeStyle='rgba('+ROSE_LT+','+(0.55-ri*0.13)+')'; ctx.lineWidth=2-ri*0.4; ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // three orbiting dots (dynamic)
     var orbits = [
@@ -581,16 +595,9 @@
   var micStream = null, selectedMicId = '', micWorks = false;
   var micError = '', whisperReady = false, micTestMode = false;
   var listenTimer = null;
-  function showListen(text, holdMs) {
+  function showListen(text, holdMs) { // v2.12: NO Listening label, ever
     var el = document.getElementById('listenStatus');
-    if (!el) return;
-    if (!text) { el.classList.remove('show'); return; }
-    el.textContent = text;
-    el.classList.add('show');
-    clearTimeout(listenTimer);
-    if (holdMs) listenTimer = setTimeout(function () {
-      el.classList.remove('show');
-    }, holdMs);
+    if (el) { el.textContent=''; el.classList.remove('show'); }
   }
   function micPlainError(e) {
     var name = (e && e.name) || '';
@@ -970,10 +977,10 @@
     var key=clean.toLowerCase();
     if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
     kokoroBusy=true;
-    var chunk=clean.length>180?clean.slice(0,180):clean; // smaller chunk = less blocking
+    var chunk=clean.length>130?clean.slice(0,130):clean; // v2.12 smaller = less freeze
     return Promise.race([
       kokoroTTS.generate(chunk,{voice:'am_michael',speed:1.02}).then(function(a){ return a.toBlob ? a.toBlob() : null; }),
-      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},9000); })
+      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},4000); })
     ]).then(function(b){kokoroBusy=false; if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b; return b;},
       function(e){kokoroBusy=false; throw e;});
   }
@@ -1102,12 +1109,7 @@
 
   // ---------------------------------------------------- on-screen text -
   var actionTimer = null;
-  function showAction(text) {
-    actionEl.textContent = text || '';
-    actionEl.classList.add('show');
-    clearTimeout(actionTimer);
-    actionTimer = setTimeout(function () { actionEl.classList.remove('show'); }, 2600);
-  }
+  function showAction(text) { actionEl.textContent=''; actionEl.classList.remove('show'); } // v2.12 no writing
 
   function fmtTime(d) {
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -1229,9 +1231,8 @@
     showCards(splitAnswerCards(opts.title || 'Jarvis', opts.text || ''), opts);
   }
   function hideInfo() { hideCards(); }
-  function showReply(text, title) {
-    showInfo({ title: title || 'Jarvis', text: text || '' });
-  }
+  function showReply(text, title) { /* v2.12: no reply writing. Voice + circle only.
+    Workspace popups (time/weather/news/picture) use showCards directly. */ }
   function showClock() {
     showInfo({ title: 'Time', clock: true, holdMs: 30000 });
   }
@@ -2650,6 +2651,23 @@
     if(inside){var nm=inside[1].trim();openInsidePanel(nm);speak('Opening '+nm+' inside Jarvis.');return true;}
     var real=low.match(/\bopen (.+?) (?:on|in) (?:my )?(?:laptop|computer|pc|real app|windows)\b/);
     if(real&&API&&API.openTarget){API.openTarget(real[1].trim()).then(function(r){speak((r&&r.result)||'Done.');});return true;}
+    // v2.12 Huw workspace: popups + clear workspace
+    if(/\b(clear|close|hide|empty)\b[^.]*\b(workspace|panels|popups|cards)\b/.test(low)){
+      hideInfo(); var nb=document.getElementById('newsPanels'); if(nb){nb.innerHTML='';nb.classList.remove('show');}
+      riseHide(); var ap=document.getElementById('appPanel'); if(ap)ap.classList.remove('show');
+      speak('Workspace cleared.'); return true;
+    }
+    if(/\b(how much|storage|hard drive|disk space|space left)\b/.test(low)&&API&&API.systemStats){
+      API.systemStats().then(function(st){
+        var m=(st&&st.diskFreeGb!=null)?('You have '+st.diskFreeGb+' gigabytes free of '+st.diskTotalGb+'.'):'I could not read the disk.';
+        showCards([{head:'STORAGE',big:(st&&st.diskFreeGb!=null?st.diskFreeGb+' GB free':'—'),text:m}]); speak(m);
+      }).catch(function(){speak('I could not read the disk.');});
+      return true;
+    }
+    if(/\b(what time|the time|clock)\b/.test(low)){ showClock(); speak('It is '+fmtTime(new Date())+'.'); return true; }
+    var pic=low.match(/\b(?:picture|photo|image) of (?:a |an |the )?(.+?)[.!?]?$/)||low.match(/\bshow me (?:a |an |the )?(cat|iron ?man|parrot|dog|spider[- ]?man)[.!?]?$/);
+    if(pic){ var thing2=pic[1].trim(); riseShow('orb',thing2); hologramImage(thing2==='ironman'?'Iron Man':thing2);
+      speak('Here is the '+thing2+'.'); return true; }
     var show=low.match(/^(?:show|give|make|rise|display)(?: me)? (?:a |an |the )?(.+?)[.!?]?$/);
     if(show&&!/\b(time|date|weather|settings|skills|games|monitors|screen)\b/.test(show[1])){
       var thing=show[1].replace(/\b(3d|hologram|please)\b/g,'').trim();
@@ -2977,7 +2995,7 @@
     }
     // Second screen: opens ONLY when he asks. Never by itself.
     if (/\b(open|show|turn on)\b[^.]*\b(second|small|other) (screen|monitor)\b/i.test(text) &&
-        !/\b(3d|model|car|robot|heart|house)\b/i.test(text)) {
+        !/\b(3d|model|car|robot|heart|house|jet|plane)\b/i.test(text)) {
       if (API && API.openSecond) {
         API.openSecond().then(function (res) {
           var m = (res && res.message) || 'Done.';
@@ -2995,12 +3013,33 @@
       } else speak('Second screen is not available in this preview.');
       return;
     }
+    // v2.12 second monitor control: replace X with Y, put anything there
+    var repMatch = text.match(/\b(?:replace|change|swap)\b[^.]*?\b(?:with|to|for)\s+(?:a\s+|an\s+|the\s+)?([a-z ]+?)[.!?]?$/i);
+    var putMatch = text.match(/\b(?:put|show|display|send)\s+(?:a\s+|an\s+|the\s+)?(.+?)\s+(?:on|to)\s+(?:the\s+)?(?:second|small|other)\s+(?:screen|monitor)[.!?]?$/i);
+    var secondThing = repMatch ? repMatch[1].trim() : (putMatch ? putMatch[1].trim() : '');
+    if (secondThing && API && API.secondModel) {
+      var kind2 = /jet|plane|airplane|fighter/.test(secondThing) ? 'jet'
+        : /car/.test(secondThing) ? 'car' : /robot/.test(secondThing) ? 'robot'
+        : /heart/.test(secondThing) ? 'heart' : /house/.test(secondThing) ? 'house' : '';
+      var pl2 = kind2 ? { sample: kind2 } : { text: secondThing, title: 'Jarvis' };
+      API.secondModel(pl2).then(function(res){
+        speak((res&&res.ok) ? ('Done. '+secondThing+' is on the second screen.') : ((res&&res.message)||'Second screen did not answer.'));
+      }).catch(function(){ speak('The second screen did not answer.'); });
+      return;
+    }
+    var openSecondApp = text.match(/\bopen\s+(.+?)\s+on\s+(?:the\s+)?(?:second|small|other)\s+(?:screen|monitor)[.!?]?$/i);
+    if (openSecondApp && API && API.openSecond) {
+      API.openSecond().then(function(){ if(API.openTarget) return API.openTarget(openSecondApp[1].trim()); })
+        .then(function(r){ speak((r&&r.result)||('Opening '+openSecondApp[1]+'.')); })
+        .catch(function(){ speak('I could not open that.'); });
+      return;
+    }
     // 3D routing: second screen vs big screen, samples, files
-    var secondScreen = /\b(second|small|other) screen\b/i.test(text);
+    var secondScreen = /\b(second|small|other) (screen|monitor)\b/i.test(text);
     var bigScreen = /\b(big|main) screen\b/i.test(text);
-    var sampleMatch = text.match(/\b(car|robot|heart|house)\b/i);
+    var sampleMatch = text.match(/\b(car|robot|heart|house|jet|plane|airplane)\b/i);
     var modelPathMatch25 = text.match(/([\w:\\/ .-]+\.(?:stl|obj|glb|gltf))\s*$/i);
-    if ((secondScreen || bigScreen) && /\b(3d|model|car|robot|heart|house)\b/i.test(text)) {
+    if ((secondScreen || bigScreen) && /\b(3d|model|car|robot|heart|house|jet|plane|airplane)\b/i.test(text)) {
       if (bigScreen) {
         if (modelPathMatch25) openViewerWithPath(modelPathMatch25[1].trim());
         else if (sampleMatch) { showSampleModel(sampleMatch[1].toLowerCase()); speak('Here it is on the big screen.'); }
@@ -4529,7 +4568,7 @@
   // Streaming local-brain answers appear as they are written.
   if (API && API.onChatToken) {
     API.onChatToken(function (text) {
-      if (text) { showReply(text, 'Jarvis'); streamFeed(text); }
+      if (text) { streamFeed(text); }
     });
   }
 
