@@ -787,3 +787,6 @@ live provider calls with a real key, PowerShell tools, the Roku on a
 real network, the Wi-Fi watcher, the Kali download/flasher handoff, and
 the 3D viewer's slicer handoff are all verified by code + screenshots
 here — final proof is using them on the ThinkCentre.
+
+## v2.11.0
+- Smart local brain qwen3:4b (2.5 GB) auto-downloads in background if Ollama is running; used first when ready, free cloud brain covers until then. One brain, no key, no picker.

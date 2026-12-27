@@ -186,3 +186,5 @@ the repo secrets `SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`,
 `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` exist. Until SignPath approves
 the project and those secrets are added, builds stay unsigned and
 nothing breaks.
+
+Brain: one built-in brain, no API key. If Ollama is running, qwen3:4b downloads in background (2.5 GB) for fast local answers.

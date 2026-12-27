@@ -1713,7 +1713,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     try {
       const st = await ollamaStatus();
       const names = (st.models || []).map(m => m.name);
-      const fastOrder = ['qwen2.5:3b', 'llama3.2:3b', 'llama3.2:1b', 'qwen2.5:7b', 'llama3.1:8b'];
+      const fastOrder = ['qwen3:4b', 'qwen2.5:3b', 'llama3.2:3b', 'llama3.2:1b', 'qwen2.5:7b', 'llama3.1:8b'];
       localModel = fastOrder.find(m => names.includes(m)) || '';
       if (!localModel && cfg.provider === 'local' && names.includes(cfg.localModel)) localModel = cfg.localModel;
       if (!localModel && names.length) localModel = names[0];
@@ -2122,6 +2122,7 @@ const OLLAMA_SITE = 'https://ollama' + '.com';
 const LOCAL_BRAINS = [
   { id: 'llama3.2:1b', label: 'Small', sizeGb: 1.3, ramGb: 4, note: 'Fastest. Best for a weak PC.' },
   { id: 'llama3.2:3b', label: 'Small+', sizeGb: 2.0, ramGb: 6, note: 'Smarter, still light.' },
+  { id: 'qwen3:4b', label: 'Qwen3 4B', sizeGb: 2.5, ramGb: 8, note: 'Smart small brain, auto-downloads.' },
   { id: 'qwen2.5:3b', label: 'Small+ (Qwen)', sizeGb: 1.9, ramGb: 6, note: 'Good at coding help.' },
   { id: 'llama3.1:8b', label: 'Medium', sizeGb: 4.9, ramGb: 10, note: 'Much smarter. Needs a stronger PC.' },
   { id: 'qwen2.5:14b', label: 'Big', sizeGb: 9.0, ramGb: 16, note: 'Strong brain. Slow without a graphics card.' },
@@ -2165,6 +2166,27 @@ async function ollamaStatus() {
     ramGb: Math.round(os.totalmem() / 1073741824),
     selected: cfg.localModel, provider: cfg.provider, brains: LOCAL_BRAINS };
 }
+let ollamaPulling = '';
+
+// v2.11: auto-download qwen3:4b (2.5GB) in background, staggered 45s
+// after open so voice/listening setup finishes first (fan/freeze).
+let autoBrainTried=false;
+async function autoLocalBrain(){
+  if(autoBrainTried||ollamaPulling) return; autoBrainTried=true;
+  try{
+    const st=await ollamaStatus();
+    if(!st.running) return; // Ollama not running: free cloud brain covers, no install push
+    if(st.models.some(m=>m.name==='qwen3:4b'||m.name.startsWith('qwen3:4b'))) return;
+    if(st.freeGb!=null && st.freeGb<5) return;
+    if(st.ramGb<8) return;
+    ollamaPulling='qwen3:4b';
+    notifyAction('Downloading smart brain in background (2.5 GB) — keep talking, I still answer.');
+    const res=await fetch('http://localhost:11434/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:4b',stream:false})});
+    if(res.ok){ const cfg=loadConfig(); cfg.localModel='qwen3:4b'; saveConfig(cfg); notifyAction('Smart brain ready.'); }
+  }catch(e){} finally{ if(ollamaPulling==='qwen3:4b') ollamaPulling=''; }
+}
+setTimeout(()=>{ autoLocalBrain(); },45000);
+
 ipcMain.handle('jarvis:ollama-status', async () => ollamaStatus());
 ipcMain.handle('jarvis:ollama-install', async () => {
   const st = await ollamaStatus();
@@ -2188,7 +2210,6 @@ ipcMain.handle('jarvis:ollama-install', async () => {
   await shell.openExternal(OLLAMA_SITE + '/download');
   return { ok: false, message: 'Automatic install did not finish, so I opened the official free Ollama download page. Install it, then open Jarvis again.' };
 });
-let ollamaPulling = '';
 ipcMain.handle('jarvis:ollama-pull', async (_e, modelId) => {
   const brain = LOCAL_BRAINS.find(b => b.id === String(modelId || ''));
   if (!brain) return { ok: false, message: 'Unknown brain size.' };
