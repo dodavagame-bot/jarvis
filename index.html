@@ -289,7 +289,8 @@
     border-left: 1px solid rgba(var(--acc),.35);
     box-shadow: -18px 0 50px rgba(0,0,0,.7);
     transform: translateX(105%); transition: transform .32s ease;
-    overflow-y: auto; padding: 22px 22px 30px;
+    overflow-y: auto; padding: 0;
+    pointer-events: auto; -webkit-app-region: no-drag;
     box-sizing: border-box;
     -webkit-user-select: text; user-select: text;
   }
@@ -340,10 +341,25 @@
   .switch input:checked + .slider { background: rgba(var(--acc),.65); }
   .switch input:checked + .slider:before { transform: translateX(19px); background: #fff; }
   input[type="range"] { width: 100%; accent-color: rgb(var(--acc)); }
+  /* v2.4.2 fix: header sticks to the top while Settings scrolls, so
+     the X is always visible and clickable (before, it scrolled away
+     with the page and Settings could not be closed). */
+  #settingsHead {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(8,5,9,.98);
+    padding: 20px 22px 2px;
+    border-bottom: 1px solid rgba(var(--acc),.18);
+    pointer-events: auto; -webkit-app-region: no-drag;
+  }
+  #settingsBody { padding: 4px 22px 30px; }
   #settingsClose {
-    position: absolute; top: 14px; right: 16px;
-    background: none; border: none; color: rgba(255,255,255,.6);
-    font-size: 20px; cursor: pointer; padding: 4px 8px;
+    position: absolute; top: 12px; right: 14px; z-index: 51;
+    width: 38px; height: 38px;
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.22); border-radius: 8px;
+    color: rgba(255,255,255,.85);
+    font-size: 22px; line-height: 1; cursor: pointer; padding: 0;
+    pointer-events: auto; -webkit-app-region: no-drag;
   }
   #settingsClose:hover { color: #fff; }
   /* v2.4: no visible white scrollbar anywhere — scrolling still works */
@@ -449,9 +465,12 @@
 
   <!-- ======================= SETTINGS ======================= -->
   <div id="settings">
-    <button id="settingsClose" type="button" title="Close">&times;</button>
-    <h1>Jarvis</h1>
-    <div class="sub">Settings — everything is saved on this PC only.</div>
+    <div id="settingsHead">
+      <button id="settingsClose" type="button" title="Close settings">&times;</button>
+      <h1>Jarvis</h1>
+      <div class="sub">Settings — everything is saved on this PC only. Tap &times; or press Esc to close.</div>
+    </div>
+    <div id="settingsBody">
 
     <h2>AI Brain</h2>
     <label for="provSelect">Choose the AI Jarvis uses:</label>
@@ -525,6 +544,27 @@
       message alerts in the background are not part of this — the apps
       only allow that through their own developer systems.</div>
 
+    <h2>Jarvis Phone Number</h2>
+    <div class="hint">Honest answer: a real phone number for Jarvis
+      costs money every month. There is no free real number. The free
+      way is Google Voice: Google gives you a free US number. You sign
+      in yourself and pick the number — Jarvis never sees your
+      password.</div>
+    <div class="btnRow">
+      <button id="btnGoogleVoice" type="button" class="jbtn">Get a free Google Voice number</button>
+    </div>
+    <label for="jarvisPhoneInput">Your Google Voice number (save it here)</label>
+    <input id="jarvisPhoneInput" type="text" placeholder="e.g. 813-555-0123" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSavePhone" type="button" class="jbtn primary">Save number</button>
+      <button id="btnCallMe" type="button" class="jbtn">Call me</button>
+    </div>
+    <div class="miniResult" id="phoneResult"></div>
+    <div class="hint">Say "call me" and Jarvis opens Google Voice ready
+      to call your phone — you tap the call button. Honest limit:
+      Jarvis cannot answer phone calls by himself, and he cannot call
+      without you. The number is saved on this PC only.</div>
+
     <h2>Friends Talk</h2>
     <label for="friendUsernameInput">Your username (only share it with friends)</label>
     <input id="friendUsernameInput" type="text" placeholder="your-name-123abc" autocomplete="off" spellcheck="false">
@@ -566,7 +606,39 @@
       say "open camera". If you plug in a new camera, tap Refresh.</div>
 
     <h2>Voice</h2>
-    <label for="voiceSelect">Speaking voice</label>
+    <label for="voiceProviderSelect">Voice type</label>
+    <select id="voiceProviderSelect">
+      <option value="builtin">Built-in Windows voice (free, no key)</option>
+      <option value="elevenlabs">ElevenLabs human voice (free key, sounds real)</option>
+    </select>
+    <div id="elevenBlock" hidden>
+      <label for="elevenVoiceSelect">Human voice</label>
+      <select id="elevenVoiceSelect">
+        <option value="pNInz6obpgDQGcFmaJgB">Adam — deep man (Jarvis-like)</option>
+        <option value="ErXwobaYiN019PkySvjV">Antoni — warm man</option>
+        <option value="TxGEqnHWrfWFTfGW9XjX">Josh — young man</option>
+        <option value="VR6AewLTigWG4xSOukaG">Arnold — strong man</option>
+        <option value="yoZ06aMxZJJ28mfd3POQ">Sam — calm man</option>
+        <option value="21m00Tcm4TlvDq8ikWAM">Rachel — calm woman</option>
+        <option value="EXAVITQu4vr4xnSDxMaL">Bella — soft woman</option>
+        <option value="MF3mGyEYCl7XYWbV9V6O">Elli — young woman</option>
+      </select>
+      <label for="elevenKeyInput">ElevenLabs API key</label>
+      <input id="elevenKeyInput" type="password" placeholder="Paste your ElevenLabs API key here" autocomplete="off">
+      <div class="btnRow">
+        <button id="btnSaveElevenKey" type="button" class="jbtn primary">Save voice key</button>
+        <button id="btnGetElevenKey" type="button" class="jbtn">Get a free ElevenLabs key</button>
+      </div>
+      <div class="miniResult" id="elevenResult"></div>
+      <div class="hint">This is the real-human voice. Make a free
+        ElevenLabs account, copy your API key, paste it here. The free
+        plan gives about 10 minutes of talking every month — when it
+        runs out, Jarvis honestly falls back to the built-in voice
+        until next month. Your key is encrypted on this PC only, like
+        the brain key. Pick a voice and Jarvis speaks a sample right
+        away so you can hear it.</div>
+    </div>
+    <label for="voiceSelect">Built-in speaking voice</label>
     <select id="voiceSelect"></select>
     <label for="rateRange">Speed: <span id="rateVal">0.98</span></label>
     <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="0.98">
@@ -612,11 +684,54 @@
       is no honest link to use — the note above still helps Jarvis know what
       you have.</div>
     <div class="btnRow">
-      <button id="btnQuest" type="button" class="jbtn">Open Meta Quest app</button>
+      <button id="btnQuest" type="button" class="jbtn">Open Meta Horizon / Quest app</button>
     </div>
-    <div class="hint">Opens the Meta Quest PC app for your Quest 3S if it is
-      installed (Link / casting). Jarvis can also list the devices on your
-      network — ask "what's on my network".</div>
+    <div class="hint">Opens the Meta Horizon / Meta Quest PC app for
+      your Quest 3S if it is installed (Link / casting). Say "open
+      Meta", "open Meta Horizon" or "open Meta Quest". If it is not
+      installed, Jarvis opens the free download page instead. Jarvis
+      can also list the devices on your network — ask "what's on my
+      network".</div>
+    <label>Flipper Zero</label>
+    <div class="btnRow">
+      <button id="btnConnectFlipper" type="button" class="jbtn primary">Connect Flipper Zero</button>
+    </div>
+    <div class="miniResult" id="flipperResult"></div>
+    <div class="hint">Opens qFlipper (the official Flipper app) and
+      checks if your Flipper is plugged in by USB. If qFlipper is not
+      on this PC, Jarvis asks you Yes/No first — he never installs
+      anything without your Yes. Installing is free.</div>
+    <label>LED light via Flipper Zero (infrared remote)</label>
+    <div class="hint">For an LED light with only an IR remote (no app,
+      no website): your Flipper Zero can copy the remote and Jarvis
+      can press the buttons for you.
+      <br>1. On the Flipper: Infrared → Learn New Remote. Point your
+      LED remote at the Flipper and press its buttons (Power, colors).
+      Save the remote.
+      <br>2. Plug the Flipper into this PC with a USB cable.
+      <br>3. Say "turn LED on", "LED red", "brighter" — or tap below.
+      The preset buttons use common LED-strip codes; different brands
+      use different codes, so if a preset does nothing, the
+      learn-remote way above is the reliable one.</div>
+    <div class="btnRow">
+      <button type="button" class="jbtn" data-led="on">LED On</button>
+      <button type="button" class="jbtn" data-led="off">LED Off</button>
+      <button type="button" class="jbtn" data-led="red">Red</button>
+      <button type="button" class="jbtn" data-led="green">Green</button>
+      <button type="button" class="jbtn" data-led="blue">Blue</button>
+      <button type="button" class="jbtn" data-led="white">White</button>
+      <button type="button" class="jbtn" data-led="bright">Bright +</button>
+      <button type="button" class="jbtn" data-led="dim">Bright −</button>
+    </div>
+    <label for="ledRemoteInput">Saved Flipper remote name (optional, from Learn New Remote)</label>
+    <input id="ledRemoteInput" type="text" placeholder="e.g. Led_light" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSaveLedRemote" type="button" class="jbtn primary">Save remote name</button>
+    </div>
+    <div class="miniResult" id="ledResult"></div>
+    <div class="hint">Jarvis only sends your own LED remote's infrared
+      signals through your Flipper. Point the Flipper at the LED
+      light, like a remote.</div>
 
     <h2>Building</h2>
     <label for="folderInput">Folder where Jarvis builds projects</label>
@@ -680,8 +795,9 @@
       start with their own empty memory.</div>
 
     <h2>Keys</h2>
-    <div class="hint">Esc — leave full screen / quit &nbsp;•&nbsp; F11 — full screen
+    <div class="hint">Esc — close Settings first, then leave full screen / quit &nbsp;•&nbsp; F11 — full screen
       &nbsp;•&nbsp; 1/2/3/4 — demo the ring states (idle / listening / thinking / talking)</div>
+    </div>
   </div>
 
   <!-- ======================= MEMORY VIEWER ======================= -->

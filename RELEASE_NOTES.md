@@ -1,3 +1,68 @@
+# Jarvis v2.4.2 — Release Notes
+
+Settings X fixed, Meta Horizon opens, real human voice option, honest
+phone-number section, LED light through Flipper Zero, and a Connect
+Flipper Zero button that asks before installing qFlipper.
+
+## NEW in v2.4.2
+
+### Settings X fixed
+- The X button used to scroll away with the Settings page, so after
+  scrolling down you could not close Settings and had to quit the
+  app. Now the Settings header sticks to the top — the X is always
+  visible and clickable. Esc also closes Settings first, and the
+  gear button toggles it.
+
+### Open Meta Horizon / Meta Quest
+- Say "open Meta", "open Meta Horizon" or "open Meta Quest". Jarvis
+  searches the Meta Horizon, Meta Quest and Oculus install folders,
+  Start Menu shortcuts, and the Windows app registry.
+- If the app is not installed, Jarvis honestly says so and opens the
+  free download page (meta.com/quest/setup).
+
+### Real human voice (Settings → Voice)
+- New Voice type choice: Built-in Windows voice, or ElevenLabs human
+  voice. Pick a human voice (Adam is deep and Jarvis-like) and Jarvis
+  speaks a sample right away.
+- Get a free ElevenLabs key, paste it in Settings — it is encrypted
+  on this PC only, like the brain key. Free plan is about 10 minutes
+  of talking a month; when it runs out Jarvis honestly falls back to
+  the built-in voice. No key is ever put in the app files.
+- Built-in voice auto-pick now also prefers the Microsoft Natural
+  voices (Aria / Jenny / Guy / Andrew / Brian / Emma).
+
+### Jarvis Phone Number (Settings)
+- Honest: a real phone number costs money every month; there is no
+  free real number. The free way is Google Voice — button opens
+  voice.google.com, you sign in yourself and pick a free US number.
+- Save the number in Settings, then say "call me": Google Voice
+  opens ready to call your phone and you tap the call button.
+  Jarvis cannot answer calls by himself and cannot call without you.
+
+### LED light via Flipper Zero (Settings → Devices)
+- For an LED light with only an IR remote: on the Flipper do
+  Infrared → Learn New Remote and press your remote buttons, plug
+  the Flipper into the PC by USB, then say "turn LED on", "LED red",
+  "brighter" — or tap the preset buttons in Settings.
+- Presets use common LED-strip infrared codes sent through the
+  Flipper. Brands differ, so a preset may do nothing; the
+  learn-remote way is the reliable one. Jarvis says honestly if the
+  Flipper is not plugged in. Only your own LED remote signals.
+
+### Connect Flipper Zero button (Settings → Devices)
+- Checks if qFlipper is installed and if your Flipper is plugged in.
+  Installed: opens qFlipper and reports USB status.
+- Not installed: Jarvis asks Yes/No first — nothing installs without
+  your Yes. On Yes he installs qFlipper free in the background
+  (winget, or the official Flipper download), shows progress, then
+  opens it. Honest error card if it fails.
+
+### Honest testing note
+- Code-checked (syntax, wiring, no password boxes except API keys).
+  NOT yet tested on a real Windows PC: ElevenLabs voice with a real
+  key, Meta Horizon launch, Flipper serial IR to a real LED light,
+  and the qFlipper install. Please test and report what breaks.
+
 # Jarvis v2.4.1 — Release Notes
 
 Connections now really connect inside Jarvis, you hear each voice when

@@ -55,5 +55,15 @@ contextBridge.exposeInMainWorld('jarvis', {
   // ---- v2.4 ----
   saveAutoListen: on => ipcRenderer.invoke('jarvis:save-auto-listen', !!on),
   saveFriends: f => ipcRenderer.invoke('jarvis:save-friends', f),
-  flipperStatus: () => ipcRenderer.invoke('jarvis:flipper-status')
+  flipperStatus: () => ipcRenderer.invoke('jarvis:flipper-status'),
+  // ---- v2.4.2 ----
+  saveElevenKey: key => ipcRenderer.invoke('jarvis:save-eleven-key', key),
+  openElevenKeyPage: () => ipcRenderer.invoke('jarvis:open-eleven-key-page'),
+  ttsEleven: text => ipcRenderer.invoke('jarvis:tts-eleven', text),
+  savePhone: number => ipcRenderer.invoke('jarvis:save-phone', number),
+  openGoogleVoice: () => ipcRenderer.invoke('jarvis:open-google-voice'),
+  callMe: () => ipcRenderer.invoke('jarvis:call-me'),
+  saveLedRemote: name => ipcRenderer.invoke('jarvis:save-led-remote', name),
+  ledFlipper: action => ipcRenderer.invoke('jarvis:led-flipper', action),
+  connectFlipper: () => ipcRenderer.invoke('jarvis:connect-flipper')
 });

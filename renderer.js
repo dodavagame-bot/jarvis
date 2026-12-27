@@ -67,7 +67,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 0.98, pitch: 1.0 };
+  var voiceCfg = { name: '', rate: 0.98, pitch: 1.0, provider: 'builtin', elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
   var selectedCameraId = ''; // v2.4.1 camera picker ('' = default)
 
   // info-panel + mini-mode animation state
@@ -607,6 +607,9 @@
     'Microsoft Aria Online (Natural)',
     'Microsoft Jenny Online (Natural)',
     'Microsoft Guy Online (Natural)',
+    'Microsoft Andrew Online (Natural)',
+    'Microsoft Brian Online (Natural)',
+    'Microsoft Emma Online (Natural)',
     'Google US English',
     'Microsoft Aria',
     'Microsoft Jenny',
@@ -629,6 +632,8 @@
         if (voices[i].name.indexOf(VOICE_PRIORITY[p]) >= 0) return voices[i];
       }
     }
+    // any other "Natural" voice beats the robotic defaults
+    for (i = 0; i < voices.length; i++) if (/natural/i.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
     for (i = 0; i < voices.length; i++) if (/^en[-_]US/i.test(voices[i].lang || '')) return voices[i];
     for (i = 0; i < voices.length; i++) if (/^en/i.test(voices[i].lang || '')) return voices[i];
     return voices[0];
@@ -691,12 +696,58 @@
   }
 
   var speakToken = 0;
-  function speak(text, done) {
+  var elevenAudio = null;
+  function stopElevenAudio() {
+    if (elevenAudio) { try { elevenAudio.pause(); } catch (e) { /* ignore */ } elevenAudio = null; }
+  }
+  function speak(text, done, forceBuiltin) {
     var finish = function () { if (done) done(); };
     var clean = sanitizeForSpeech(text);
     if (!clean) { finish(); return; }
     speaking = true;
     var my = ++speakToken;
+    stopElevenAudio();
+    // v2.4.2 human voice: ElevenLabs when selected. Any failure falls
+    // back to the built-in voice with an honest card — never silence.
+    if (!forceBuiltin && voiceCfg.provider === 'elevenlabs' && API && API.ttsEleven) {
+      if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+      window.jarvisState.set('thinking');
+      API.ttsEleven(clean).then(function (res) {
+        if (my !== speakToken) return;
+        if (res && res.ok && res.base64) {
+          var audio = new Audio('data:audio/mpeg;base64,' + res.base64);
+          elevenAudio = audio;
+          audio.onplay = function () { if (my === speakToken) window.jarvisState.set('talking'); };
+          var ended = false;
+          var endOnce = function () {
+            if (ended || my !== speakToken) return;
+            ended = true;
+            speaking = false;
+            if (!busy) window.jarvisState.set('idle');
+            speechFinished();
+            finish();
+          };
+          audio.onended = endOnce;
+          audio.onerror = function () {
+            if (my !== speakToken) return;
+            showReply('The human voice audio would not play, so I used the built-in voice.', 'Voice');
+            speak(clean, done, true);
+          };
+          audio.play().catch(function () {
+            if (my !== speakToken) return;
+            speak(clean, done, true);
+          });
+        } else {
+          showReply(((res && res.message) || 'The human voice failed.') + ' Using the built-in voice for now.', 'Voice');
+          speak(clean, done, true);
+        }
+      }).catch(function () {
+        if (my !== speakToken) return;
+        showReply('The human voice could not connect. Using the built-in voice for now.', 'Voice');
+        speak(clean, done, true);
+      });
+      return;
+    }
     if ('speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -1524,6 +1575,52 @@
       speak('I will remember that' + addr() + '.');
       return;
     }
+    // v2.4.2 phone: "call me" / "call my phone" / Google Voice.
+    // (Before the name saver, so "call my phone" is not saved as a name.)
+    if (/^call me( on my phone)?[.!]?$/i.test(text) || /\bcall my phone\b/i.test(text)) {
+      if (API && API.callMe) {
+        API.callMe().then(function (res) {
+          var m = (res && res.message) || 'Done' + addr() + '.';
+          showReply(m, 'Phone'); speak(m);
+        }).catch(function () { speak('Google Voice could not be opened' + addr() + '.'); });
+      } else speak('Calling is not available in this preview' + addr() + '.');
+      return;
+    }
+    if (/\b(open|launch|start)\b[^.]*\bgoogle voice\b/i.test(text)) {
+      if (API && API.openGoogleVoice) {
+        API.openGoogleVoice().then(function (res) {
+          var m = (res && res.message) || 'Google Voice is open' + addr() + '.';
+          showReply(m, 'Phone'); speak(m);
+        }).catch(function () { speak('Google Voice could not be opened' + addr() + '.'); });
+      }
+      return;
+    }
+    // v2.4.2 LED via Flipper IR: "turn LED on/off", "LED red",
+    // "brighter/dimmer" (only when LED/light is mentioned, or bare
+    // brighter/dimmer which almost always means the light).
+    var ledAction = null;
+    if (/\b(led|light)\b/i.test(text)) {
+      if (/\b(off|turn off|shut off)\b/i.test(text)) ledAction = 'off';
+      else if (/\b(on|turn on)\b/i.test(text)) ledAction = 'on';
+      else if (/\bred\b/i.test(text)) ledAction = 'red';
+      else if (/\bgreen\b/i.test(text)) ledAction = 'green';
+      else if (/\bblue\b/i.test(text)) ledAction = 'blue';
+      else if (/\bwhite\b/i.test(text)) ledAction = 'white';
+      else if (/\b(bright|brighter)\b/i.test(text)) ledAction = 'bright';
+      else if (/\b(dim|dimmer|darker)\b/i.test(text)) ledAction = 'dim';
+    } else if (/^\s*(brighter|dimmer)[.!]?\s*$/i.test(text)) {
+      ledAction = /brighter/i.test(text) ? 'bright' : 'dim';
+    }
+    if (ledAction) {
+      if (API && API.ledFlipper) {
+        showAction('Sending LED signal through Flipper…');
+        API.ledFlipper(ledAction).then(function (res) {
+          var m = (res && res.result) || 'Done' + addr() + '.';
+          showReply(m, 'LED light'); speak(m);
+        }).catch(function () { speak('The LED signal could not be sent' + addr() + '.'); });
+      } else speak('LED control is not available in this preview' + addr() + '.');
+      return;
+    }
     // auto-save a stated name
     var nameMatch = text.match(/\b(?:my name is|call me)\s+([A-Za-z][A-Za-z ]{0,40})/i);
     if (nameMatch && API) {
@@ -1541,13 +1638,13 @@
     // weather is answered locally (Open-Meteo) — no AI key needed
     if (isWeatherQuestion(text)) { answerWeather(text); return; }
 
-    // Meta Quest app (local — no AI key needed)
-    if (/\bmeta quest\b/i.test(text) && API && API.openQuest) {
+    // Meta Horizon / Meta Quest app (local — no AI key needed)
+    if (/\b(open|launch|start)\b[^.]*\b(meta|horizon|quest|oculus)\b/i.test(text) && API && API.openQuest) {
       API.openQuest().then(function (res) {
         var m = (res && res.message) || 'Done' + addr() + '.';
-        showReply(m, 'Meta Quest');
+        showReply(m, 'Meta Horizon');
         speak(m);
-      }).catch(function () { speak('The Meta Quest app could not be opened' + addr() + '.'); });
+      }).catch(function () { speak('The Meta Horizon app could not be opened' + addr() + '.'); });
       return;
     }
 
@@ -1976,8 +2073,24 @@
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
       rate: (s.voice && s.voice.rate) || 0.98,
-      pitch: (s.voice && s.voice.pitch == null ? 1.0 : s.voice.pitch)
+      pitch: (s.voice && s.voice.pitch == null ? 1.0 : s.voice.pitch),
+      provider: (s.voice && s.voice.provider) || 'builtin',
+      elevenVoiceId: (s.voice && s.voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB'
     };
+    var vpSel = document.getElementById('voiceProviderSelect');
+    if (vpSel) vpSel.value = voiceCfg.provider;
+    var evSel = document.getElementById('elevenVoiceSelect');
+    if (evSel) evSel.value = voiceCfg.elevenVoiceId;
+    var eBlock = document.getElementById('elevenBlock');
+    if (eBlock) eBlock.hidden = voiceCfg.provider !== 'elevenlabs';
+    var eKey = document.getElementById('elevenKeyInput');
+    if (eKey) eKey.placeholder = s.hasElevenKey
+      ? 'Voice key saved on this PC ✓ — paste a new one to replace it'
+      : 'Paste your ElevenLabs API key here';
+    var phoneEl = document.getElementById('jarvisPhoneInput');
+    if (phoneEl && document.activeElement !== phoneEl) phoneEl.value = s.phoneNumber || '';
+    var ledRemoteEl = document.getElementById('ledRemoteInput');
+    if (ledRemoteEl && document.activeElement !== ledRemoteEl) ledRemoteEl.value = s.ledRemote || '';
     if (cityInput && document.activeElement !== cityInput) {
       cityInput.value = s.city || 'Tampa';
     }
@@ -2065,6 +2178,14 @@
     }
   });
   document.getElementById('settingsClose').addEventListener('click', closeSettings);
+  // Esc closes Settings (main process asks closeSettingsIfOpen first;
+  // this keydown is the in-page backup).
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && settingsEl.classList.contains('open')) {
+      e.preventDefault();
+      closeSettings();
+    }
+  });
 
   provSelect.addEventListener('change', function () {
     testResult.textContent = '';
@@ -2353,12 +2474,19 @@
     // (selected voice + rate + pitch) — exactly what he will hear.
     speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice.');
   }
-  function saveVoiceFromUi() {
-    voiceCfg = {
+  function collectVoiceFromUi() {
+    var vp = document.getElementById('voiceProviderSelect');
+    var ev = document.getElementById('elevenVoiceSelect');
+    return {
       name: voiceSelect.value || '',
       rate: parseFloat(rateRange.value) || 0.98,
-      pitch: parseFloat(pitchRange.value) || 1.0
+      pitch: parseFloat(pitchRange.value) || 1.0,
+      provider: vp ? vp.value : (voiceCfg.provider || 'builtin'),
+      elevenVoiceId: ev ? ev.value : (voiceCfg.elevenVoiceId || 'pNInz6obpgDQGcFmaJgB')
     };
+  }
+  function saveVoiceFromUi() {
+    voiceCfg = collectVoiceFromUi();
     rateVal.textContent = voiceCfg.rate.toFixed(2);
     pitchVal.textContent = voiceCfg.pitch.toFixed(2);
     if (API) API.saveVoice(voiceCfg).then(applyState).catch(function () { /* ignore */ });
@@ -2372,11 +2500,7 @@
   // dragging (debounced, so it does not talk over itself).
   var voicePreviewTimer = null;
   function onVoiceSlider() {
-    voiceCfg = {
-      name: voiceSelect.value || '',
-      rate: parseFloat(rateRange.value) || 0.98,
-      pitch: parseFloat(pitchRange.value) || 1.0
-    };
+    voiceCfg = collectVoiceFromUi();
     rateVal.textContent = voiceCfg.rate.toFixed(2);
     pitchVal.textContent = voiceCfg.pitch.toFixed(2);
     clearTimeout(voicePreviewTimer);
@@ -2390,6 +2514,106 @@
   document.getElementById('btnVoiceTest').addEventListener('click', function () {
     saveVoiceFromUi();
     previewVoice();
+  });
+  // v2.4.2 human voice wiring: preview on every pick, both providers.
+  document.getElementById('voiceProviderSelect').addEventListener('change', function (e) {
+    document.getElementById('elevenBlock').hidden = e.target.value !== 'elevenlabs';
+    saveVoiceFromUi();
+    previewVoice();
+  });
+  document.getElementById('elevenVoiceSelect').addEventListener('change', function () {
+    saveVoiceFromUi();
+    previewVoice();
+  });
+  document.getElementById('btnSaveElevenKey').addEventListener('click', function () {
+    var input = document.getElementById('elevenKeyInput');
+    var result = document.getElementById('elevenResult');
+    var k = input.value.trim();
+    if (!k) { result.textContent = 'Paste your ElevenLabs key first, then Save.'; result.className = 'miniResult bad'; return; }
+    if (!API || !API.saveElevenKey) { result.textContent = 'Not available in preview.'; return; }
+    API.saveElevenKey(k).then(function (res) {
+      input.value = '';
+      if (res && res.state) applyState(res.state);
+      result.textContent = 'Voice key saved — encrypted on this PC. Testing the voice…';
+      result.className = 'miniResult ok';
+      saveVoiceFromUi();
+      previewVoice();
+    }).catch(function () {
+      result.textContent = 'Save failed.';
+      result.className = 'miniResult bad';
+    });
+  });
+  document.getElementById('btnGetElevenKey').addEventListener('click', function () {
+    if (API && API.openElevenKeyPage) API.openElevenKeyPage();
+  });
+  // v2.4.2 phone wiring
+  document.getElementById('btnGoogleVoice').addEventListener('click', function () {
+    if (API && API.openGoogleVoice) API.openGoogleVoice();
+  });
+  document.getElementById('btnSavePhone').addEventListener('click', function () {
+    var input = document.getElementById('jarvisPhoneInput');
+    var result = document.getElementById('phoneResult');
+    if (!API || !API.savePhone) { result.textContent = 'Not available in preview.'; return; }
+    API.savePhone(input.value.trim()).then(function (s) {
+      if (s) applyState(s);
+      result.textContent = input.value.trim()
+        ? 'Number saved on this PC. Say "call me" anytime.'
+        : 'Number cleared.';
+      result.className = 'miniResult ok';
+    }).catch(function () { result.textContent = 'Save failed.'; result.className = 'miniResult bad'; });
+  });
+  document.getElementById('btnCallMe').addEventListener('click', function () {
+    if (API && API.callMe) {
+      API.callMe().then(function (res) {
+        var result = document.getElementById('phoneResult');
+        result.textContent = (res && res.message) || '';
+        result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+      }).catch(function () { /* ignore */ });
+    }
+  });
+  // v2.4.2 LED via Flipper + Connect Flipper Zero wiring
+  document.querySelectorAll('[data-led]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var result = document.getElementById('ledResult');
+      var action = b.getAttribute('data-led');
+      if (!API || !API.ledFlipper) { result.textContent = 'Not available in preview.'; return; }
+      result.textContent = 'Sending through Flipper…';
+      result.className = 'miniResult';
+      API.ledFlipper(action).then(function (res) {
+        result.textContent = (res && res.result) || 'Done.';
+        result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+      }).catch(function () {
+        result.textContent = 'The LED signal could not be sent.';
+        result.className = 'miniResult bad';
+      });
+    });
+  });
+  document.getElementById('btnSaveLedRemote').addEventListener('click', function () {
+    var input = document.getElementById('ledRemoteInput');
+    var result = document.getElementById('ledResult');
+    if (!API || !API.saveLedRemote) { result.textContent = 'Not available in preview.'; return; }
+    API.saveLedRemote(input.value.trim()).then(function (s) {
+      if (s) applyState(s);
+      result.textContent = 'Remote name saved on this PC.';
+      result.className = 'miniResult ok';
+    }).catch(function () { result.textContent = 'Save failed.'; result.className = 'miniResult bad'; });
+  });
+  document.getElementById('btnConnectFlipper').addEventListener('click', function () {
+    var result = document.getElementById('flipperResult');
+    if (!API || !API.connectFlipper) { result.textContent = 'Not available in preview.'; return; }
+    result.textContent = 'Checking for qFlipper and your Flipper…';
+    result.className = 'miniResult';
+    showAction('Connecting Flipper Zero…');
+    API.connectFlipper().then(function (res) {
+      var m = (res && res.result) || 'Done.';
+      result.textContent = m;
+      result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
+      showReply(m, 'Flipper Zero');
+      speak(m);
+    }).catch(function () {
+      result.textContent = 'Could not check the Flipper.';
+      result.className = 'miniResult bad';
+    });
   });
 
   function savePermsFromUi() {
@@ -2504,6 +2728,11 @@
       ], { holdMs: 30000 });
     },
     openSettings: openSettings,
+    closeSettingsIfOpen: function () {
+      if (!settingsEl.classList.contains('open')) return false;
+      closeSettings();
+      return true;
+    },
     askJarvis: askJarvis,
     showWizard: showWizard,
     showViewerSample: function (style) {

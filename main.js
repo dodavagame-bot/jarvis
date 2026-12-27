@@ -65,7 +65,7 @@ function writeJson(file, obj) {
 const DEFAULT_CONFIG = {
   provider: 'gemini',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
-  voice: { name: '', rate: 0.98, pitch: 1.0 },
+  voice: { name: '', rate: 0.98, pitch: 1.0, provider: 'builtin', elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
   // v2.1: Dodava's direct instruction — "I give him permission for
   // everything." All toggles start ON (still switchable in Settings).
   perms: { control: true, camera: true, apps: true, system: true, devices: true },
@@ -93,7 +93,11 @@ const DEFAULT_CONFIG = {
   // partition on this PC — never a password in config), and the
   // chosen camera deviceId ('' = Windows default camera).
   connections: {},
-  cameraId: ''
+  cameraId: '',
+  // v2.4.2: Google Voice number he saved (display/open only — Jarvis
+  // cannot answer calls), and the Flipper learned-remote name for LED.
+  phoneNumber: '',
+  ledRemote: ''
 };
 
 let permMigrationDone = false;
@@ -127,7 +131,9 @@ function loadConfig() {
       for (const k of Object.keys(raw)) if (raw[k]) out[k] = true;
       return out;
     })(),
-    cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : ''
+    cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : '',
+    phoneNumber: typeof cfg.phoneNumber === 'string' ? cfg.phoneNumber.slice(0, 30) : '',
+    ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : ''
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
@@ -267,6 +273,9 @@ function publicState() {
     friends: cfg.friends,
     connections: cfg.connections,
     cameraId: cfg.cameraId,
+    hasElevenKey: !!decryptKey(cfg.keys.elevenlabs),
+    phoneNumber: cfg.phoneNumber,
+    ledRemote: cfg.ledRemote,
     briefing: briefingForRenderer
   };
 }
@@ -647,10 +656,135 @@ ipcMain.handle('jarvis:save-voice', (_e, voice) => {
   cfg.voice = {
     name: String((voice && voice.name) || ''),
     rate: Math.min(1.5, Math.max(0.6, Number(voice && voice.rate) || 0.98)),
-    pitch: Math.min(1.4, Math.max(0.5, Number(voice && voice.pitch) || 1.0))
+    pitch: Math.min(1.4, Math.max(0.5, Number(voice && voice.pitch) || 1.0)),
+    provider: voice && voice.provider === 'elevenlabs' ? 'elevenlabs' : 'builtin',
+    elevenVoiceId: String((voice && voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB').slice(0, 60)
   };
   saveConfig(cfg);
   return publicState();
+});
+
+// ---- v2.4.2 human voice (ElevenLabs) ----
+// The built-in Windows voice sounds robotic to him. ElevenLabs gives a
+// real human voice; free tier is about 10 minutes/month. His key is
+// encrypted with safeStorage like the brain keys, per-PC userData only,
+// and never crosses to the renderer. On any failure the renderer falls
+// back to the built-in voice and says so honestly.
+const ELEVEN_VOICES = [
+  'pNInz6obpgDQGcFmaJgB', 'ErXwobaYiN019PkySvjV', 'TxGEqnHWrfWFTfGW9XjX',
+  'VR6AewLTigWG4xSOukaG', 'yoZ06aMxZJJ28mfd3POQ', '21m00Tcm4TlvDq8ikWAM',
+  'EXAVITQu4vr4xnSDxMaL', 'MF3mGyEYCl7XYWbV9V6O'
+];
+ipcMain.handle('jarvis:save-eleven-key', (_e, key) => {
+  const cfg = loadConfig();
+  const k = String(key || '').trim();
+  if (k) cfg.keys.elevenlabs = encryptKey(k);
+  else delete cfg.keys.elevenlabs;
+  saveConfig(cfg);
+  return { ok: true, state: publicState() };
+});
+ipcMain.handle('jarvis:open-eleven-key-page', () => {
+  shell.openExternal('https://elevenlabs.io/app/settings/api-keys');
+  return { ok: true };
+});
+ipcMain.handle('jarvis:tts-eleven', async (_e, text) => {
+  const cfg = loadConfig();
+  const key = decryptKey(cfg.keys.elevenlabs);
+  if (!key) return { ok: false, message: 'No ElevenLabs key saved yet — add your free key in Settings, Voice.' };
+  const voiceId = ELEVEN_VOICES.indexOf(cfg.voice.elevenVoiceId) >= 0
+    ? cfg.voice.elevenVoiceId : ELEVEN_VOICES[0];
+  const clean = String(text || '').slice(0, 1200);
+  if (!clean) return { ok: false, message: 'Nothing to say.' };
+  const speed = Math.min(1.2, Math.max(0.7, Number(cfg.voice.rate) || 0.98));
+  const body = JSON.stringify({
+    text: clean,
+    model_id: 'eleven_flash_v2_5',
+    voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: speed }
+  });
+  return new Promise(resolve => {
+    const https = require('https');
+    const req = https.request({
+      hostname: 'api.elevenlabs.io',
+      path: '/v1/text-to-speech/' + voiceId + '?output_format=mp3_44100_128',
+      method: 'POST',
+      headers: {
+        'xi-api-key': key,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body)
+      },
+      timeout: 30000
+    }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        if (res.statusCode === 200 && buf.length > 500) {
+          resolve({ ok: true, base64: buf.toString('base64') });
+          return;
+        }
+        let msg = 'ElevenLabs voice failed (HTTP ' + res.statusCode + ').';
+        if (res.statusCode === 401) msg = 'ElevenLabs says the voice key is wrong. Check the key in Settings, Voice.';
+        else if (res.statusCode === 429 || res.statusCode === 402) msg = 'Your free ElevenLabs minutes are finished for this month. Jarvis will use the built-in voice until they come back.';
+        resolve({ ok: false, message: msg });
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, message: 'ElevenLabs voice timed out — check the internet.' }); });
+    req.on('error', e => resolve({ ok: false, message: 'ElevenLabs voice could not connect: ' + e.message }));
+    req.write(body);
+    req.end();
+  });
+});
+
+// ---- v2.4.2 Jarvis phone number (Google Voice, honest) ----
+ipcMain.handle('jarvis:save-phone', (_e, number) => {
+  const cfg = loadConfig();
+  cfg.phoneNumber = String(number || '').trim().slice(0, 30);
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:open-google-voice', () => {
+  shell.openExternal('https://voice.google.com');
+  return { ok: true, message: 'Opened Google Voice. Sign in yourself and pick your free number, then save it in Settings.' };
+});
+ipcMain.handle('jarvis:call-me', () => {
+  const cfg = loadConfig();
+  const digits = String(cfg.phoneNumber || '').replace(/\D/g, '');
+  if (digits.length < 7) {
+    shell.openExternal('https://voice.google.com');
+    return { ok: false, message: 'No phone number saved yet. I opened Google Voice — get your free number there, then save it in Settings, Jarvis Phone Number.' };
+  }
+  const intl = digits.length === 10 ? '1' + digits : digits;
+  shell.openExternal('https://voice.google.com/u/0/calls?a=nc,%2B' + intl);
+  return { ok: true, message: 'Google Voice is open, ready to call ' + cfg.phoneNumber + '. Tap the call button there — Jarvis cannot place or answer calls by himself.' };
+});
+
+// ---- v2.4.2 LED via Flipper + Connect Flipper Zero ----
+ipcMain.handle('jarvis:save-led-remote', (_e, name) => {
+  const cfg = loadConfig();
+  cfg.ledRemote = String(name || '').trim().slice(0, 80);
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:led-flipper', async (_e, action) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.devices) return { ok: false, result: 'Home devices permission is off — turn it on in Settings.' };
+  notifyAction('Sending LED signal through Flipper…');
+  return control.ledViaFlipper(String(action || ''), cfg.ledRemote);
+});
+ipcMain.handle('jarvis:connect-flipper', async () => {
+  const r = await control.connectFlipper();
+  if (r.installed) return r;
+  // His rule: ask before installing. No Yes = nothing installs.
+  const yes = await askConfirm(
+    'qFlipper is not on this PC.\n\nDownload and install it free?\n\n' +
+    'qFlipper is the official Flipper Zero app. Jarvis installs it ' +
+    'in the background and opens it when done.');
+  if (!yes) {
+    return { ok: false, installed: false, result: 'Okay — nothing was installed. Tap Connect Flipper Zero again if you change your mind.' };
+  }
+  notifyAction('Installing qFlipper free…');
+  const inst = await control.installQFlipper(m => notifyAction(m));
+  return { ok: inst.ok, installed: inst.ok, result: inst.result };
 });
 
 ipcMain.handle('jarvis:set-city', (_e, city) => {
@@ -918,6 +1052,14 @@ ipcMain.handle('jarvis:open', async (_e, target) => {
   const key = t.toLowerCase().replace(/[.!\s]+$/, '');
   // Connected services open inside Jarvis (their own signed-in
   // window); not connected yet opens the Connect login flow instead.
+  if (['meta', 'meta horizon', 'meta quest', 'meta horizon link', 'horizon', 'quest', 'oculus', 'meta app'].indexOf(key) >= 0) {
+    const r = await control.openQuest();
+    return { result: r.result };
+  }
+  if (key === 'google voice') {
+    shell.openExternal('https://voice.google.com');
+    return { result: 'Opened Google Voice in the browser.' };
+  }
   const svcSite = SERVICE_ALIASES[key];
   if (svcSite) {
     const was = isConnected(svcSite);
@@ -1411,9 +1553,24 @@ function createWindow() {
       win.setFullScreen(!win.isFullScreen());
       event.preventDefault();
     } else if (input.key === 'Escape') {
-      if (win.isFullScreen()) win.setFullScreen(false);
-      else app.quit();
       event.preventDefault();
+      // v2.4.2: Esc closes Settings first (he got stuck in Settings
+      // and had to quit the app). Only if Settings is not open does
+      // Esc leave full screen / quit, like before.
+      win.webContents.executeJavaScript(
+        'window.jarvisDebug && window.jarvisDebug.closeSettingsIfOpen ? window.jarvisDebug.closeSettingsIfOpen() : false'
+      ).then(closed => {
+        if (closed) return;
+        if (win && !win.isDestroyed()) {
+          if (win.isFullScreen()) win.setFullScreen(false);
+          else app.quit();
+        }
+      }).catch(() => {
+        if (win && !win.isDestroyed()) {
+          if (win.isFullScreen()) win.setFullScreen(false);
+          else app.quit();
+        }
+      });
     }
   });
 

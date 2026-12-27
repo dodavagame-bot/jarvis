@@ -79,6 +79,13 @@ const APP_MAP = {
   'visual studio code': 'code',
   obs: 'obs64',
   'obs studio': 'obs64',
+  meta: 'meta-horizon',
+  'meta horizon': 'meta-horizon',
+  'meta quest': 'meta-horizon',
+  'meta horizon link': 'meta-horizon',
+  horizon: 'meta-horizon',
+  quest: 'meta-horizon',
+  oculus: 'meta-horizon',
   qflipper: 'qFlipper',
   flipper: 'qFlipper',
   'flipper zero': 'qFlipper'
@@ -130,6 +137,7 @@ async function openApp(name) {
   if (!raw) return { ok: false, result: 'No app name was given.' };
   const key = raw.toLowerCase();
   if (key === 'obs' || key === 'obs studio') return openObs();
+  if (['meta', 'meta horizon', 'meta quest', 'meta horizon link', 'horizon', 'quest', 'oculus'].indexOf(key) >= 0) return openQuest();
   if (key === 'flipper' || key === 'flipper zero' || key === 'qflipper') return openFlipper();
   const target = APP_MAP[key] || raw;
   const r = await runPs('Start-Process ' + psQuote(target));
@@ -460,28 +468,192 @@ async function ledTrigger(url) {
   }
 }
 
-// Meta Quest PC app (Quest 3S link / casting companion).
+// Meta Horizon / Meta Quest PC app (Quest 3S Link / casting companion).
+// The app was renamed over time (Oculus -> Meta Quest -> Meta Horizon
+// Link), so search every known install folder, then Start Menu
+// shortcuts, then the uninstall registry. Honest not-installed message
+// + free download page if nothing is found.
 async function openQuest() {
-  if (!IS_WIN) return { ok: false, result: 'The Meta Quest app is a Windows app — this only works on the PC.' };
-  const candidates = [
-    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Oculus', 'Support', 'oculus-client', 'OculusClient.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Oculus', 'Support', 'oculus-client', 'OculusClient.exe')
+  if (!IS_WIN) return { ok: false, result: 'The Meta Horizon app is a Windows app — this only works on the PC.' };
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = process.env['LOCALAPPDATA'] || '';
+  const roots = [pf, pf86, path.join(local, 'Programs')];
+  const rels = [
+    ['Meta Horizon', 'Support', 'oculus-client', 'OculusClient.exe'],
+    ['Meta Horizon', 'OculusClient.exe'],
+    ['Meta Horizon', 'Meta Horizon.exe'],
+    ['Meta Horizon', 'MetaHorizon.exe'],
+    ['Meta Quest', 'Support', 'oculus-client', 'OculusClient.exe'],
+    ['Meta Quest', 'OculusClient.exe'],
+    ['Oculus', 'Support', 'oculus-client', 'OculusClient.exe'],
+    ['Oculus', 'OculusClient.exe']
   ];
-  const found = candidates.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } });
+  const candidates = [];
+  for (const root of roots) for (const rel of rels) candidates.push(path.join(root, ...rel));
+  let found = findExe(candidates);
+  if (!found) {
+    // Start Menu shortcuts + uninstall registry (InstallLocation).
+    const script = [
+      "$dirs = @(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\", \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\");",
+      "$lnk = Get-ChildItem $dirs -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Meta Horizon|Meta Quest|Oculus' } | Select-Object -First 1;",
+      "if ($lnk) { $lnk.FullName; exit }",
+      "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*');",
+      "$app = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Meta Horizon|Meta Quest|Oculus' -and $_.InstallLocation } | Select-Object -First 1;",
+      "if ($app) { $exe = Get-ChildItem $app.InstallLocation -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'OculusClient|MetaHorizon|Meta Horizon' } | Select-Object -First 1; if ($exe) { $exe.FullName } }"
+    ].join(' ');
+    const r = await runPs(script, 20000);
+    if (r.ok && r.out && /\.(exe|lnk)$/i.test(r.out.trim())) found = r.out.trim().split(/\r?\n/)[0];
+  }
   if (found) {
     const r = await runPs('Start-Process ' + psQuote(found));
-    if (r.ok) return { ok: true, result: 'Opened the Meta Quest app.' };
-    return { ok: false, result: 'The Meta Quest app was found but would not open: ' + r.out };
+    if (r.ok) return { ok: true, result: 'Opened the Meta Horizon app.' };
+    return { ok: false, result: 'The Meta Horizon app was found but would not open: ' + r.out };
   }
-  const r = await controlOpenUrlSafe('https://www.meta.com/quest/');
+  const r = await controlOpenUrlSafe('https://www.meta.com/quest/setup/');
   return r.ok
-    ? { ok: true, result: 'The Meta Quest PC app is not installed on this PC, so I opened the Quest page in the browser instead.' }
-    : { ok: false, result: 'The Meta Quest PC app is not installed on this PC.' };
+    ? { ok: true, result: 'The Meta Horizon app is not installed on this PC, so I opened the free download page in the browser. Install it, sign in with your Meta account, then say "open Meta" again.' }
+    : { ok: false, result: 'The Meta Horizon app is not installed on this PC. Download it free from meta.com/quest/setup.' };
 }
 async function controlOpenUrlSafe(u) { return openUrl(u); }
+
+// ---- LED light via Flipper Zero infrared (v2.4.2) ----
+// The user's LED light has only an IR remote (no app/website), so the
+// Flipper copies the remote. Jarvis finds the Flipper's USB serial
+// (COM) port and sends IR through the Flipper CLI: `ir tx NEC <addr>
+// <cmd>`. Preset codes are the common LED-strip remote family
+// (address F7); brands differ, so a preset may do nothing — the
+// reliable path is Learn New Remote on the Flipper itself. Only the
+// user's own LED remote signals are sent. No RF features at all.
+const LED_IR_CODES = {
+  on: 'C0', off: '40', red: '20', green: 'A0', blue: '60',
+  white: 'E0', bright: '00', dim: '80'
+};
+async function flipperComPort() {
+  if (!IS_WIN) return '';
+  const script = "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'Flipper' } | Select-Object -First 1 -ExpandProperty Name";
+  const r = await runPs(script, 15000);
+  const m = r.ok && r.out ? r.out.match(/\(COM(\d+)\)/i) : null;
+  return m ? 'COM' + m[1] : '';
+}
+async function flipperSerial(commands) {
+  const port = await flipperComPort();
+  if (!port) return { ok: false, noFlipper: true, result: 'I do not see your Flipper Zero plugged in. Plug it into the PC with a USB cable, point it at the LED light, then try again.' };
+  const sends = commands.map(c =>
+    "$p.WriteLine(" + psQuote(c) + "); Start-Sleep -Milliseconds 700;").join(' ');
+  const script = [
+    "$p = New-Object System.IO.Ports.SerialPort " + psQuote(port) + ",115200,'None',8,'One';",
+    "$p.ReadTimeout = 3000; $p.WriteTimeout = 3000;",
+    "try { $p.Open(); Start-Sleep -Milliseconds 400;",
+    "$p.WriteLine(''); Start-Sleep -Milliseconds 500;",
+    "try { $null = $p.ReadExisting() } catch {}",
+    sends,
+    "Start-Sleep -Milliseconds 400;",
+    "$out = ''; try { $out = $p.ReadExisting() } catch {}",
+    "$p.Close(); $out } catch { 'SERIAL_ERROR: ' + $_.Exception.Message }"
+  ].join(' ');
+  const r = await runPs(script, 25000);
+  if (!r.ok || /SERIAL_ERROR/.test(r.out || '')) {
+    return { ok: false, result: 'Your Flipper is plugged in (' + port + ') but Jarvis could not talk to it. Close qFlipper if it is open (it holds the USB connection), then try again.' };
+  }
+  return { ok: true, port: port, out: r.out || '' };
+}
+async function ledViaFlipper(action, savedRemote) {
+  if (!IS_WIN) return { ok: false, result: 'LED via Flipper only works on the Windows PC.' };
+  const key = String(action || '').toLowerCase();
+  const cmd = LED_IR_CODES[key];
+  if (!cmd) return { ok: false, result: 'I do not know that LED button. Try: on, off, red, green, blue, white, brighter, dimmer.' };
+  const commands = [];
+  const remote = String(savedRemote || '').trim().replace(/[^A-Za-z0-9 _-]/g, '');
+  // If he saved a learned remote, ask the Flipper to play that button
+  // first (newer firmware CLI); the preset NEC code follows as the
+  // common-code try. Either way the answer stays honest.
+  if (remote) commands.push('ir send /ext/infrared/' + remote.replace(/\s+/g, '_') + '.ir ' + key);
+  commands.push('ir tx NEC F7 ' + cmd);
+  const r = await flipperSerial(commands);
+  if (!r.ok) return r;
+  const label = { on: 'on', off: 'off', bright: 'brighter', dim: 'dimmer' }[key] || key;
+  return {
+    ok: true,
+    result: 'Sent the LED "' + label + '" signal through your Flipper (' + r.port + '). If the light did not change, your brand uses different codes — on the Flipper do Infrared, Learn New Remote, press your remote buttons to teach it, and keep the Flipper pointed at the light.'
+  };
+}
+
+// ---- qFlipper: find / open / install with permission (v2.4.2) ----
+function qFlipperCandidates() {
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = process.env['LOCALAPPDATA'] || '';
+  return [
+    path.join(pf, 'qFlipper', 'qFlipper.exe'),
+    path.join(pf86, 'qFlipper', 'qFlipper.exe'),
+    path.join(local, 'Programs', 'qFlipper', 'qFlipper.exe'),
+    path.join(process.env['USERPROFILE'] || '', 'qFlipper', 'qFlipper.exe')
+  ];
+}
+async function findQFlipper() {
+  const found = findExe(qFlipperCandidates());
+  if (found) return found;
+  if (!IS_WIN) return '';
+  const r = await runPs("$c = Get-Command qFlipper -ErrorAction SilentlyContinue; if ($c) { $c.Source }", 12000);
+  if (r.ok && r.out && /\.exe$/i.test(r.out.trim())) return r.out.trim().split(/\r?\n/)[0];
+  return '';
+}
+async function connectFlipper() {
+  if (!IS_WIN) return { ok: false, installed: false, result: 'qFlipper is a Windows app — this only works on the PC.' };
+  const exe = await findQFlipper();
+  const st = await flipperStatus();
+  if (!exe) {
+    return { ok: false, installed: false, connected: !!st.connected, result: 'qFlipper is not on this PC.' };
+  }
+  const r = await runPs('Start-Process ' + psQuote(exe));
+  return {
+    ok: r.ok, installed: true, connected: !!st.connected,
+    result: (r.ok ? 'Opened qFlipper. ' : 'qFlipper was found but would not open. ') +
+      (st.connected ? 'Your Flipper Zero is plugged in by USB.' : 'Your Flipper is not plugged in yet — plug it in with a USB cable.')
+  };
+}
+// Only ever called AFTER the user taps Yes on the install card.
+async function installQFlipper(onProgress) {
+  if (!IS_WIN) return { ok: false, result: 'qFlipper only installs on Windows.' };
+  const say = m => { try { if (onProgress) onProgress(m); } catch (e) { /* ignore */ } };
+  say('Installing qFlipper free — this can take a minute…');
+  const hasWinget = await runPs("if (Get-Command winget -ErrorAction SilentlyContinue) { 'yes' }", 12000);
+  if (hasWinget.ok && /yes/.test(hasWinget.out || '')) {
+    const r = await runPs(
+      'winget install --id FlipperDevices.qFlipper -e --silent --accept-package-agreements --accept-source-agreements',
+      600000);
+    const exe = await findQFlipper();
+    if (exe) {
+      await runPs('Start-Process ' + psQuote(exe));
+      return { ok: true, result: 'qFlipper is installed and open. Plug your Flipper in with a USB cable.' };
+    }
+    say('The app store install did not finish — trying the official download…');
+    if (!r.ok) { /* fall through to direct download */ }
+  }
+  // Fallback: official installer from Flipper's update server.
+  const dl = [
+    "$f = Join-Path $env:TEMP 'qFlipper-installer.exe';",
+    "try { Invoke-WebRequest -Uri 'https://update.flipperzero.one/builds/qFlipper/release/qFlipper-x86_64-installer.exe' -OutFile $f -UseBasicParsing -TimeoutSec 300;",
+    "if ((Get-Item $f).Length -lt 1000000) { throw 'download too small' }",
+    "Start-Process $f -ArgumentList '/S' -Wait; 'done' } catch { 'DL_ERROR: ' + $_.Exception.Message }"
+  ].join(' ');
+  const r2 = await runPs(dl, 600000);
+  const exe2 = await findQFlipper();
+  if (exe2) {
+    await runPs('Start-Process ' + psQuote(exe2));
+    return { ok: true, result: 'qFlipper is installed and open. Plug your Flipper in with a USB cable.' };
+  }
+  await controlOpenUrlSafe('https://flipperzero.one/update');
+  return {
+    ok: false,
+    result: 'qFlipper would not install automatically, so I opened the official Flipper download page in the browser. Download qFlipper there (free), install it, then tap Connect Flipper Zero again.' +
+      (r2.out && /DL_ERROR/.test(r2.out) ? '' : '')
+  };
+}
 
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
-  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus
+  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper
 };
