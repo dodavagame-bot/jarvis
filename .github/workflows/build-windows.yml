@@ -6,8 +6,12 @@ name: Build Jarvis (Windows + Linux + Mac)
 #   Windows: Jarvis-Setup-v<version>.exe only (no duplicate alias,
 #            no blockmap). latest.yml is the one small text file the
 #            in-app Upgrade button needs to find the new version.
-#   Linux / Chromebook (Linux apps): Jarvis-Linux-v<version>.AppImage
-#   Mac: Jarvis-Mac-v<version>.dmg (unsigned — Gatekeeper note in docs)
+#   Chromebook / Linux: Jarvis-Chromebook-Linux-v<version>.deb
+#            (ChromeOS installs .deb by double-click in Linux apps;
+#            .AppImage gave 'file type is not supported'.
+#            latest-linux.yml stays as the tiny Upgrade text file.)
+#   Mac: Jarvis-Mac-v<version>.dmg UNIVERSAL (Intel + Apple
+#            silicon in one file; unsigned — Gatekeeper note in docs)
 # Windows builds first and creates the release; Linux/Mac then upload
 # their files to the same release, so there is exactly one release.
 
@@ -150,7 +154,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build the Linux AppImage (also runs in Chromebook Linux)
+      - name: Build the Chromebook/Linux .deb (ChromeOS double-click install)
         run: npm run dist:linux -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -160,7 +164,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${{ needs.build-windows.outputs.tag }}"
-          file="dist/Jarvis-Linux-${tag}.AppImage"
+          file="dist/Jarvis-Chromebook-Linux-${tag}.deb"
           if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
           ls -lh "$file"
           gh release upload "$tag" "$file" dist/latest-linux.yml --clobber
@@ -180,7 +184,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build the Mac dmg (unsigned)
+      - name: Build the Mac UNIVERSAL dmg (Intel + Apple silicon, unsigned)
         run: npm run dist:mac -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
