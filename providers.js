@@ -248,15 +248,6 @@ const ALL_TOOLS = [
     parameters: { type: 'object', properties: {} }
   },
   {
-    name: 'prepare_kali_usb',
-    description: 'Prepare a bootable Kali Linux USB: downloads the official Kali ISO (if not already downloaded) and opens a flashing tool with it ready. The user confirms on screen first, and the actual erase/write happens inside the flashing tool where he confirms again.',
-    perm: 'system',
-    parameters: {
-      type: 'object',
-      properties: { drive: { type: 'string', description: 'USB drive letter to warn about, e.g. "E:" — optional.' } }
-    }
-  },
-  {
     name: 'get_system_info',
     description: 'Read this PC: computer model, Windows version, CPU, RAM, graphics/displays (HDMI), drives and battery.',
     perm: 'system',

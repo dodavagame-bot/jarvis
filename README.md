@@ -1,6 +1,6 @@
 # Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
 
-**v2.6.2:** own human voice (Piper, free forever, no API key/payment, 10 man voices, only chosen downloads ~86 MB first time, offline after; ElevenLabs extra only), second screen never auto-opens (Allow switch; opens only on command/project). **v2.6.1:** urgent chat fix ("hello" always answered, plain errors, no raw code), simple Settings (Brain/Voice/Connections, rest collapsed; Skills + 3D Maker sections removed, commands still work), deepest natural voice defaults. **v2.6.0:** Blender 3D Maker (detailed car/robot/house/rocket/chair/table built in background Blender, GLB to Documents/Jarvis3D, shown on second screen; asks Yes/No before free install), Skills catalog + search + "what skills do you have" (real skills only, honest count), detail rule in the brain (form/color/reflection, never plain boxes). **v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
+**v2.6.3:** microphone fix (pick headphone mic, Test mic with live level + heard words, plain Windows-privacy errors, "Listening… / I heard: …" on main screen, free local Whisper ears download ~151 MB, no key; auto-listen only after mic works), Kali ISO download removed, MIT LICENSE + SignPath signing prep, short app description. **v2.6.2:** own human voice (Piper, free forever, no API key/payment, 10 man voices, only chosen downloads ~86 MB first time, offline after; ElevenLabs extra only), second screen never auto-opens (Allow switch; opens only on command/project). **v2.6.1:** urgent chat fix ("hello" always answered, plain errors, no raw code), simple Settings (Brain/Voice/Connections, rest collapsed; Skills + 3D Maker sections removed, commands still work), deepest natural voice defaults. **v2.6.0:** Blender 3D Maker (detailed car/robot/house/rocket/chair/table built in background Blender, GLB to Documents/Jarvis3D, shown on second screen; asks Yes/No before free install), Skills catalog + search + "what skills do you have" (real skills only, honest count), detail rule in the brain (form/color/reflection, never plain boxes). **v2.5.3:** professional second-monitor 3D sports car (no boxy robot), big VOICE section right after AI Brain with always-visible ElevenLabs key box + Test voice, silent alerts by default (Speak alerts toggle OFF). v2.5.2: one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
 Discord, Spotify, Twitch, GitHub, Amazon) with in-app
 Connect/Disconnect, Shopify shirt-design help, Meta Quest real
 connect check + 30-second watch, free "call me" ringing your other
@@ -131,8 +131,11 @@ as the App Church project) — it cannot be built in a Linux VM:
 3. It builds with electron-builder (`npm run dist:win -- --publish never`)
    and publishes to the GitHub Release for the `package.json` version:
    - `Jarvis-Setup-v2.0.0.exe` — the real NSIS installer
-   - `Jarvis-Setup.exe` — stable alias of the same installer
-   - `latest.yml` + `*.exe.blockmap` — auto-updater metadata
+   - `latest.yml` / `latest-mac.yml` / `latest-linux.yml` — tiny text
+     files the in-app Upgrade button needs; people only download the
+     3 installers (.exe / .dmg / .AppImage). No duplicate alias, no
+     blockmaps. GitHub itself adds Source code zip/tar.gz to every
+     release — that part cannot be turned off.
 
 Installing puts a desktop shortcut named **Jarvis** on the desktop.
 
@@ -155,3 +158,27 @@ Still needs Dodava's Windows PC to prove:
 - The Anthropic model name in `providers.js` (`claude-sonnet-4-5`) —
   if Anthropic has renamed it by install time, the Test connection error
   message will say so and it's a one-line fix.
+
+
+## Safety — is Jarvis a virus?
+
+No. Jarvis is open source (MIT License, see `LICENSE`) and built in
+public by GitHub Actions from this repo, so anyone can read the code
+that goes into the installer. It has no hidden downloads: the only
+downloads are ones you tap Yes for (free voice, free listening ears,
+Blender, local brain), all from official sites, and no API key or
+password is built into the app.
+
+Windows may still warn ("virus detection" / SmartScreen) because the
+installer is not code-signed yet — a new app with no signature looks
+unknown to Windows even when it is clean. Download only from this
+repo's Releases page, then in Chrome click **Keep**, and on the blue
+Windows screen click **More info → Run anyway**.
+
+Free signing prep (SignPath Foundation signs open-source projects for
+free): the workflow already has a signing step that runs only when
+the repo secrets `SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`,
+`SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG` and
+`SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` exist. Until SignPath approves
+the project and those secrets are added, builds stay unsigned and
+nothing breaks.

@@ -1,3 +1,54 @@
+# Jarvis v2.6.3 — Release Notes
+
+Microphone fix + safer download. Main screen and simple Settings
+unchanged (Microphone lives inside Voice).
+
+## Breaks you reported → fixes
+- **"Headphones mic connected, I say hello, nothing works."**
+  Windows Privacy showed Jarvis already using the mic, so permission
+  was fine — the old voice-words loop failed silently. Now:
+  - Settings → Voice → **Microphone**: pick your headphone mic
+    (headset mics are picked automatically the first time), tap
+    **Refresh mic list**, tap **Test mic** and say hello. The level
+    bar moves and Jarvis shows the exact words he heard.
+  - **Download listening (free)**: Jarvis gets his own ears
+    (Whisper, free open source, about 151 MB once, no key, no
+    payment, works offline). After that, just talk — the main
+    screen shows **"Listening…"** and **"I heard: hello"**, and he
+    answers. Ears pause while he talks, then come back.
+  - If the chosen mic disappears, Jarvis retries with the default
+    mic and says so. If Windows blocks the mic, he says exactly
+    which Windows switch to turn on (Settings → Privacy & security
+    → Microphone). No more silent nothing.
+  - Auto-listen starts only after the mic really works.
+- **"Friend download says virus detection."** No virus: the app is
+  open source and built in public, but Windows warns about new
+  unsigned apps. This version removes the Kali ISO download (the
+  kind of thing antivirus hates), adds the MIT `LICENSE`, a README
+  safety section, and free SignPath signing prep in the build
+  workflow (signing turns on once SignPath approves the project).
+  Until then: download only from GitHub Releases, click **Keep**,
+  then **More info → Run anyway**.
+- **Huge app description in the Windows list** → now just
+  "Jarvis - live AI assistant".
+- **Release page cleaned:** only 3 downloads — Windows .exe, Mac
+  .dmg, Linux .AppImage. Duplicate Jarvis-Setup.exe and blockmaps
+  removed. The tiny latest.yml / latest-mac.yml / latest-linux.yml
+  text files stay because the Upgrade button needs them; ignore
+  them. GitHub adds Source code zip/tar.gz by itself and does not
+  let us turn that off.
+
+Test path: Upgrade → Settings → Voice → Microphone → pick headphone
+mic → Download listening (free) → Test mic → say hello → close
+Settings → say hello again.
+
+Honest untested note: mic/ears code, chat test and all checks ran
+on the build machine (Linux), not on his Windows PC. The Whisper
+download, headphone mic level, heard words and hello answer still
+need his Windows test after Upgrade.
+
+---
+
 # Jarvis v2.6.2 — Release Notes
 
 Jarvis has his OWN human voice. Second screen never pops up alone.

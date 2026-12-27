@@ -25,6 +25,7 @@ const providers = require('./providers');
 const control = require('./control');
 const blender = require('./blender');
 const piper = require('./piper');
+const whisper = require('./whisper');
 
 // electron-updater powers the in-app Upgrade button. Guarded so the app
 // (and the headless screenshot runs) still works where the package is not
@@ -97,6 +98,7 @@ const DEFAULT_CONFIG = {
   // chosen camera deviceId ('' = Windows default camera).
   connections: {},
   cameraId: '',
+  micId: '', // v2.6.3 chosen microphone (headset), '' = Windows default
   // v2.4.2: Google Voice number he saved (display/open only — Jarvis
   // cannot answer calls), and the Flipper learned-remote name for LED.
   phoneNumber: '',
@@ -148,6 +150,7 @@ function loadConfig() {
       return out;
     })(),
     cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : '',
+    micId: typeof cfg.micId === 'string' ? cfg.micId.slice(0, 300) : '',
     phoneNumber: typeof cfg.phoneNumber === 'string' ? cfg.phoneNumber.slice(0, 30) : '',
     ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : '',
     secondMonitor: cfg.secondMonitor !== false,
@@ -313,6 +316,8 @@ function publicState() {
     friends: cfg.friends,
     connections: cfg.connections,
     cameraId: cfg.cameraId,
+    micId: cfg.micId,
+    whisper: whisper.status(app.getPath('userData')),
     hasElevenKey: !!decryptKey(cfg.keys.elevenlabs),
     piper: piper.status(app.getPath('userData'), cfg.voice.piperVoice),
     phoneNumber: cfg.phoneNumber,
@@ -427,7 +432,7 @@ function learnFromTurn(userText, replyText) {
 
 // ------------------------------------------------------------- tools ----
 // On-screen Yes/No confirmation (v2.3): destructive terminal commands,
-// file overwrites and the Kali USB flow must be approved by the user on
+// file overwrites must be approved by the user on
 // a card in the app before they run. No window / no answer in 90 s = No.
 let confirmSeq = 0;
 const pendingConfirms = new Map();
@@ -579,18 +584,6 @@ async function executeTool(name, args, cfg) {
     case 'list_usb_drives': {
       if (!perms.system) return deny('terminal / system access');
       const r = await control.listUsbDrives();
-      return { result: r.result };
-    }
-    case 'prepare_kali_usb': {
-      if (!perms.system) return deny('terminal / system access');
-      const drive = String(args.drive || '').trim();
-      const ok = await askConfirm('Prepare a bootable Kali Linux USB?' +
-        (drive ? '\n\nTarget stick: ' + drive : '') +
-        '\n\nJarvis will download the official Kali ISO and open a flashing tool with it. The flashing tool ERASES the USB stick when you press its start button there. Continue?');
-      if (!ok) return { result: 'The user said NO on screen — no USB was touched and nothing was downloaded.' };
-      notifyMini(true);
-      notifyAction('Preparing the Kali USB…');
-      const r = await control.prepareKali();
       return { result: r.result };
     }
     case 'get_system_info': {
@@ -1776,6 +1769,26 @@ ipcMain.handle('jarvis:save-auto-listen', (_e, on) => {
   saveConfig(cfg);
   return publicState();
 });
+ipcMain.handle('jarvis:save-mic', (_e, deviceId) => {
+  const cfg = loadConfig();
+  cfg.micId = String(deviceId || '').slice(0, 300);
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:whisper-status', () => whisper.status(app.getPath('userData')));
+ipcMain.handle('jarvis:whisper-install', async () => {
+  const st = whisper.status(app.getPath('userData'));
+  if (st.installed) return { ok: true, message: st.message };
+  const yes = await askConfirm('Download free listening (about ' + st.downloadMb +
+    ' MB)? Jarvis ears run on this PC, offline, no key, no payment. Nothing else is installed.');
+  if (!yes) return { ok: false, message: 'No download. Typing still works, and Settings, Voice, Microphone can download it any time.' };
+  const r = await whisper.install(app.getPath('userData'), t => notifyAction(t));
+  return r;
+});
+ipcMain.handle('jarvis:transcribe', async (_e, wavBase64) => {
+  try { return await whisper.transcribe(app.getPath('userData'), wavBase64); }
+  catch (e) { return { ok: false, message: 'Jarvis ears hit a problem. Type instead, or test the mic in Settings, Voice.' }; }
+});
 ipcMain.handle('jarvis:save-friends', (_e, f) => {
   const cfg = loadConfig();
   const cleanName = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
@@ -2383,6 +2396,15 @@ function createWindow() {
     }
   });
 
+  // v2.6.3: mic/camera permission for Jarvis own window only.
+  // Windows privacy switch can still block the mic; renderer says so plainly.
+  try {
+    win.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
+      cb(permission === 'media' && wc === win.webContents);
+    });
+    win.webContents.session.setPermissionCheckHandler((wc, permission) =>
+      permission === 'media' && wc === win.webContents);
+  } catch (e) { /* older Electron */ }
   if (iconShot) {
     win.loadFile(path.join(__dirname, 'index.html'), { query: { icon: '1', state: 'idle' } });
   } else {

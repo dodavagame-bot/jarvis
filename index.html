@@ -365,6 +365,17 @@
   /* v2.4: no visible white scrollbar anywhere — scrolling still works */
   * { scrollbar-width: none; -ms-overflow-style: none; }
   *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+  #listenStatus { position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%);
+    z-index: 40; font-size: 14px; color: rgba(255,255,255,.85); background: rgba(0,0,0,.55);
+    border: 1px solid rgba(var(--acc),.45); border-radius: 999px; padding: 6px 16px;
+    pointer-events: none; opacity: 0; transition: opacity .25s; max-width: 86vw;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #listenStatus.show { opacity: 1; }
+  body.mini #listenStatus, body.icon #listenStatus { display: none; }
+  .micBarWrap { height: 14px; border-radius: 999px; background: rgba(255,255,255,.10);
+    overflow: hidden; margin-top: 10px; }
+  #micLevelBar { height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, #7be495, rgb(var(--acc))); transition: width .08s linear; }
   .voiceBox { border:1px solid rgba(var(--acc),.55); border-radius:10px; padding:12px 14px; margin:10px 0; background:rgba(var(--acc),.06); }
   .hint { font-size: 11.5px; color: rgba(255,255,255,.40); line-height: 1.5; margin-top: 8px; }
   .connRow {
@@ -425,6 +436,7 @@
 
   <div id="cards"></div>
   <div id="actionLog"></div>
+  <div id="listenStatus"></div>
 
   <div id="camFull">
     <div id="camPlaceholder">Camera</div>
@@ -528,6 +540,20 @@
         <button id="btnPiperTest" type="button" class="jbtn">Test voice</button>
       </div>
       <div class="miniResult" id="piperResult"></div>
+    </div>
+    <h2>Microphone — Jarvis ears</h2>
+    <div class="voiceBox">
+      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)">Pick your <strong>headphone microphone</strong>, tap <strong>Test mic</strong> and say <strong>hello</strong>. The bar must move and Jarvis shows the words he heard. Listening is free, no key, works offline after one download.</div>
+      <label for="micSelect">Microphone Jarvis listens with</label>
+      <select id="micSelect"><option value="">Default microphone</option></select>
+      <div class="btnRow">
+        <button id="btnMicRefresh" type="button" class="jbtn">Refresh mic list</button>
+        <button id="btnMicTest" type="button" class="jbtn primary">Test mic</button>
+        <button id="btnWhisperInstall" type="button" class="jbtn">Download listening (free)</button>
+      </div>
+      <div class="micBarWrap"><div id="micLevelBar"></div></div>
+      <div class="miniResult" id="micResult">Not tested yet.</div>
+      <div class="hint" id="micHint">If Windows blocks the mic: Windows Settings → Privacy &amp; security → Microphone → turn ON “Microphone access” and “Let desktop apps access your microphone”, then tap Test mic again.</div>
     </div>
     <label for="voiceProviderSelect">Voice type</label>
     <select id="voiceProviderSelect">
@@ -721,9 +747,9 @@
       </div>
       <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
     </div>
-    <div class="hint" id="listenHint">Listening starts by itself. If voice
-      typing is not available in this app, the ring still reacts to your
-      voice and typing always works.</div>
+    <div class="hint" id="listenHint">Listening starts by itself after the mic test works
+      (Settings → Voice → Microphone → Test mic). The main screen shows
+      “Listening…” and “I heard: …”. Typing always works too.</div>
     <label for="cameraSelect">Camera Jarvis looks through</label>
     <select id="cameraSelect">
       <option value="">Default camera</option>

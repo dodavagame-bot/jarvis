@@ -55,6 +55,10 @@ contextBridge.exposeInMainWorld('jarvis', {
   onDeviceAlert: cb => ipcRenderer.on('jarvis:device-alert', (_e, dev) => cb(dev)),
   // ---- v2.4 ----
   saveAutoListen: on => ipcRenderer.invoke('jarvis:save-auto-listen', !!on),
+  saveMic: deviceId => ipcRenderer.invoke('jarvis:save-mic', deviceId),
+  whisperStatus: () => ipcRenderer.invoke('jarvis:whisper-status'),
+  whisperInstall: () => ipcRenderer.invoke('jarvis:whisper-install'),
+  transcribe: wavBase64 => ipcRenderer.invoke('jarvis:transcribe', wavBase64),
   saveFriends: f => ipcRenderer.invoke('jarvis:save-friends', f),
   flipperStatus: () => ipcRenderer.invoke('jarvis:flipper-status'),
   // ---- v2.4.2 ----

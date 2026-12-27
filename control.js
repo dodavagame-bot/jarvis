@@ -5,7 +5,7 @@
  * v2.0/2.1: open apps/URLs, type text, press keys, move/click the mouse.
  * v2.3 adds (at the user's direct request — "I give him permission for
  * everything"): a guarded PowerShell terminal tool, USB/network/system
- * info, paper printing, the Kali-USB preparation flow, Roku control over
+ * info, paper printing, Roku control over
  * Wi-Fi (ECP), a generic HTTP trigger for an LED light's control links,
  * and opening the Meta Quest app. The DESTRUCTIVE-command guard does NOT
  * live here: main.js checks every terminal command / file overwrite and
@@ -323,82 +323,6 @@ async function printFile(filePath) {
   const r = await runPs('Start-Process -FilePath ' + psQuote(p) + ' -Verb Print', 15000);
   if (r.ok) return { ok: true, result: 'Sent ' + path.basename(p) + ' to the default printer.' };
   return { ok: false, result: 'Printing failed: ' + r.out };
-}
-
-// ------------------------------------------------------------- Kali ------
-// Download the official Kali netinst ISO to Downloads (skips the download
-// if it is already there), then open a flashing tool with it. The erase /
-// write itself happens inside the flasher, where the user confirms again.
-const KALI_URL = 'https://cdimage.kali.org/current/kali-linux-installer-netinst-amd64.iso';
-const KALI_NAME = 'kali-linux-installer-netinst-amd64.iso';
-
-function downloadHttps(url, dest, redirects) {
-  return new Promise((resolve, reject) => {
-    const left = redirects == null ? 5 : redirects;
-    const req = https.get(url, { headers: { 'User-Agent': 'Jarvis' } }, res => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        if (left <= 0) { reject(new Error('Too many redirects.')); return; }
-        resolve(downloadHttps(res.headers.location, dest, left - 1));
-        return;
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(new Error('HTTP ' + res.statusCode));
-        return;
-      }
-      const ws = fs.createWriteStream(dest);
-      res.pipe(ws);
-      ws.on('finish', () => ws.close(() => resolve(dest)));
-      ws.on('error', reject);
-    });
-    req.setTimeout(120000, () => req.destroy(new Error('Download timed out.')));
-    req.on('error', reject);
-  });
-}
-
-async function prepareKali() {
-  if (!IS_WIN) return { ok: false, result: 'USB preparation only works on Windows.' };
-  const dest = path.join(os.homedir(), 'Downloads', KALI_NAME);
-  try {
-    if (!fs.existsSync(dest) || fs.statSync(dest).size < 100 * 1024 * 1024) {
-      await downloadHttps(KALI_URL, dest);
-    }
-  } catch (e) {
-    return { ok: false, result: 'The Kali ISO download failed: ' + e.message + ' Check the internet connection.' };
-  }
-  // Look for a flashing tool: Rufus (portable, often in Downloads) or
-  // balenaEtcher. If neither exists, open the ISO in Explorer and say so.
-  const dl = path.join(os.homedir(), 'Downloads');
-  let flasher = '';
-  try {
-    const hit = fs.readdirSync(dl).find(f => /^rufus.*\.exe$/i.test(f));
-    if (hit) flasher = path.join(dl, hit);
-  } catch (e) { /* ignore */ }
-  if (!flasher) {
-    const etcherPaths = [
-      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'balenaEtcher', 'balenaEtcher.exe'),
-      path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'balena-etcher', 'balenaEtcher.exe')
-    ];
-    flasher = etcherPaths.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } }) || '';
-  }
-  if (flasher && /rufus/i.test(flasher)) {
-    const r = await runPs('Start-Process ' + psQuote(flasher) + ' -ArgumentList ' +
-      psQuote('-i ' + dest));
-    if (r.ok) {
-      return { ok: true, result: 'Kali ISO is ready and Rufus is open with it loaded. In Rufus: pick the USB drive, then press START — that is the step that erases the stick.' };
-    }
-    return { ok: false, result: 'The ISO is downloaded but Rufus would not open: ' + r.out };
-  }
-  if (flasher) {
-    const r = await runPs('Start-Process ' + psQuote(flasher));
-    if (r.ok) {
-      return { ok: true, result: 'Kali ISO is downloaded to your Downloads folder and balenaEtcher is open. In Etcher: "Flash from file" → pick ' + KALI_NAME + ' → pick the USB → Flash.' };
-    }
-    return { ok: false, result: 'The ISO is downloaded but the flashing tool would not open: ' + r.out };
-  }
-  await runPs('Start-Process explorer.exe -ArgumentList ' + psQuote('/select,' + dest));
-  return { ok: true, result: 'The Kali ISO is downloaded to your Downloads folder (' + KALI_NAME + '). No flashing tool (Rufus or balenaEtcher) was found on this PC — both are free; once one is installed, ask me again and I will open it with the ISO ready.' };
 }
 
 // ------------------------------------------------------------- Roku ------
@@ -1135,7 +1059,7 @@ async function openGame(name) {
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
-  prepareKali, rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
+  rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
   monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo,
   questStatus, findQuestExe, listGames, openGame
 };

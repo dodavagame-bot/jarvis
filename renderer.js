@@ -568,21 +568,90 @@
   requestAnimationFrame(frame);
 
   // ------------------------------------------------------------ mic ----
+  // v2.6.3: headphones mic connected, Windows permission OK, but saying
+  // hello did nothing — Electron speech recognition fails silently and
+  // mic errors were swallowed. Now: chosen mic with fallback, plain
+  // errors, "Listening..." / "I heard: ..." on the main screen, and
+  // free local Whisper ears (whisper.js) as the real listener.
+  // Recognition stays only as a fallback until listening downloads.
   var audioCtx = null, analyser = null, micData = null, micOn = false;
+  var micStream = null, selectedMicId = '', micWorks = false;
+  var micError = '', whisperReady = false, micTestMode = false;
+  var listenTimer = null;
+  function showListen(text, holdMs) {
+    var el = document.getElementById('listenStatus');
+    if (!el) return;
+    if (!text) { el.classList.remove('show'); return; }
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(listenTimer);
+    if (holdMs) listenTimer = setTimeout(function () {
+      el.classList.remove('show');
+    }, holdMs);
+  }
+  function micPlainError(e) {
+    var name = (e && e.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return 'Windows is blocking the microphone. Open Windows Settings → Privacy & security → Microphone, turn ON Microphone access and Let desktop apps access your microphone, then tap Test mic again.';
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      return 'That microphone was not found. Plug in your headphones, tap Refresh mic list, pick the headphone mic, then Test mic.';
+    }
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return 'The microphone is busy or Windows could not open it. Close other apps using the mic, unplug and plug the headphones back in, then Test mic.';
+    }
+    return 'The microphone could not start (' + (name || 'unknown') + '). Check the headphone plug, then tap Test mic again.';
+  }
+  function getMicStream() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error('no-media-devices'));
+    }
+    var exact = selectedMicId
+      ? { audio: { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true } }
+      : { audio: { echoCancellation: true, noiseSuppression: true } };
+    return navigator.mediaDevices.getUserMedia(exact).catch(function (e) {
+      // Chosen mic vanished / busy: retry once with Windows default.
+      if (selectedMicId && e && (e.name === 'OverconstrainedError' ||
+          e.name === 'NotFoundError' || e.name === 'NotReadableError')) {
+        showListen('Chosen mic not available — using default mic', 4000);
+        return navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      throw e;
+    });
+  }
+  function stopMicStream() {
+    if (micStream) micStream.getTracks().forEach(function (t) { t.stop(); });
+    micStream = null; micOn = false; analyser = null;
+  }
   function startMicAnalyser() {
-    if (micOn) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    if (micOn && micStream) return Promise.resolve(true);
+    return getMicStream().then(function (stream) {
+      micStream = stream;
       var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      audioCtx = new AC();
+      if (!AC) throw new Error('no-audio-context');
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       var src = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 512;
       micData = new Uint8Array(analyser.frequencyBinCount);
       src.connect(analyser);
-      micOn = true;
-    }).catch(function () { micOn = false; });
+      micOn = true; micWorks = true; micError = '';
+      var track = stream.getAudioTracks()[0];
+      if (track) track.onended = function () {
+        micOn = false; micWorks = false; micStream = null;
+        showListen('Microphone disconnected — plug headphones back in', 6000);
+        if (autoListenWanted) setTimeout(startAutoListen, 2500);
+      };
+      return true;
+    }).catch(function (e) {
+      micOn = false; micWorks = false;
+      micError = micPlainError(e);
+      showListen('Microphone problem — Settings → Voice → Test mic', 8000);
+      var r = document.getElementById('micResult');
+      if (r) { r.textContent = micError; r.className = 'miniResult bad'; }
+      return false;
+    });
   }
   function readMic() {
     if (!micOn || !analyser) return 0;
@@ -593,6 +662,167 @@
       sum += v * v;
     }
     return Math.min(1, Math.sqrt(sum / micData.length) * 3.2);
+  }
+  function refreshMicList(askPermission) {
+    var sel = document.getElementById('micSelect');
+    if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      return Promise.resolve([]);
+    }
+    var list = function () {
+      return navigator.mediaDevices.enumerateDevices().then(function (devs) {
+        var mics = devs.filter(function (d) { return d.kind === 'audioinput'; });
+        var keep = selectedMicId || sel.value || '';
+        sel.innerHTML = '';
+        var def = document.createElement('option');
+        def.value = ''; def.textContent = 'Default microphone';
+        sel.appendChild(def);
+        mics.forEach(function (m, i) {
+          var o = document.createElement('option');
+          o.value = m.deviceId;
+          o.textContent = m.label || ('Microphone ' + (i + 1) + ' (tap Test mic to see names)');
+          sel.appendChild(o);
+        });
+        var ids = mics.map(function (m) { return m.deviceId; });
+        if (keep && ids.indexOf(keep) >= 0) sel.value = keep;
+        else if (!keep) {
+          // First time: prefer a headset/headphone mic automatically.
+          var head = mics.filter(function (m) {
+            return /headset|headphone|hands-free/i.test(m.label || '');
+          })[0];
+          if (head) { sel.value = head.deviceId; selectedMicId = head.deviceId; }
+        }
+        return mics;
+      }).catch(function () { return []; });
+    };
+    if (askPermission) {
+      return startMicAnalyser().then(function () { return list(); });
+    }
+    return list();
+  }
+  // --- free local ears: record one sentence, Whisper turns it to words
+  var vadRecorder = null, vadChunks = [], vadTimer = null;
+  var vadSpeechAt = 0, vadStartedAt = 0, vadBusy = false;
+  function blobToWavBase64(blob) {
+    return blob.arrayBuffer().then(function (buf) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      var ctx2 = audioCtx || new AC();
+      return ctx2.decodeAudioData(buf.slice(0));
+    }).then(function (audio) {
+      var len = Math.max(1, Math.round(audio.duration * 16000));
+      var off = new OfflineAudioContext(1, len, 16000);
+      var src = off.createBufferSource();
+      src.buffer = audio;
+      src.connect(off.destination);
+      src.start();
+      return off.startRendering();
+    }).then(function (rendered) {
+      var ch = rendered.getChannelData(0);
+      var bytes = new Uint8Array(44 + ch.length * 2);
+      var dv = new DataView(bytes.buffer);
+      function wstr(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+      wstr(0, 'RIFF'); dv.setUint32(4, 36 + ch.length * 2, true);
+      wstr(8, 'WAVEfmt '); dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true);
+      dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+      wstr(36, 'data'); dv.setUint32(40, ch.length * 2, true);
+      for (var i = 0; i < ch.length; i++) {
+        var s = Math.max(-1, Math.min(1, ch[i]));
+        dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      var bin = '';
+      for (var j = 0; j < bytes.length; j += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x8000));
+      }
+      return btoa(bin);
+    });
+  }
+  function vadStopSegment(discard) {
+    clearInterval(vadTimer); vadTimer = null;
+    var rec = vadRecorder; vadRecorder = null;
+    if (!rec) return;
+    var chunks = vadChunks; vadChunks = [];
+    var heardSpeech = vadSpeechAt > 0;
+    vadSpeechAt = 0;
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) { /* ignore */ }
+    if (discard || !heardSpeech) {
+      if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 150);
+      return;
+    }
+    // Wait a beat for the last recorder chunk, then transcribe.
+    setTimeout(function () {
+      var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (blob.size < 3000) {
+        if (micTestMode) micTestHeard('');
+        if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment();
+        return;
+      }
+      vadBusy = true;
+      showListen('I heard you — thinking…');
+      blobToWavBase64(blob).then(function (b64) {
+        return API && API.transcribe ? API.transcribe(b64) : { ok: false };
+      }).then(function (r) {
+        vadBusy = false;
+        var text = (r && r.text || '').trim();
+        if (micTestMode) { micTestHeard(text, r); return; }
+        if (text) {
+          showListen('I heard: ' + text, 5000);
+          if (!speaking) askJarvis(text);
+        } else {
+          showListen('Listening… (say hello)', 3000);
+          if (autoListenWanted && micWorks && whisperReady) vadStartSegment();
+        }
+      }).catch(function () {
+        vadBusy = false;
+        showListen('Ears problem — type instead, or Test mic in Settings', 6000);
+        if (micTestMode) micTestHeard('');
+      });
+    }, 250);
+  }
+  function vadStartSegment() {
+    if (vadRecorder || vadBusy || !micStream || !whisperReady) return;
+    if (!micTestMode && (!autoListenWanted || speaking || busy)) {
+      setTimeout(vadStartSegment, 700);
+      return;
+    }
+    try {
+      vadChunks = []; vadSpeechAt = 0; vadStartedAt = Date.now();
+      vadRecorder = new MediaRecorder(micStream);
+      vadRecorder.ondataavailable = function (e) {
+        if (e.data && e.data.size) vadChunks.push(e.data);
+      };
+      vadRecorder.start(250);
+      if (!micTestMode) showListen('Listening… (say hello)');
+      vadTimer = setInterval(function () {
+        var lvl = readMic();
+        var now = Date.now();
+        if (lvl > 0.10) vadSpeechAt = now;
+        var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
+        if (vadSpeechAt && silentFor > 1400) vadStopSegment(false);
+        else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true);
+        else if (now - vadStartedAt > 30000) vadStopSegment(false);
+        else if (!micTestMode && (speaking || busy) && !vadSpeechAt) vadStopSegment(true);
+      }, 120);
+    } catch (e) {
+      vadRecorder = null;
+      showListen('Recording problem — type instead, or Test mic in Settings', 6000);
+    }
+  }
+  function micTestHeard(text, r) {
+    micTestMode = false;
+    var el = document.getElementById('micResult');
+    if (text) {
+      if (el) {
+        el.textContent = 'Mic works ✓ I heard: “' + text + '” — close Settings and just talk.';
+        el.className = 'miniResult ok';
+      }
+      showListen('I heard: ' + text, 5000);
+    } else if (el) {
+      el.textContent = (r && r.message) ||
+        'Mic level moved but no words heard. Speak closer to the headphone mic and tap Test mic again.';
+      el.className = 'miniResult bad';
+    }
+    if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 400);
   }
 
   // ------------------------------------------------------------ TTS ----
@@ -712,6 +942,10 @@
   // Runs when a spoken reply fully ends: the info panel (if open) starts
   // its dismiss countdown, and mini mode (if active) hands the screen back.
   function speechFinished() {
+    // v2.6.3: ears come back after Jarvis stops talking.
+    if (typeof autoListenWanted !== 'undefined' && autoListenWanted && micWorks) {
+      setTimeout(startAutoListen, 350);
+    }
     if (cardsEl.classList.contains('show')) scheduleCardsDismiss(3500);
     if (miniMode && !cameraMode) setMini(false);
   }
@@ -1286,7 +1520,7 @@
 
   // -------------------------------------------------------- confirm ----
   // Destructive actions (delete/format/wipe commands, file overwrites,
-  // the Kali USB flow) pause here: Jarvis asks, the user taps Yes or No.
+  // overwrites) pause here: Jarvis asks, the user taps Yes or No.
   var confirmOverlay = document.getElementById('confirmOverlay');
   var confirmText = document.getElementById('confirmText');
   var confirmId = null;
@@ -2678,60 +2912,79 @@
   });
 
   // ------------------------------------------------- speech recog. -----
-  // v2.4 auto-listen: mic + recognition start by themselves at open
-  // (Settings toggle, default ON) and recognition auto-restarts.
-  // If recognition is unavailable in Electron, say so honestly once —
-  // the ring still reacts to voice level and typing always works.
+  // v2.6.3: auto-listen only after the mic really works. Whisper ears
+  // are the main listener; browser recognition is fallback only and
+  // its errors are shown plainly (never silent), with limited retries.
   var recog = null, recogDisabled = false, listeningUi = false;
   var autoListenWanted = true, recogRunning = false, recogNoteShown = false;
+  var recogFails = 0;
   function startAutoListen() {
     if (!autoListenWanted) return;
-    startMicAnalyser();
-    if (recog && !recogDisabled && !recogRunning && !speaking && !busy) {
-      try { recog.start(); recogRunning = true; listeningUi = true; }
-      catch (e) { /* already running */ }
-    }
+    startMicAnalyser().then(function (ok) {
+      if (!ok) return; // plain error already shown
+      refreshMicList(false);
+      if (whisperReady) { vadStartSegment(); return; }
+      showListen('Mic works ✓ Download listening: Settings → Voice → Microphone', 8000);
+      if (recog && !recogDisabled && !recogRunning && !speaking && !busy) {
+        try { recog.start(); recogRunning = true; listeningUi = true; showListen('Listening… (say hello)'); }
+        catch (e) { /* already running */ }
+      }
+    });
   }
   function stopAutoListen() {
     listeningUi = false;
+    vadStopSegment(true);
     try { if (recog && recogRunning) recog.stop(); } catch (e) { /* ignore */ }
     recogRunning = false;
+    showListen('');
     if (state === 'listening' && !speaking && !busy) window.jarvisState.set('idle');
   }
   function initRecognition() {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      recogDisabled = true;
-      var hint = document.getElementById('listenHint');
-      if (hint) hint.textContent = 'Voice typing is not available inside this app on this PC. The microphone still makes the ring react to your voice, and typing always works.';
-      return;
-    }
+    if (!SR) { recogDisabled = true; return; }
     try {
       recog = new SR();
       recog.lang = 'en-US';
       recog.continuous = true;
-      recog.interimResults = false;
+      recog.interimResults = true;
       recog.maxAlternatives = 1;
       recog.onresult = function (e) {
-        var lastRes = e.results && e.results[e.results.length - 1];
-        var txt = lastRes && lastRes[0] ? lastRes[0].transcript : '';
-        if (txt && !speaking) askJarvis(txt);
+        var interim = '', finalTxt = '';
+        for (var i = e.resultIndex || 0; i < e.results.length; i++) {
+          var t = e.results[i] && e.results[i][0] ? e.results[i][0].transcript : '';
+          if (e.results[i].isFinal) finalTxt += t; else interim += t;
+        }
+        if (interim) showListen('I heard: ' + interim.trim());
+        if (finalTxt.trim()) {
+          recogFails = 0;
+          showListen('I heard: ' + finalTxt.trim(), 5000);
+          if (micTestMode) { micTestHeard(finalTxt.trim()); return; }
+          if (!speaking) askJarvis(finalTxt.trim());
+        }
       };
       recog.onerror = function (e) {
         recogRunning = false;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed' ||
-            e.error === 'network' || e.error === 'audio-capture') {
+        var err = (e && e.error) || 'unknown';
+        if (err === 'no-speech' || err === 'aborted') return; // onend restarts
+        recogFails++;
+        if (err === 'not-allowed' || err === 'service-not-allowed' || err === 'audio-capture') {
           recogDisabled = true;
-          if (!recogNoteShown) {
-            recogNoteShown = true;
-            showAction('Voice typing unavailable — type instead');
+          showListen('Voice words blocked — Settings → Voice → Test mic', 8000);
+          var r = document.getElementById('micResult');
+          if (r) {
+            r.textContent = 'Windows or the app blocked voice words. Windows Settings → Privacy & security → Microphone: turn ON Microphone access and Let desktop apps access your microphone. Then tap Download listening (free) and Test mic.';
+            r.className = 'miniResult bad';
           }
+        } else if (recogFails >= 3) {
+          // Electron recognition needs a Google key: network error loop.
+          recogDisabled = true;
+          showListen('Mic works, words need free listening — Settings → Voice → Download listening', 10000);
         }
       };
       recog.onend = function () {
         recogRunning = false;
-        if (autoListenWanted && !recogDisabled) {
-          setTimeout(startAutoListen, 600); // auto-restart, gentle pace
+        if (autoListenWanted && !recogDisabled && !whisperReady && micWorks) {
+          setTimeout(startAutoListen, 800); // restart on end, gentle pace
         }
       };
     } catch (e) {
@@ -3094,6 +3347,8 @@
     }
     if (notFocused(folderInput)) folderInput.value = s.projectFolder || '';
     // v2.4: auto-listen + Friends Talk + daily briefing (once)
+    if (typeof s.micId === 'string' && s.micId) selectedMicId = s.micId;
+    if (s.whisper) whisperReady = !!s.whisper.installed;
     autoListenWanted = s.autoListen !== false;
     var autoEl = document.getElementById('permAutoListen');
     if (autoEl) autoEl.checked = autoListenWanted;
@@ -3139,6 +3394,7 @@
     else {
       openSettings();
       refreshCameraList(false);
+      refreshMicList(false);
       if (API) API.getState().then(applyState).catch(function () { /* keep last state */ });
     }
   });
@@ -3337,7 +3593,7 @@
     btnCameraRefresh.addEventListener('click', function () { refreshCameraList(true); });
   }
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-    navigator.mediaDevices.addEventListener('devicechange', function () { refreshCameraList(false); });
+    navigator.mediaDevices.addEventListener('devicechange', function () { refreshCameraList(false); refreshMicList(false); });
   }
 
   // ---- v2.4 friends talk + auto-listen ----
@@ -3374,6 +3630,102 @@
     autoListenWanted = !!e.target.checked;
     if (autoListenWanted) startAutoListen(); else stopAutoListen();
     if (API && API.saveAutoListen) API.saveAutoListen(autoListenWanted).then(applyState).catch(function () {});
+  });
+
+  // ---- v2.6.3 microphone picker / test / free listening ----
+  var micSelectEl = document.getElementById('micSelect');
+  if (micSelectEl) {
+    micSelectEl.addEventListener('change', function () {
+      selectedMicId = micSelectEl.value || '';
+      if (API && API.saveMic) API.saveMic(selectedMicId).then(applyState).catch(function () {});
+      stopMicStream();
+      var r = document.getElementById('micResult');
+      if (r) { r.textContent = 'Mic saved. Tap Test mic and say hello.'; r.className = 'miniResult'; }
+      startMicAnalyser().then(function (ok) {
+        if (ok && autoListenWanted) startAutoListen();
+      });
+    });
+  }
+  var btnMicRefresh = document.getElementById('btnMicRefresh');
+  if (btnMicRefresh) btnMicRefresh.addEventListener('click', function () {
+    refreshMicList(true).then(function (mics) {
+      var r = document.getElementById('micResult');
+      if (r) {
+        r.textContent = mics.length
+          ? 'Found ' + mics.length + ' microphone(s). Pick your headphone mic, then Test mic.'
+          : 'No microphone found. Plug in your headphones, then Refresh mic list.';
+        r.className = 'miniResult' + (mics.length ? ' ok' : ' bad');
+      }
+    });
+  });
+  var micTestTimer = null;
+  var btnMicTest = document.getElementById('btnMicTest');
+  if (btnMicTest) btnMicTest.addEventListener('click', function () {
+    var r = document.getElementById('micResult');
+    var bar = document.getElementById('micLevelBar');
+    if (r) { r.textContent = 'Testing… say hello now.'; r.className = 'miniResult'; }
+    showListen('Testing mic — say hello');
+    startMicAnalyser().then(function (ok) {
+      if (!ok) { if (r) { r.textContent = micError; r.className = 'miniResult bad'; } return; }
+      refreshMicList(false);
+      clearInterval(micTestTimer);
+      var peak = 0, t0 = Date.now();
+      micTestTimer = setInterval(function () {
+        var lvl = readMic();
+        peak = Math.max(peak, lvl);
+        if (bar) bar.style.width = Math.round(Math.min(1, lvl) * 100) + '%';
+        if (Date.now() - t0 > 10000) {
+          clearInterval(micTestTimer);
+          if (bar) bar.style.width = '0%';
+          if (peak < 0.04 && r && !micTestMode) {
+            r.textContent = 'Mic opened but almost no sound. Wrong mic picked, headphone mic muted, or plug not in all the way. Pick the headphone mic above and Test mic again.';
+            r.className = 'miniResult bad';
+          }
+        }
+      }, 90);
+      if (whisperReady) {
+        micTestMode = true;
+        vadStopSegment(true);
+        setTimeout(vadStartSegment, 200);
+      } else if (recog && !recogDisabled) {
+        micTestMode = true;
+        try { recog.start(); recogRunning = true; } catch (e) { /* running */ }
+        setTimeout(function () {
+          if (micTestMode) {
+            micTestMode = false;
+            if (r && peak >= 0.04) {
+              r.textContent = 'Mic works ✓ (bar moved). Words need free listening: tap Download listening (free), then Test mic again and say hello.';
+              r.className = 'miniResult ok';
+            }
+          }
+        }, 9000);
+      } else if (r) {
+        r.textContent = 'Mic opened. Say hello — bar must move. For words, tap Download listening (free) first.';
+        r.className = 'miniResult';
+      }
+    });
+  });
+  var btnWhisperInstall = document.getElementById('btnWhisperInstall');
+  if (btnWhisperInstall) btnWhisperInstall.addEventListener('click', function () {
+    var r = document.getElementById('micResult');
+    if (!API || !API.whisperInstall) return;
+    btnWhisperInstall.disabled = true;
+    if (r) { r.textContent = 'Downloading listening… keep Jarvis open.'; r.className = 'miniResult'; }
+    API.whisperInstall().then(function (res) {
+      btnWhisperInstall.disabled = false;
+      if (r) {
+        r.textContent = (res && res.message) || 'Listening download finished.';
+        r.className = 'miniResult' + (res && res.ok ? ' ok' : ' bad');
+      }
+      if (res && res.ok) {
+        whisperReady = true;
+        recogDisabled = true;
+        if (autoListenWanted) startAutoListen();
+      }
+    }).catch(function () {
+      btnWhisperInstall.disabled = false;
+      if (r) { r.textContent = 'Listening download failed. Check internet and try again.'; r.className = 'miniResult bad'; }
+    });
   });
 
   // ---- devices ----
