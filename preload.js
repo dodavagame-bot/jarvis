@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   openConnect: site => ipcRenderer.invoke('jarvis:open-connect', site),
   disconnectConnect: site => ipcRenderer.invoke('jarvis:disconnect-connect', site),
   reconnectConnect: site => ipcRenderer.invoke('jarvis:reconnect-connect', site),
+  markSignedIn: site => ipcRenderer.invoke('jarvis:mark-signed-in', site),
   onConnections: cb => ipcRenderer.on('jarvis:connections', (_e, st) => cb(st)),
   saveCamera: deviceId => ipcRenderer.invoke('jarvis:save-camera', deviceId),
   openRouter: () => ipcRenderer.invoke('jarvis:open-router'),

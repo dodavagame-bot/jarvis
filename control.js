@@ -97,11 +97,6 @@ function findExe(candidates) {
 async function openKnownExe(raw, candidates, friendly, installHint) {
   if (!IS_WIN) return { ok: false, result: friendly + ' only opens on Windows.' };
   const found = findExe(candidates);
-  return found || '';
-}
-async function openQuest() {
-  if (!IS_WIN) return { ok: false, result: 'The Meta Horizon app is a Windows app — this only works on the PC.' };
-  const found = await findQuestExe();
   if (found) {
     const r = await runPs('Start-Process ' + psQuote(found));
     return r.ok ? { ok: true, result: 'Opened ' + friendly + '.' }
@@ -110,6 +105,21 @@ async function openQuest() {
   const r = await runPs('Start-Process ' + psQuote(raw));
   if (r.ok) return { ok: true, result: 'Opened ' + friendly + '.' };
   return { ok: false, result: friendly + ' was not found on this PC. ' + installHint };
+}
+// EXPLICIT user request only ("open Meta" / Open Meta Horizon button).
+// The Quest watcher and status check must NEVER call this.
+async function openQuest() {
+  if (!IS_WIN) return { ok: false, result: 'The Meta Horizon app is a Windows app — this only works on the PC.' };
+  const found = await findQuestExe();
+  if (found) {
+    const r = await runPs('Start-Process ' + psQuote(found));
+    return r.ok ? { ok: true, result: 'Opened the Meta Horizon app.' }
+      : { ok: false, result: 'The Meta Horizon app was found but would not open: ' + r.out };
+  }
+  const r = await openUrl('https://www.meta.com/quest/setup/');
+  return r.ok
+    ? { ok: true, result: 'The Meta Horizon app is not installed on this PC, so I opened the free download page in the browser. Install it, sign in with your Meta account, then say "open Meta" again.' }
+    : { ok: false, result: 'The Meta Horizon app is not installed on this PC. Download it free from meta.com/quest/setup.' };
 }
 async function openObs() {
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
@@ -510,17 +520,13 @@ async function findQuestExe() {
     const r = await runPs(script, 20000);
     if (r.ok && r.out && /\.(exe|lnk)$/i.test(r.out.trim())) found = r.out.trim().split(/\r?\n/)[0];
   }
-  if (found) {
-    const r = await runPs('Start-Process ' + psQuote(found));
-    if (r.ok) return { ok: true, result: 'Opened the Meta Horizon app.' };
-    return { ok: false, result: 'The Meta Horizon app was found but would not open: ' + r.out };
-  }
-  const r = await controlOpenUrlSafe('https://www.meta.com/quest/setup/');
-  return r.ok
-    ? { ok: true, result: 'The Meta Horizon app is not installed on this PC, so I opened the free download page in the browser. Install it, sign in with your Meta account, then say "open Meta" again.' }
-    : { ok: false, result: 'The Meta Horizon app is not installed on this PC. Download it free from meta.com/quest/setup.' };
+  // v2.5.2 BUG FIX: finding must NEVER launch the app. The Quest
+  // watcher calls this every 30 seconds through questStatus(), and
+  // the old code Start-Process'ed Horizon here — so the app kept
+  // popping open by itself. Silent check only; openQuest() above is
+  // the only launcher and runs only when the user asks.
+  return found || '';
 }
-async function controlOpenUrlSafe(u) { return openUrl(u); }
 
 // ---- LED light via Flipper Zero infrared (v2.4.2) ----
 // The user's LED light has only an IR remote (no app/website), so the

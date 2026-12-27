@@ -1,6 +1,6 @@
 # Jarvis — Live AI Assistant (Windows, Linux/Chromebook, Mac)
 
-**v2.5.1:** 8 more Connections (Shopify, WhatsApp, Telegram,
+**v2.5.2:** one Shopify connect, "I signed in ✓" fallback, Meta Horizon never auto-opens, clearer labels. v2.5.1: 8 more Connections (Shopify, WhatsApp, Telegram,
 Discord, Spotify, Twitch, GitHub, Amazon) with in-app
 Connect/Disconnect, Shopify shirt-design help, Meta Quest real
 connect check + 30-second watch, free "call me" ringing your other

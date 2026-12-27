@@ -730,7 +730,7 @@
           audio.onended = endOnce;
           audio.onerror = function () {
             if (my !== speakToken) return;
-            showReply('The human voice audio would not play, so I used the built-in voice.', 'Voice');
+            showReply('The human voice audio would not play, so I used the normal voice.', 'Voice');
             speak(clean, done, true);
           };
           audio.play().catch(function () {
@@ -738,12 +738,12 @@
             speak(clean, done, true);
           });
         } else {
-          showReply(((res && res.message) || 'The human voice failed.') + ' Using the built-in voice for now.', 'Voice');
+          showReply(((res && res.message) || 'The human voice failed.') + ' Using the normal voice for now.', 'Voice');
           speak(clean, done, true);
         }
       }).catch(function () {
         if (my !== speakToken) return;
-        showReply('The human voice could not connect. Using the built-in voice for now.', 'Voice');
+        showReply('The human voice could not connect. Using the normal voice for now.', 'Voice');
         speak(clean, done, true);
       });
       return;
@@ -2829,6 +2829,17 @@
     document.querySelectorAll('[data-reconnect]').forEach(function (b) {
       b.hidden = !conns[b.getAttribute('data-reconnect')];
     });
+    document.querySelectorAll('[data-signedin]').forEach(function (b) {
+      b.hidden = !!conns[b.getAttribute('data-signedin')];
+    });
+    // Business section shares the ONE Shopify connection state.
+    var shopBtn = document.getElementById('btnOpenShopify');
+    if (shopBtn) {
+      shopBtn.disabled = !conns.shopify;
+      shopBtn.textContent = conns.shopify
+        ? 'Open my Shopify store'
+        : 'Shopify not connected yet — use Connect above';
+    }
     document.querySelectorAll('[data-conn-status]').forEach(function (el) {
       el.textContent = conns[el.getAttribute('data-conn-status')] ? 'Connected ✓' : '';
     });
@@ -2866,6 +2877,17 @@
       API.reconnectConnect(site).then(function (res) {
         if (res && res.state) applyState(res.state);
       }).catch(function () { /* window may still open */ });
+    });
+  });
+  document.querySelectorAll('[data-signedin]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var site = b.getAttribute('data-signedin');
+      var label = CONN_LABELS[site] || site;
+      if (!API || !API.markSignedIn) return;
+      API.markSignedIn(site).then(function (res) {
+        if (res && res.state) applyState(res.state);
+        showAction(label + ' marked Connected ✓ — Disconnect signs you out for real');
+      }).catch(function () { showAction('Could not mark ' + label + ' connected'); });
     });
   });
   if (API && API.onConnections) {
@@ -3183,6 +3205,10 @@
     designShirt(document.getElementById('shirtIdeaInput').value.trim());
   });
   document.getElementById('btnOpenShopify').addEventListener('click', function () {
+    if (!(appState && appState.connections && appState.connections.shopify)) {
+      showAction('Connect Shopify in Connections above first');
+      return;
+    }
     if (API && API.openConnect) API.openConnect('shopify');
   });
   document.getElementById('btnOpenPrintify').addEventListener('click', function () {

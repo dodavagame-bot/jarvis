@@ -747,7 +747,7 @@ ipcMain.handle('jarvis:tts-eleven', async (_e, text) => {
         }
         let msg = 'ElevenLabs voice failed (HTTP ' + res.statusCode + ').';
         if (res.statusCode === 401) msg = 'ElevenLabs says the voice key is wrong. Check the key in Settings, Voice.';
-        else if (res.statusCode === 429 || res.statusCode === 402) msg = 'Your free ElevenLabs minutes are finished for this month. Jarvis will use the built-in voice until they come back.';
+        else if (res.statusCode === 429 || res.statusCode === 402) msg = 'Your free ElevenLabs minutes are finished for this month. Jarvis will use the normal voice until they come back.';
         resolve({ ok: false, message: msg });
       });
     });
@@ -916,10 +916,15 @@ const SERVICES = {
     label: 'Shopify',
     loginUrl: 'https://accounts.shopify.com/lookup',
     homeUrl: 'https://admin.shopify.com/',
-    domains: ['shopify.com'],
-    authCookies: ['identity', '_secure_session_id'],
-    // Signed in lands on admin.shopify.com/store/<store>/...
-    successUrl: /^https:\/\/admin\.shopify\.com\/store\//i
+    domains: ['shopify.com', 'myshopify.com'],
+    authCookies: ['identity', 'identity_device', '_identity_session',
+      '_secure_session_id', '_shopify_essential', 'shopify_identity'],
+    // v2.5.2: Google sign-in can land on many Shopify pages, not only
+    // /store/<store> — any admin page, a store's /admin, or a signed-in
+    // accounts page counts. (accounts.shopify.com/lookup is the login
+    // start and deliberately does NOT count.)
+    successUrl: /^https:\/\/(admin\.shopify\.com(\/.*)?|[^/]+\.myshopify\.com\/admin(\/.*)?|accounts\.shopify\.com\/(account|organizations|stores|profile)(\/.*)?)$/i,
+    connectedCheck: "(/admin\.shopify\.com$/.test(location.hostname) || /\.myshopify\.com$/.test(location.hostname) && /^\/admin/.test(location.pathname)) && !!document.querySelector('nav, [data-polaris-top-bar], [class*=TopBar]') && !/log in|sign in/i.test(document.title)" 
   },
   whatsapp: {
     label: 'WhatsApp',
@@ -992,6 +997,7 @@ const SERVICE_ALIASES = {
   github: 'github', amazon: 'amazon'
 };
 const serviceWindows = {}; // site -> BrowserWindow (one per service)
+const serviceLastUrl = {}; // site -> last URL seen (final check on close)
 
 function serviceSession(site) {
   return session.fromPartition('persist:jarvis-' + site);
@@ -999,10 +1005,11 @@ function serviceSession(site) {
 function isConnected(site) {
   return !!loadConfig().connections[site];
 }
-function setConnected(site, on) {
+function setConnected(site, on, manual) {
   const cfg = loadConfig();
-  if (!!cfg.connections[site] === !!on) return;
-  if (on) cfg.connections[site] = true;
+  const next = on ? (manual ? 'manual' : true) : false;
+  if (cfg.connections[site] === next || (!on && !cfg.connections[site])) return;
+  if (on) cfg.connections[site] = next;
   else delete cfg.connections[site];
   saveConfig(cfg);
   if (win && !win.isDestroyed()) {
@@ -1034,12 +1041,24 @@ async function detectSignedIn(site, url, webContents) {
     return false;
   }
 }
-async function checkServiceWindow(site, url) {
+async function checkServiceWindow(site, url, webContents) {
   const w = serviceWindows[site];
-  if (await detectSignedIn(site, url, w && !w.isDestroyed() ? w.webContents : null)) { setConnected(site, true); return; }
+  if (url) serviceLastUrl[site] = url;
+  const wc = webContents || (w && !w.isDestroyed() ? w.webContents : null);
+  if (await detectSignedIn(site, url, wc)) { setConnected(site, true); return; }
   // Landed back on a login page with no auth cookie left = signed out
-  // inside the window, so the button flips back to Connect.
-  if (url && isLoginUrl(url) && isConnected(site)) setConnected(site, false);
+  // inside the window, so the button flips back to Connect. A manual
+  // "I signed in ✓" mark is the user's word and is never auto-undone.
+  if (url && isLoginUrl(url) && isConnected(site) &&
+      loadConfig().connections[site] !== 'manual') setConnected(site, false);
+}
+// v2.5.2: user-confirmed connected mark, for when detection misses
+// (e.g. Shopify after Google sign-in). Disconnect still clears the
+// real session, so this never traps anyone signed in.
+function markSignedIn(site) {
+  if (!SERVICES[site]) return { ok: false, connected: false, state: publicState() };
+  setConnected(site, true, true);
+  return { ok: true, connected: true, state: publicState() };
 }
 function openServiceWindow(site, startUrl) {
   const svc = SERVICES[site];
@@ -1082,18 +1101,42 @@ function openServiceWindow(site, startUrl) {
     }
     return { action: 'deny' };
   });
-  const onNav = (_e, url) => { checkServiceWindow(site, url); };
+  const attachChecks = wc => {
+    const onNav = (_e, url) => { checkServiceWindow(site, url, wc); };
+    wc.on('did-navigate', onNav);
+    wc.on('did-navigate-in-page', onNav);
+    wc.on('did-redirect-navigation', onNav);
+    wc.on('dom-ready', () => checkServiceWindow(site, wc.getURL(), wc));
+    wc.on('did-finish-load', () => checkServiceWindow(site, wc.getURL(), wc));
+    wc.on('page-title-updated', () => checkServiceWindow(site, wc.getURL(), wc));
+  };
+  attachChecks(w.webContents);
+  // v2.5.2: Google/auth popups are where sign-in actually finishes —
+  // watch them too, or Shopify never flipped to Disconnect.
+  w.webContents.on('did-create-window', child => {
+    attachChecks(child.webContents);
+    const childCheck = setInterval(() => {
+      if (child.isDestroyed()) { clearInterval(childCheck); return; }
+      if (!isConnected(site)) {
+        checkServiceWindow(site, child.webContents.getURL(), child.webContents);
+      }
+    }, 2000);
+    child.on('closed', () => {
+      clearInterval(childCheck);
+      checkServiceWindow(site, serviceLastUrl[site] || '');
+    });
+  });
   const recheck = setInterval(() => {
     if (w.isDestroyed()) { clearInterval(recheck); return; }
     if (!isConnected(site)) checkServiceWindow(site, w.webContents.getURL());
-  }, 4000);
-  w.webContents.on('did-navigate', onNav);
-  w.webContents.on('did-navigate-in-page', onNav);
-  w.webContents.on('did-finish-load', () => checkServiceWindow(site, w.webContents.getURL()));
+  }, 2000);
   w.on('closed', () => {
+    // Final check with the last URL seen + cookies: closing the window
+    // right after signing in must still flip the button to Disconnect.
     // Closed before sign-in finished: button stays "Connect".
+    const last = serviceLastUrl[site] || '';
     if (serviceWindows[site] === w) delete serviceWindows[site];
-    checkServiceWindow(site, '');
+    checkServiceWindow(site, last);
   });
   w.loadURL(startUrl || svc.homeUrl).catch(() => {});
   return w;
@@ -1325,6 +1368,7 @@ ipcMain.handle('jarvis:pick-folder', async () => {
 ipcMain.handle('jarvis:open-connect', async (_e, site) => connectService(String(site || '')));
 ipcMain.handle('jarvis:disconnect-connect', async (_e, site) => disconnectService(String(site || '')));
 ipcMain.handle('jarvis:reconnect-connect', async (_e, site) => reconnectService(String(site || '')));
+ipcMain.handle('jarvis:mark-signed-in', async (_e, site) => markSignedIn(String(site || '')));
 
 // Camera picker (v2.4.1): chosen deviceId, '' = Windows default.
 ipcMain.handle('jarvis:save-camera', (_e, deviceId) => {

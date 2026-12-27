@@ -1,3 +1,34 @@
+# Jarvis v2.5.2 — Release Notes
+
+Fix update from real testing. Main screen design unchanged.
+
+## Fixed in v2.5.2
+- **Meta Horizon no longer opens by itself.** The Quest watcher
+  check was launching the Horizon app every 30 seconds — fixed.
+  Watching/checking is silent now (USB/ADB/process only). Horizon
+  opens only when you say "open Meta" or tap Open Meta Horizon app.
+- **One Shopify only.** The Business section no longer looks like a
+  second Shopify. Shopify connects in the one Shopify row in
+  Connections; the Business button says "Open my Shopify store"
+  when connected, or tells you to use Connect above.
+- **Shopify Connect now flips to Disconnect.** Detection covers
+  any admin.shopify.com page, your store's /admin page, signed-in
+  accounts pages and Shopify cookies; Jarvis also watches the
+  Google sign-in popup and does a final check when you close the
+  window right after signing in.
+- **"I signed in ✓" button** next to every Connect button: if you
+  signed in but it still says Connect, tap it and Jarvis marks it
+  Connected. Disconnect still signs you out for real.
+- Clearer words: "Username of Jarvis on my phone / other PC (for
+  Call me). Leave empty if you have only one Jarvis."
+- Clearer voice names: "Normal voice (free, already on this PC)"
+  and "Human voice ElevenLabs (free key)".
+- Clearer switch: "Open Jarvis when PC turns on".
+
+Honest note: checked in code (syntax, duplicate buttons/IDs,
+watcher launch paths); the Shopify Google sign-in flip and the
+silent Quest watch still need one test on the real Windows PC.
+
 # Jarvis v2.5.1 — Release Notes
 
 More connections people actually use, a real Meta Quest connect
