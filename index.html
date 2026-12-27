@@ -525,109 +525,28 @@
     <div id="settingsHead">
       <button id="settingsClose" type="button" title="Close settings">&times;</button>
       <h1>Jarvis</h1>
-      <div class="sub">Simple Settings: Brain, Voice, Connections. Everything else is under “More settings”. Saved on this PC only. Tap &times; or press Esc to close.</div>
+      <div class="sub">Simple Settings: Voice, Connections. Brain is built in — nothing to set up. Everything else is under “More settings”. Saved on this PC only. Tap &times; or press Esc to close.</div>
     </div>
     <div id="settingsBody">
+    <h2>Brain</h2>
+    <div class="hint"><strong>Built in. Nothing to choose, no key, no payment.</strong> One brain for everybody. If it is busy Jarvis switches by himself inside.</div>
 
-    <h2>AI Brain</h2>
-    <label for="provSelect">Choose the AI Jarvis uses:</label>
-    <select id="provSelect"></select>
-    <div class="hint" id="provNote"></div>
-    <label id="keyLabel" for="keyInput">API key</label>
-    <input id="keyInput" type="password" placeholder="Paste your API key here" autocomplete="off">
-    <div class="btnRow">
-      <button id="btnSaveKey" type="button" class="jbtn primary">Save key</button>
-      <button id="btnGetKey" type="button" class="jbtn">Get an API key</button>
-      <button id="btnTestKey" type="button" class="jbtn">Test connection</button>
-    </div>
-    <div id="testResult"></div>
-    <div class="hint"><strong>No key needed:</strong> the Free brain is built in
-      for everybody — no payment, no account. Honest limit: about 100 free
-      replies a day with a wait between replies, so small talk is instant
-      and the small Local Brain below is fastest for talking a lot. If a
-      brain fails Jarvis switches by himself — never a dead end. A key is
-      only an extra option; yours is encrypted on this PC and never put in
-      the app files for other people.</div>
 
-    <h2>VOICE — Jarvis human voice (free, no key)</h2>
+    <h2>Voice</h2>
     <div class="voiceBox">
-      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)"><strong>Jarvis has his own human voice now.</strong> Free forever, <strong>no API key, no payment, no account</strong>. Pick one of 10 man voices, tap <strong>Use this voice</strong> — only that one voice downloads (about 86 MB the first time, 61 MB for another voice later), then it works offline on this PC forever.</div>
-      <label for="piperVoiceSelect">Man voice (10 to choose)</label>
-      <select id="piperVoiceSelect"></select>
-      <div class="btnRow">
-        <button id="btnPiperInstall" type="button" class="jbtn primary">Use this voice</button>
-        <button id="btnPiperTest" type="button" class="jbtn">Test voice</button>
-      </div>
+      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)"><strong>Natural man voice, free, automatic.</strong> It downloads by itself in the background. Nothing to pick.</div>
+      <div class="btnRow"><button id="btnPiperTest" type="button" class="jbtn primary">Test voice</button></div>
       <div class="miniResult" id="piperResult"></div>
     </div>
     <h2>Microphone — Jarvis ears</h2>
     <div class="voiceBox">
       <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)">Jarvis finds your <strong>headphone microphone</strong> by himself and listening downloads by itself. Just talk. Test mic is only if something sounds wrong.</div>
-      <label for="micSelect">Microphone Jarvis listens with</label>
-      <select id="micSelect"><option value="">Default microphone</option></select>
-      <div class="btnRow">
-        <button id="btnMicRefresh" type="button" class="jbtn">Refresh mic list</button>
-        <button id="btnMicTest" type="button" class="jbtn primary">Test mic</button>
-        <button id="btnWhisperInstall" type="button" class="jbtn">Listening: automatic</button>
-      </div>
+      <div class="btnRow"><button id="btnMicTest" type="button" class="jbtn primary">Test mic</button></div>
       <div class="micBarWrap"><div id="micLevelBar"></div></div>
       <div class="miniResult" id="micResult">Not tested yet.</div>
       <div class="hint" id="micHint">If Windows blocks the mic: Windows Settings → Privacy &amp; security → Microphone → turn ON “Microphone access” and “Let desktop apps access your microphone”, then tap Test mic again.</div>
     </div>
-    <label for="voiceProviderSelect">Voice type</label>
-    <select id="voiceProviderSelect">
-      <option value="piper">Human voice (free, no key) — recommended</option>
-      <option value="builtin">Normal voice (free, already on this PC)</option>
-      <option value="elevenlabs">ElevenLabs voice (extra option, needs your key)</option>
-    </select>
-    <details class="moreSettings"><summary>Extra option: ElevenLabs key (only if you want it)</summary>
-    <div id="elevenBlock" class="voiceBox">
-      <label for="elevenVoiceSelect">ElevenLabs voice</label>
-      <select id="elevenVoiceSelect">
-        <option value="pNInz6obpgDQGcFmaJgB">Adam — deep man (Jarvis-like)</option>
-        <option value="ErXwobaYiN019PkySvjV">Antoni — warm man</option>
-        <option value="TxGEqnHWrfWFTfGW9XjX">Josh — young man</option>
-        <option value="VR6AewLTigWG4xSOukaG">Arnold — strong man</option>
-        <option value="yoZ06aMxZJJ28mfd3POQ">Sam — calm man</option>
-        <option value="21m00Tcm4TlvDq8ikWAM">Rachel — calm woman</option>
-        <option value="EXAVITQu4vr4xnSDxMaL">Bella — soft woman</option>
-        <option value="MF3mGyEYCl7XYWbV9V6O">Elli — young woman</option>
-      </select>
-      <label for="elevenKeyInput">ElevenLabs voice API key (extra option only — the human voice above needs NO key)</label>
-      <input id="elevenKeyInput" type="password" placeholder="Paste your ElevenLabs API key here" autocomplete="off">
-      <div class="btnRow">
-        <button id="btnSaveElevenKey" type="button" class="jbtn primary">Save voice key</button>
-        <button id="btnGetElevenKey" type="button" class="jbtn">Get an ElevenLabs key</button>
-        <button id="btnElevenTest" type="button" class="jbtn">Test ElevenLabs</button>
-      </div>
-      <div class="miniResult" id="elevenResult"></div>
-      <div class="hint">Extra option only. ElevenLabs may ask for payment —
-        you do NOT need it. The free human voice above is the real one:
-        no key, no payment, forever.</div>
-    </div>
-    </details>
-    <label for="voiceSelect">Normal speaking voice</label>
-    <select id="voiceSelect"></select>
-    <label for="rateRange">Speed: <span id="rateVal">0.95</span></label>
-    <input id="rateRange" type="range" min="0.6" max="1.5" step="0.05" value="0.95">
-    <label for="pitchRange">Pitch: <span id="pitchVal">0.90</span></label>
-    <input id="pitchRange" type="range" min="0.5" max="1.4" step="0.05" value="0.9">
-    <div class="btnRow">
-      <button id="btnVoiceTest" type="button" class="jbtn">Hear this voice</button>
-    </div>
-    <div class="hint">Jarvis automatically picks the deepest natural English man voice
-      Windows offers (the "Natural" voices first), a little slower and
-      deeper — the closest to a real Jarvis. Pick a
-      different one here and Jarvis speaks a sample right away so you can
-      hear it. Moving Speed or Pitch plays a sample too.</div>
 
-    <div class="toggleRow">
-      <div>
-        <div class="tText">Speak alerts</div>
-        <div class="tDesc">OFF = quiet. New Wi-Fi device / Quest found shows a card only, Jarvis does not say it out loud. Turn ON only if you want him to speak alerts.</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="speakAlertsToggle"><span class="slider"></span></label>
-    </div>
 
     <details class="moreSettings"><summary>More: names &amp; look</summary>
     <h2>Names &amp; Personality</h2>
@@ -785,7 +704,7 @@
     <input id="cityInput" type="text" placeholder="Tampa" autocomplete="off" spellcheck="false">
     <div class="hint">Ask "what's the weather" and Jarvis answers for this
       city — live data from Open-Meteo, free, no key needed. Weather works
-      even before you add an AI key.</div>
+      .</div>
 
     <h2>Devices</h2>
     <label for="rokuIpInput">Roku IP address (on your Wi-Fi)</label>
@@ -873,19 +792,6 @@
       signals through your Flipper. Point the Flipper at the LED
       light, like a remote.</div>
 
-    <h2>Local Brain — offline, free, no key</h2>
-    <div class="hint">Download a brain onto this PC. After that Jarvis
-      thinks offline — no internet, no API key, no money. For fast talking pick Small or Small+ (Qwen 3B) — the Big 14B brain is slow on a weak PC. Bigger brain =
-      smarter, but needs more RAM and space. <strong>Weak PC? Pick
-      Small.</strong> Downloads ask Yes/No first and show progress.</div>
-    <div class="miniResult" id="ollamaInfo">Checking…</div>
-    <div class="btnRow">
-      <button id="btnOllamaInstall" type="button" class="jbtn">Install Ollama (free engine)</button>
-      <button id="btnOllamaRefresh" type="button" class="jbtn">Refresh list</button>
-    </div>
-    <div id="brainList"></div>
-    <div class="bar" id="brainBar" hidden><i id="brainBarFill"></i></div>
-    <div class="miniResult" id="brainResult"></div>
 
     <h2>Second Monitor</h2>
     <div class="toggleRow">

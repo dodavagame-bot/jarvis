@@ -950,6 +950,25 @@
     if (miniMode && !cameraMode) setMini(false);
   }
 
+
+  // v2.9 Kokoro natural man voice: free, auto-downloads in background
+  // (runtime+model cached by Chromium), Piper speaks until ready and
+  // whenever Kokoro fails/slow. No picking, no key.
+  var kokoroTTS=null, kokoroReady=false, kokoroLoading=false;
+  function loadKokoro(){
+    if(kokoroLoading||kokoroReady) return; kokoroLoading=true;
+    import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js').then(function(m){
+      return m.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});
+    }).then(function(tts){ kokoroTTS=tts; kokoroReady=true; showListen('Natural voice ready',4000); })
+    .catch(function(){ kokoroLoading=false; /* Piper stays */ });
+  }
+  setTimeout(loadKokoro, 1500);
+  function kokoroSpeak(clean){
+    return Promise.race([
+      kokoroTTS.generate(clean,{voice:'am_michael'}).then(function(a){ return a.toBlob ? a.toBlob() : null; }),
+      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},12000); })
+    ]);
+  }
   var speakToken = 0;
   var elevenAudio = null;
   function stopElevenAudio() {
@@ -973,6 +992,18 @@
       ttsFn = API.ttsPiper; ttsMime = 'audio/wav';
     } else if (!forceBuiltin && API && voiceCfg.provider === 'elevenlabs' && API.ttsEleven) {
       ttsFn = API.ttsEleven; ttsMime = 'audio/mpeg';
+    }
+    if (!forceBuiltin && kokoroReady && kokoroTTS) {
+      window.jarvisState.set('thinking');
+      kokoroSpeak(clean).then(function(blob){
+        if (my !== speakToken || !blob) { if(my===speakToken) speak(clean,done,true); return; }
+        var audio=new Audio(URL.createObjectURL(blob)); elevenAudio=audio;
+        audio.onplay=function(){ if(my===speakToken) window.jarvisState.set('talking'); };
+        audio.onended=function(){ if(my!==speakToken)return; speaking=false; if(!busy)window.jarvisState.set('idle'); speechFinished(); finish(); };
+        audio.onerror=function(){ if(my===speakToken) speak(clean,done,true); };
+        audio.play().catch(function(){ if(my===speakToken) speak(clean,done,true); });
+      }).catch(function(){ if(my===speakToken){ kokoroReady=false; speak(clean,done); } });
+      return;
     }
     if (ttsFn) {
       if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
@@ -1412,7 +1443,7 @@
               head: 'SCAN // SETUP NEEDED',
               text: 'To scan and identify what the camera sees, add an API key in Settings — pick Gemini, OpenAI or Claude and paste a key. The camera view still works without one.'
             }]);
-            speak('I need an API key in Settings before I can scan' + addr() + '. The camera view still works.');
+            speak('I cannot scan that right now' + addr() + '. The camera view still works.');
             return;
           }
           var text = (res && res.text) || 'I could not make anything out.';
@@ -1420,7 +1451,7 @@
           speak(text);
         })
         .catch(function (err) {
-          showCards([{ head: 'SCAN', text: 'Scanning failed. Check the internet and the key in Settings, AI Brain, Test connection.' }]);
+          showCards([{ head: 'SCAN', text: 'Scanning failed. Check the internet and try again.' }]);
           speak('Something went wrong with the scan' + addr() + '.');
         });
     }, 350);
@@ -2154,23 +2185,23 @@
     sk('Voice', 'Camera picker', 'Choose which camera Jarvis uses', 'Settings → Talk & Look → Camera', 'camera picker choose webcam'),
     sk('Voice', 'Silent alerts', 'Alerts show cards only, no voice, unless you turn Speak alerts on', 'Settings → VOICE → Speak alerts', 'alerts silent speak quiet'),
     // Brain
-    sk('Brain', 'Gemini brain', 'Google Gemini AI brain with your key', 'Settings → AI Brain → Gemini', 'gemini google brain key'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'OpenAI brain', 'OpenAI / ChatGPT brain with your key', 'Settings → AI Brain → OpenAI', 'openai chatgpt brain key'),
-    sk('Brain', 'Claude brain', 'Anthropic Claude brain with your key', 'Settings → AI Brain → Claude', 'claude anthropic brain key'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Groq brain', 'Groq fast brain, free models', 'Settings → AI Brain → Groq', 'groq brain free key'),
-    sk('Brain', 'OpenRouter brain', 'Many models through one key, free ones too', 'Settings → AI Brain → OpenRouter', 'openrouter brain free key'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'DeepSeek brain', 'DeepSeek AI brain with your key', 'Settings → AI Brain → DeepSeek', 'deepseek brain key'),
-    sk('Brain', 'Mistral brain', 'Mistral AI brain with your key', 'Settings → AI Brain → Mistral', 'mistral brain key'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Together brain', 'Together AI brain, free models', 'Settings → AI Brain → Together', 'together brain free key'),
-    sk('Brain', 'Test brain connection', 'Real test call to check your key works', 'Settings → AI Brain → Test connection', 'test connection key check brain'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Local brain small', 'Offline brain about 1–2 GB, best for weak PCs', 'Settings → Local Brain → Small → Download', 'local brain offline small download ollama'),
-    sk('Brain', 'Local brain medium', 'Offline brain about 5 GB', 'Settings → Local Brain → Medium → Download', 'local brain medium offline download'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Local brain big', 'Offline brain about 9–20 GB for strong PCs', 'Settings → Local Brain → Big → Download', 'local brain big offline download'),
-    sk('Brain', 'Local brain biggest', 'Offline brain about 43 GB for 1 TB laptops', 'Settings → Local Brain → Biggest → Download', 'local brain biggest 40gb terabyte download'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Delete local brain', 'Frees the space again', 'Settings → Local Brain → Delete', 'delete brain space remove model'),
-    sk('Brain', 'Remember a fact', 'Saves what you tell him to memory', 'remember my favorite game is GT7', 'remember fact memory save'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'View memory', 'See everything Jarvis remembers', 'Settings → Memory → View memory', 'memory view remember facts'),
-    sk('Brain', 'Clear memory', 'Deletes saved memory on this PC', 'Settings → Memory → Clear memory', 'memory clear delete forget'),
+    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Daily briefing', 'First open each day: date, weather, one learning note', 'open Jarvis in the morning', 'briefing morning daily learn'),
     // Connections (each one really connects inside Jarvis)
     sk('Connections', 'Connect Instagram', 'Sign in inside Jarvis, button becomes Disconnect', 'open Instagram', 'instagram connect login'),
@@ -3453,7 +3484,7 @@
     var opt = document.createElement('option');
     opt.value = id;
     opt.textContent = PROVIDER_LABELS[id];
-    provSelect.appendChild(opt);
+    if (provSelect) provSelect.appendChild(opt);
   });
 
   var keyInput = document.getElementById('keyInput');
@@ -3552,34 +3583,19 @@
       cityInput.value = s.city || 'Tampa';
     }
     ensureBestVoice();
-    provSelect.value = currentProvider;
-    provNote.textContent = (PROVIDER_NOTES[currentProvider] || '') +
-      (s.hasKey && s.hasKey[currentProvider] ? ' Key saved on this PC ✓' : '');
-    var isLocal = currentProvider === 'local' || currentProvider === 'free';
-    keyLabel.textContent = isLocal ? 'No API key needed for this brain'
-      : 'API key for ' + (PROVIDER_LABELS[currentProvider] || currentProvider);
-    keyInput.disabled = isLocal;
-    document.getElementById('btnSaveKey').disabled = isLocal;
+    // v2.9: one built-in brain, no picker/key UI to update.
     var bgT = document.getElementById('backgroundToggle');
     if (bgT) bgT.checked = s.backgroundMode !== false;
     var stT = document.getElementById('startupToggle');
     if (stT) stT.checked = !!s.startWithWindows;
     var smT = document.getElementById('secondMonitorToggle');
     if (smT) smT.checked = s.secondMonitor !== false;
-    keyInput.placeholder = s.hasKey[currentProvider]
-      ? 'Key saved on this PC ✓ — paste a new one to replace it'
-      : 'Paste your ' + (PROVIDER_LABELS[currentProvider] || '') + ' API key here';
     document.getElementById('permApps').checked = !!s.perms.apps;
     document.getElementById('permControl').checked = !!s.perms.control;
     document.getElementById('permCamera').checked = !!s.perms.camera;
     document.getElementById('permSystem').checked = !!s.perms.system;
     document.getElementById('permDevices').checked = !!s.perms.devices;
-    rateRange.value = voiceCfg.rate;
-    pitchRange.value = voiceCfg.pitch;
-    rateVal.textContent = Number(voiceCfg.rate).toFixed(2);
-    pitchVal.textContent = Number(voiceCfg.pitch).toFixed(2);
     populateVoiceSelect();
-    if (voiceCfg.name) voiceSelect.value = voiceCfg.name;
     memInfo.textContent = s.memory.facts + ' facts remembered • ' +
       s.memory.history + ' conversation entries saved';
     // v2.3: names, talk amount, appearance, devices
@@ -3669,12 +3685,7 @@
     }
   });
 
-  provSelect.addEventListener('change', function () {
-    testResult.textContent = '';
-    testResult.className = '';
-    if (API) API.setProvider(provSelect.value).then(applyState);
-    else currentProvider = provSelect.value;
-  });
+  // v2.9 brain picker removed
 
   // ---- names & personality ----
   document.getElementById('btnSaveNames').addEventListener('click', function () {
@@ -4036,41 +4047,6 @@
     if (API && API.pickFolder) API.pickFolder().then(applyState).catch(function () {});
   });
 
-  document.getElementById('btnSaveKey').addEventListener('click', function () {
-    var k = keyInput.value.trim();
-    if (!k) {
-      testResult.textContent = 'Paste a key first, then Save.';
-      testResult.className = 'bad';
-      return;
-    }
-    if (!API) { testResult.textContent = 'Not available in preview.'; return; }
-    API.saveKey(currentProvider, k).then(function (res) {
-      keyInput.value = '';
-      if (res && res.state) applyState(res.state);
-      testResult.textContent = 'Key saved — encrypted on this PC.';
-      testResult.className = 'ok';
-    }).catch(function (err) {
-      testResult.textContent = 'Save failed. Try again.';
-      testResult.className = 'bad';
-    });
-  });
-
-  document.getElementById('btnGetKey').addEventListener('click', function () {
-    if (API) API.openKeyPage(currentProvider);
-  });
-
-  document.getElementById('btnTestKey').addEventListener('click', function () {
-    if (!API) { testResult.textContent = 'Not available in preview.'; return; }
-    testResult.textContent = 'Testing…';
-    testResult.className = '';
-    API.testConnection(currentProvider).then(function (res) {
-      testResult.textContent = res.message || (res.ok ? 'Connected.' : 'Failed.');
-      testResult.className = res.ok ? 'ok' : 'bad';
-    }).catch(function (err) {
-      testResult.textContent = 'Test failed. Check the internet and the key, then try again.';
-      testResult.className = 'bad';
-    });
-  });
 
   function previewVoice() {
     // speak() cancels any prior speech first, and uses voiceCfg
@@ -4082,9 +4058,9 @@
     var ev = document.getElementById('elevenVoiceSelect');
     var pv = document.getElementById('piperVoiceSelect');
     return {
-      name: voiceSelect.value || '',
-      rate: parseFloat(rateRange.value) || 0.95,
-      pitch: parseFloat(pitchRange.value) || 0.9,
+      name: voiceSelect ? voiceSelect.value : (voiceCfg.name||''),
+      rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95,
+      pitch: pitchRange ? (parseFloat(pitchRange.value)||0.9) : 0.9,
       provider: vp ? vp.value : (voiceCfg.provider || 'piper'),
       piperVoice: pv ? pv.value : (voiceCfg.piperVoice || 'ryan'),
       piperDeclined: !!voiceCfg.piperDeclined,
@@ -4093,73 +4069,12 @@
   }
   function saveVoiceFromUi() {
     voiceCfg = collectVoiceFromUi();
-    rateVal.textContent = voiceCfg.rate.toFixed(2);
-    pitchVal.textContent = voiceCfg.pitch.toFixed(2);
     if (API) API.saveVoice(voiceCfg).then(applyState).catch(function () { /* ignore */ });
   }
   // Picking a different voice speaks a sample right away.
-  voiceSelect.addEventListener('change', function () {
-    saveVoiceFromUi();
-    previewVoice();
-  });
   // Sliders: update labels live, then save + preview once he stops
   // dragging (debounced, so it does not talk over itself).
-  var voicePreviewTimer = null;
-  function onVoiceSlider() {
-    voiceCfg = collectVoiceFromUi();
-    rateVal.textContent = voiceCfg.rate.toFixed(2);
-    pitchVal.textContent = voiceCfg.pitch.toFixed(2);
-    clearTimeout(voicePreviewTimer);
-    voicePreviewTimer = setTimeout(function () {
-      saveVoiceFromUi();
-      previewVoice();
-    }, 600);
-  }
-  rateRange.addEventListener('input', onVoiceSlider);
-  pitchRange.addEventListener('input', onVoiceSlider);
-  document.getElementById('btnVoiceTest').addEventListener('click', function () {
-    saveVoiceFromUi();
-    previewVoice();
-  });
   // v2.4.2 human voice wiring: preview on every pick, both providers.
-  document.getElementById('voiceProviderSelect').addEventListener('change', function (e) {
-    document.getElementById('elevenBlock').hidden = false;
-    saveVoiceFromUi();
-    previewVoice();
-  });
-  document.getElementById('elevenVoiceSelect').addEventListener('change', function () {
-    saveVoiceFromUi();
-    previewVoice();
-  });
-  document.getElementById('btnSaveElevenKey').addEventListener('click', function () {
-    var input = document.getElementById('elevenKeyInput');
-    var result = document.getElementById('elevenResult');
-    var k = input.value.trim();
-    if (!k) { result.textContent = 'Paste your ElevenLabs key first, then Save.'; result.className = 'miniResult bad'; return; }
-    if (!API || !API.saveElevenKey) { result.textContent = 'Not available in preview.'; return; }
-    API.saveElevenKey(k).then(function (res) {
-      input.value = '';
-      if (res && res.state) applyState(res.state);
-      result.textContent = 'Voice key saved — human voice is ON. Testing the voice…';
-      result.className = 'miniResult ok';
-      var vpSel2 = document.getElementById('voiceProviderSelect');
-      if (vpSel2) vpSel2.value = 'elevenlabs';
-      saveVoiceFromUi();
-      previewVoice();
-    }).catch(function () {
-      result.textContent = 'Save failed.';
-      result.className = 'miniResult bad';
-    });
-  });
-  document.getElementById('btnGetElevenKey').addEventListener('click', function () {
-    if (API && API.openElevenKeyPage) API.openElevenKeyPage();
-  });
-  document.getElementById('btnElevenTest').addEventListener('click', function () {
-    var vpSel3 = document.getElementById('voiceProviderSelect');
-    if (vpSel3) vpSel3.value = 'elevenlabs';
-    saveVoiceFromUi();
-    previewVoice();
-  });
   // v2.6.2 human voice buttons: download/use chosen man voice, test.
   var btnPiperInstall = document.getElementById('btnPiperInstall');
   if (btnPiperInstall) btnPiperInstall.addEventListener('click', function () {
@@ -4207,7 +4122,7 @@
       }).catch(function () {});
     }
   });
-  document.getElementById('speakAlertsToggle').addEventListener('change', function (e) {
+  var _sa=document.getElementById('speakAlertsToggle'); if(_sa) _sa.addEventListener('change', function (e) {
     speakAlerts = !!e.target.checked;
     if (API && API.saveSpeakAlerts) API.saveSpeakAlerts(speakAlerts).then(applyState).catch(function () {});
   });
@@ -4488,7 +4403,7 @@
     var info = document.getElementById('ollamaInfo');
     var list = document.getElementById('brainList');
     if (!info || !list) return;
-    if (!API || !API.ollamaStatus) { info.textContent = 'Not available in preview.'; return; }
+    if (!info || !list) return; if (!API || !API.ollamaStatus) { info.textContent = 'Not available in preview.'; return; }
     info.textContent = 'Checking…';
     API.ollamaStatus().then(function (st) {
       if (!st) return;

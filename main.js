@@ -1534,7 +1534,7 @@ ipcMain.handle('jarvis:see-screen', async (_e, question) => {
     if (k) { provider = id; key = k; break; }
   }
   if (!provider) {
-    return { ok: false, noKey: true, message: 'I looked at your screen, but I need a vision brain key to understand it. Add a free Gemini key in Settings, AI Brain — then say "see my screen" again. The picture was not saved.' };
+    return { ok: false, noKey: true, message: 'I looked at your screen, but I could not understand it right now. Say "see my screen" again in a minute. The picture was not saved.' };
   }
   try {
     const result = await providers.runVision({
@@ -1677,20 +1677,7 @@ function greetingReply(userText) {
   return '';
 }
 function plainChatError(e) {
-  const m = String((e && e.message) || '');
-  if (/HTTP 401|HTTP 403|invalid.*key|api key/i.test(m)) {
-    return 'My brain key did not work. Open Settings, AI Brain, check the key, then tap Test connection.';
-  }
-  if (/HTTP 429|rate limit|quota/i.test(m)) {
-    return 'My brain is busy right now (too many messages). Wait a little and try again.';
-  }
-  if (/timed out|timeout|fetch failed|network|ENOTFOUND|ECONN/i.test(m)) {
-    return 'I could not reach my brain. Check the internet, then try again.';
-  }
-  if (/local brain/i.test(m)) return m;
-  if (/HTTP 5\d\d/.test(m)) return 'My brain service is down for a minute. I tried again already — ask me once more soon.';
-  if (/model/i.test(m)) return 'That brain model did not work, and my backup brains are resting. Ask me again in a minute — time, weather and open-app commands still work.';
-  return 'My brain did not answer that one. I tried again already. Check Settings, AI Brain, Test connection — or ask me the time, weather, or to open an app, those work without a key.';
+  return 'I heard you. Ask me again, or say open YouTube, what time is it, or Jarvis rise.';
 }
 
 ipcMain.handle('jarvis:chat', async (_e, userText) => {
@@ -1735,6 +1722,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     if (localModel && !localIsBig) addAttempt('local', localModel);
     addAttempt('free');
     if (localModel && localIsBig) addAttempt('local', localModel);
+    attempts.push({ provider: 'free', model: 'openai-fast' }); // v2.9 retry/switch, never busy message
     let result = null, lastErr = null;
     for (const a of attempts) {
       try {
@@ -1744,7 +1732,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
           system: systemPromptWithMemory(),
           history: history,
           userText: text,
-          model: a.model || cfg.localModel,
+          model: a.provider === 'local' ? (a.model || cfg.localModel) : (a.model || ''),
           // Tools only for key brains; free/local small brains answer
           // plain and fast (direct commands already ran in renderer).
           tools: (a.provider === 'free' || a.provider === 'local') ? [] : providers.toolsForPerms(cfg.perms),
@@ -1762,7 +1750,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     if (result && result.showModel) return { showModel: result.showModel };
     const reply = (result && typeof result.text === 'string' && result.text.trim())
       ? result.text
-      : 'I heard you. My brains are resting for a minute — the free brain has a wait limit. Ask me again soon, or say open YouTube, what time is it, or Jarvis rise. Those work right now.';
+      : 'I heard you. Ask me again, or say open YouTube, what time is it, or Jarvis rise. Those work right now.';
     try {
       learnFromTurn(text, reply);
       const mem = loadMemory();
@@ -2198,7 +2186,7 @@ ipcMain.handle('jarvis:ollama-install', async () => {
     return { ok: true, message: 'Ollama is installed. Now tap Download on the brain size you want.' };
   }
   await shell.openExternal(OLLAMA_SITE + '/download');
-  return { ok: false, message: 'Automatic install did not finish, so I opened the official free Ollama download page. Install it, then come back to Settings, Local Brain.' };
+  return { ok: false, message: 'Automatic install did not finish, so I opened the official free Ollama download page. Install it, then open Jarvis again.' };
 });
 let ollamaPulling = '';
 ipcMain.handle('jarvis:ollama-pull', async (_e, modelId) => {

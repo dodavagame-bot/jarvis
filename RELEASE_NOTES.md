@@ -1,3 +1,7 @@
+# Jarvis v2.9.0
+
+One built-in free brain for everybody — no brain picker, no API key boxes, no local-brain section in Settings. Busy brain switches/retries inside, never shows a busy message. Natural Kokoro man voice downloads automatically in background, Piper fallback until ready. Test voice button only.
+
 # Jarvis v2.8.0 — free brain, no key, fast talk
 
 **Plain:** No API key anymore. Jarvis has a built-in free brain for
