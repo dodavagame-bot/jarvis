@@ -75,7 +75,11 @@
   setInterval(loadWeather, 15 * 60 * 1000);
 
   if (API && API.onSecondStatus) {
-    API.onSecondStatus(function (text) { if (text) $('statusLine').textContent = text; });
+    API.onSecondStatus(function (text) {
+      if (!text) return;
+      var t = String(text).replace(/\s+/g, ' ').trim();
+      $('statusLine').textContent = t.length > 150 ? t.slice(0, 147) + '…' : t;
+    });
   }
 
   // ------------------------------------------------------- 3D area -----
@@ -97,6 +101,14 @@
     var rim = new THREE.DirectionalLight(0xff5c8a, 0.55);
     rim.position.set(-70, -30, -60); scene.add(rim);
     group = new THREE.Group(); scene.add(group);
+    // Ground shadow + faint pink grid (stays still while model spins)
+    var ground = new THREE.Mesh(new THREE.CircleGeometry(52, 48),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -24; scene.add(ground);
+    var grid = new THREE.GridHelper(110, 22, 0xff2d55, 0x2a2a33);
+    grid.position.y = -23.8;
+    if (grid.material) { grid.material.transparent = true; grid.material.opacity = 0.35; }
+    scene.add(grid);
     var el = renderer.domElement;
     el.addEventListener('pointerdown', function (e) {
       dragging = true; px = e.clientX; py = e.clientY;
@@ -284,35 +296,154 @@
     });
     return positionsToGeo(new Float32Array(pos));
   }
+  function mat(color, metal, rough, emissive) {
+    return new THREE.MeshStandardMaterial({ color: color, metalness: metal == null ? 0.6 : metal,
+      roughness: rough == null ? 0.32 : rough,
+      emissive: emissive || 0x000000, emissiveIntensity: emissive ? 0.9 : 0 });
+  }
+  function addMesh(parent, geo, material, x, y, z, rx, ry, rz) {
+    var m = new THREE.Mesh(geo, material);
+    m.position.set(x || 0, y || 0, z || 0);
+    m.rotation.set(rx || 0, ry || 0, rz || 0);
+    parent.add(m); return m;
+  }
+  function showGroup(name, model, rotX) {
+    if (!init3d()) return;
+    if (geo) { geo.dispose(); geo = null; }
+    while (group.children.length) group.remove(group.children[0]);
+    group.add(model);
+    group.rotation.set(rotX == null ? -0.12 : rotX, 0.65, 0);
+    $('modelName').textContent = name;
+  }
+  function buildCar() {
+    var car = new THREE.Group();
+    var paint = mat(0xb80f2e, 0.85, 0.22);          // deep red metallic
+    var paintDark = mat(0x5c0716, 0.8, 0.3);
+    var glass = mat(0x0b1622, 0.9, 0.08);
+    var chrome = mat(0xd9dade, 1.0, 0.18);
+    var black = mat(0x111114, 0.4, 0.55);
+    var pinkGlow = mat(0xff2d55, 0.2, 0.3, 0xff2d55);
+    var lightGlow = mat(0xfff2cc, 0.1, 0.2, 0xffdf99);
+    // Sleek side profile, extruded across the width with bevelled edges
+    var prof = new THREE.Shape();
+    prof.moveTo(-34, -8);
+    prof.quadraticCurveTo(-36, -1, -31, 1);          // rear
+    prof.quadraticCurveTo(-24, 4, -15, 5);          // rear deck
+    prof.quadraticCurveTo(-8, 12, 2, 13);           // roof curve
+    prof.quadraticCurveTo(13, 12, 19, 6);           // windshield
+    prof.quadraticCurveTo(30, 3, 35, -1);           // long hood to nose
+    prof.quadraticCurveTo(37, -5, 34, -8);          // nose
+    prof.lineTo(-34, -8);
+    var bodyGeo = new THREE.ExtrudeGeometry(prof,
+      { depth: 19, bevelEnabled: true, bevelThickness: 2.4, bevelSize: 2.2, bevelSegments: 3, steps: 1 });
+    bodyGeo.translate(0, 0, -9.5);
+    addMesh(car, bodyGeo, paint, 0, 0, 0);
+    // Glass cabin
+    var cab = new THREE.Shape();
+    cab.moveTo(-14, 5);
+    cab.quadraticCurveTo(-7, 11.5, 2, 12.2);
+    cab.quadraticCurveTo(11, 11.5, 17, 6);
+    cab.lineTo(-14, 5);
+    var cabGeo = new THREE.ExtrudeGeometry(cab,
+      { depth: 15, bevelEnabled: true, bevelThickness: 1.6, bevelSize: 1.5, bevelSegments: 2 });
+    cabGeo.translate(0, 0, -7.5);
+    addMesh(car, cabGeo, glass, 0, 0.4, 0);
+    // Pink side stripe + skirts
+    [-11.2, 11.2].forEach(function (z) {
+      addMesh(car, new THREE.BoxGeometry(52, 1.1, 0.7), pinkGlow, 0, -3.4, z);
+      addMesh(car, new THREE.BoxGeometry(46, 2.2, 0.8), black, 0, -7.6, z);
+    });
+    // Wheels: tire torus + rim + spokes
+    [[-21, -10.6], [22, -10.6], [-21, 10.6], [22, 10.6]].forEach(function (w) {
+      var wheel = new THREE.Group();
+      addMesh(wheel, new THREE.TorusGeometry(6.4, 2.5, 14, 32), black, 0, 0, 0);
+      addMesh(wheel, new THREE.CylinderGeometry(5.6, 5.6, 2.2, 24), mat(0x1b1b20, 0.7, 0.35), 0, 0, 0, Math.PI / 2, 0, 0);
+      for (var i = 0; i < 5; i++) {
+        var spoke = addMesh(wheel, new THREE.BoxGeometry(1.5, 9.6, 2.6), chrome, 0, 0, 0);
+        spoke.rotation.z = i * Math.PI * 2 / 5;
+      }
+      addMesh(wheel, new THREE.CylinderGeometry(1.7, 1.7, 3, 16), pinkGlow, 0, 0, 0, Math.PI / 2, 0, 0);
+      wheel.position.set(w[0], -9.5, w[1]);
+      car.add(wheel);
+    });
+    // Headlights, taillight bar, grille
+    [-6.5, 6.5].forEach(function (z) {
+      var hl = addMesh(car, new THREE.SphereGeometry(2.1, 16, 12), lightGlow, 34.5, -1.5, z);
+      hl.scale.set(0.55, 0.8, 1.25);
+    });
+    addMesh(car, new THREE.BoxGeometry(1.2, 1.6, 17), pinkGlow, -35.2, 0.5, 0);
+    addMesh(car, new THREE.BoxGeometry(1.4, 3.4, 13), black, 35.4, -5.4, 0);
+    // Spoiler
+    addMesh(car, new THREE.BoxGeometry(7, 0.9, 22), paintDark, -32, 8.6, 0, 0, 0, 0.16);
+    [-7, 7].forEach(function (z) {
+      addMesh(car, new THREE.BoxGeometry(1.1, 5.5, 1.1), black, -31, 5.4, z, 0, 0, 0.25);
+    });
+    // Mirrors
+    [-11.6, 11.6].forEach(function (z) {
+      addMesh(car, new THREE.BoxGeometry(4.4, 2, 1), paint, 15, 7.2, z);
+    });
+    car.position.y = 6;
+    return car;
+  }
+  function buildRobot() {
+    var bot = new THREE.Group();
+    var shell = mat(0xe8e9ee, 0.55, 0.28);
+    var dark = mat(0x17171d, 0.6, 0.35);
+    var pinkGlow = mat(0xff2d55, 0.2, 0.3, 0xff2d55);
+    var eyeGlow = mat(0x9be7ff, 0.1, 0.2, 0x55ccff);
+    var body = addMesh(bot, new THREE.SphereGeometry(14, 28, 22), shell, 0, -2, 0);
+    body.scale.set(1, 1.18, 0.82);
+    addMesh(bot, new THREE.CylinderGeometry(7.5, 9, 4, 24), dark, 0, -17, 0); // base
+    var head = addMesh(bot, new THREE.SphereGeometry(11, 28, 22), shell, 0, 19, 0);
+    head.scale.set(1.12, 0.92, 0.95);
+    var face = addMesh(bot, new THREE.SphereGeometry(9.4, 28, 22), dark, 0, 19, 2.6);
+    face.scale.set(1.02, 0.78, 0.72);
+    [-3.8, 3.8].forEach(function (x) {
+      var eye = addMesh(bot, new THREE.SphereGeometry(1.7, 16, 12), eyeGlow, x, 20.5, 9.6);
+      eye.scale.set(1, 1.35, 0.5);
+    });
+    addMesh(bot, new THREE.TorusGeometry(3.2, 0.45, 10, 24, Math.PI), pinkGlow, 0, 16.2, 9.8, 0, 0, Math.PI); // smile
+    addMesh(bot, new THREE.CylinderGeometry(0.7, 0.7, 7, 10), dark, 0, 31, 0);
+    addMesh(bot, new THREE.SphereGeometry(2.1, 16, 12), pinkGlow, 0, 35.5, 0);
+    [-13.5, 13.5].forEach(function (x) { // round ears
+      addMesh(bot, new THREE.CylinderGeometry(3.4, 3.4, 2, 20), pinkGlow, x, 19, 0, 0, 0, Math.PI / 2);
+    });
+    [-16, 16].forEach(function (x) { // arms
+      var arm = addMesh(bot, new THREE.CylinderGeometry(2.6, 3.1, 17, 14), shell, x, -3, 0);
+      arm.rotation.z = x < 0 ? 0.35 : -0.35;
+      addMesh(bot, new THREE.SphereGeometry(3.6, 16, 12), dark, x * 1.18, -11.5, 0);
+    });
+    var heart = addMesh(bot, new THREE.SphereGeometry(3, 16, 12), pinkGlow, 0, 2, 10.6);
+    heart.scale.set(1, 1, 0.45);
+    bot.position.y = -2;
+    return bot;
+  }
   function sample(name) {
     if (typeof THREE === 'undefined') return;
-    var parts = [];
-    if (name === 'car') {
-      parts.push(box(46, 10, 20, 0, 2, 0), box(24, 9, 18, -2, 11, 0));
-      [[-15, -11], [15, -11], [-15, 11], [15, 11]].forEach(function (w) {
-        var wheel = new THREE.CylinderGeometry(6, 6, 4, 20);
-        wheel.rotateX(Math.PI / 2); wheel.translate(w[0], -4, w[1]);
-        parts.push(wheel);
+    if (name === 'car') { showGroup('Sports Car', buildCar()); return; }
+    if (name === 'robot') { showGroup('Robot', buildRobot(), -0.05); return; }
+    if (name === 'house') {
+      var house = new THREE.Group();
+      addMesh(house, new THREE.BoxGeometry(34, 24, 28), mat(0xe8e2d4, 0.1, 0.7), 0, -4, 0);
+      var roof = addMesh(house, new THREE.ConeGeometry(27, 16, 4), mat(0xb80f2e, 0.4, 0.45), 0, 16, 0);
+      roof.rotation.y = Math.PI / 4; roof.scale.set(1.15, 1, 0.95);
+      addMesh(house, new THREE.BoxGeometry(8, 14, 1), mat(0x4a2c17, 0.2, 0.6), 0, -9, 14.2);
+      [-10, 10].forEach(function (x) {
+        addMesh(house, new THREE.BoxGeometry(7, 7, 1), mat(0xffe9a8, 0.1, 0.3, 0xffc966), x, 0, 14.2);
       });
-      showGeometry('Car', mergeGeos(parts));
-    } else if (name === 'heart') {
-      var shape = new THREE.Shape();
-      shape.moveTo(0, -16);
-      shape.bezierCurveTo(-26, 2, -18, 22, 0, 12);
-      shape.bezierCurveTo(18, 22, 26, 2, 0, -16);
-      var heart = new THREE.ExtrudeGeometry(shape, { depth: 9, bevelEnabled: true, bevelSize: 2, bevelThickness: 2 });
-      showGeometry('Heart', heart);
-    } else { // robot
-      parts.push(box(22, 26, 14, 0, 0, 0));            // body
-      parts.push(box(18, 15, 14, 0, 22, 0));           // head
-      parts.push(box(3, 10, 3, 0, 34, 0));             // antenna
-      var ball = new THREE.SphereGeometry(3.4, 16, 12); ball.translate(0, 41, 0); parts.push(ball);
-      parts.push(box(6, 24, 6, -16, 0, 0), box(6, 24, 6, 16, 0, 0));   // arms
-      parts.push(box(7, 18, 7, -6, -22, 0), box(7, 18, 7, 6, -22, 0)); // legs
-      showGeometry('Robot', mergeGeos(parts));
+      showGroup('House', house, -0.08); return;
     }
+    var shape = new THREE.Shape(); // heart
+    shape.moveTo(0, -16);
+    shape.bezierCurveTo(-26, 2, -18, 22, 0, 12);
+    shape.bezierCurveTo(18, 22, 26, 2, 0, -16);
+    var heartGeo = new THREE.ExtrudeGeometry(shape, { depth: 9, bevelEnabled: true, bevelSize: 2, bevelThickness: 2, bevelSegments: 3 });
+    heartGeo.center();
+    var heart = new THREE.Group();
+    addMesh(heart, heartGeo, mat(0xd8113a, 0.65, 0.25, 0x550011), 0, 2, 0);
+    showGroup('Heart', heart, -0.05);
   }
-  sample('robot');
+  sample('car'); // v2.5.3 professional default, not the boxy robot
 
   if (API && API.onSecondModel) {
     API.onSecondModel(function (payload) {

@@ -108,7 +108,10 @@ const DEFAULT_CONFIG = {
   // v2.5 local brain + background mode.
   localModel: 'llama3.2:1b',
   backgroundMode: true,
-  startWithWindows: false
+  startWithWindows: false,
+  // v2.5.3: alerts are silent cards by default (he hated the voice
+  // announcing a new Wi-Fi device). Speak only if he turns it on.
+  speakAlerts: false
 };
 
 let permMigrationDone = false;
@@ -152,7 +155,8 @@ function loadConfig() {
     questWatch: cfg.questWatch !== false,
     localModel: typeof cfg.localModel === 'string' && cfg.localModel ? cfg.localModel.slice(0, 80) : 'llama3.2:1b',
     backgroundMode: cfg.backgroundMode !== false,
-    startWithWindows: !!cfg.startWithWindows
+    startWithWindows: !!cfg.startWithWindows,
+    speakAlerts: cfg.speakAlerts === true
   };
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;
@@ -299,6 +303,7 @@ function publicState() {
     localModel: cfg.localModel,
     backgroundMode: cfg.backgroundMode !== false,
     startWithWindows: !!cfg.startWithWindows,
+    speakAlerts: cfg.speakAlerts === true,
     briefing: briefingForRenderer
   };
 }
@@ -701,8 +706,10 @@ const ELEVEN_VOICES = [
 ipcMain.handle('jarvis:save-eleven-key', (_e, key) => {
   const cfg = loadConfig();
   const k = String(key || '').trim();
-  if (k) cfg.keys.elevenlabs = encryptKey(k);
-  else delete cfg.keys.elevenlabs;
+  if (k) {
+    cfg.keys.elevenlabs = encryptKey(k);
+    cfg.voice = Object.assign({}, cfg.voice, { provider: 'elevenlabs' }); // key saved = human voice on
+  } else delete cfg.keys.elevenlabs;
   saveConfig(cfg);
   return { ok: true, state: publicState() };
 });
@@ -1410,6 +1417,12 @@ ipcMain.handle('jarvis:quest-status', async () => {
 ipcMain.handle('jarvis:save-quest-watch', (_e, on) => {
   const cfg = loadConfig();
   cfg.questWatch = !!on;
+  saveConfig(cfg);
+  return publicState();
+});
+ipcMain.handle('jarvis:save-speak-alerts', (_e, on) => {
+  const cfg = loadConfig();
+  cfg.speakAlerts = !!on;
   saveConfig(cfg);
   return publicState();
 });

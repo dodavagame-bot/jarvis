@@ -22,7 +22,7 @@
     font-family: 'Segoe Script', cursive; font-size: 21px; color: #ff5c8a;
     animation: breathe 4s ease-in-out infinite; }
   @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-  #statusLine { font-size: clamp(15px, 1.6vw, 21px); color: #ffd7de; line-height: 1.45; }
+  #statusLine { font-size: clamp(13px, 1.25vw, 17px); color: #ffd7de; line-height: 1.4; max-height: 3.2em; overflow: hidden; }
   #clock { font-size: clamp(56px, 7.5vw, 118px); font-weight: 200; letter-spacing: 2px; line-height: 1; }
   #dateLine { font-size: clamp(17px, 2vw, 27px); color: #c9c9d4; }
   .card { border: 1px solid rgba(255,255,255,.22); border-radius: 12px;
@@ -77,8 +77,8 @@
   </div>
   <div id="right">
     <div id="modelCanvas"></div>
-    <div id="modelHead"><span class="t">3D Model</span><span id="modelName">Robot</span></div>
-    <div id="modelHint">Say “show me a 3D car on the second screen”, or drop an STL / OBJ / GLB file here. Drag to spin, scroll to zoom.</div>
+    <div id="modelHead"><span class="t">3D Model</span><span id="modelName">Sports Car</span></div>
+    <div id="modelHint">Drag to spin, scroll to zoom. Say “show me a 3D robot” or drop an STL / OBJ / GLB file here.</div>
   </div>
 </div>
 <div id="dropVeil">Drop the 3D model file</div>

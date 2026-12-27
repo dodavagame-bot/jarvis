@@ -94,6 +94,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   connectQuest: () => ipcRenderer.invoke('jarvis:connect-quest'),
   questStatus: () => ipcRenderer.invoke('jarvis:quest-status'),
   saveQuestWatch: on => ipcRenderer.invoke('jarvis:save-quest-watch', !!on),
+  saveSpeakAlerts: on => ipcRenderer.invoke('jarvis:save-speak-alerts', !!on),
   onQuestAlert: cb => ipcRenderer.on('jarvis:quest-alert', (_e, r) => cb(r)),
   seeScreen: question => ipcRenderer.invoke('jarvis:see-screen', question),
   listGames: () => ipcRenderer.invoke('jarvis:list-games'),

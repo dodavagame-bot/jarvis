@@ -68,7 +68,8 @@
 
   var appState = null; // last publicState() from main
   var voiceCfg = { name: '', rate: 0.98, pitch: 1.0, provider: 'builtin', elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
-  var selectedCameraId = ''; // v2.4.1 camera picker ('' = default)
+  var selectedCameraId = '';
+  var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
   // info-panel + mini-mode animation state
   var emblemAlpha = 1, emblemTarget = 1;
@@ -1279,7 +1280,7 @@
       text: 'A new device just joined your Wi-Fi.\n\nIP: ' + dev.ip + '\nMAC: ' + dev.mac +
         '\n\nIf that is not you or your family, open the router page in Settings and check.'
     }], { holdMs: 20000 });
-    speak('A new device just joined your Wi-Fi' + addr() + '.');
+    if (speakAlerts) speak('A new device just joined your Wi-Fi' + addr() + '.');
   }
 
   // ------------------------------------------------------ 3D viewer ----
@@ -2650,13 +2651,16 @@
     var evSel = document.getElementById('elevenVoiceSelect');
     if (evSel) evSel.value = voiceCfg.elevenVoiceId;
     var eBlock = document.getElementById('elevenBlock');
-    if (eBlock) eBlock.hidden = voiceCfg.provider !== 'elevenlabs';
+    if (eBlock) eBlock.hidden = false; // v2.5.3 voice key box always visible
     var eKey = document.getElementById('elevenKeyInput');
     if (eKey) eKey.placeholder = s.hasElevenKey
       ? 'Voice key saved on this PC ✓ — paste a new one to replace it'
       : 'Paste your ElevenLabs API key here';
     var callUserEl = document.getElementById('callUsernameInput');
     if (callUserEl && document.activeElement !== callUserEl) callUserEl.value = s.callUsername || '';
+    speakAlerts = s.speakAlerts === true;
+    var saT = document.getElementById('speakAlertsToggle');
+    if (saT) saT.checked = speakAlerts;
     var qwT = document.getElementById('questWatchToggle');
     if (qwT) qwT.checked = s.questWatch !== false;
     var phoneEl = document.getElementById('jarvisPhoneInput');
@@ -3128,7 +3132,7 @@
   });
   // v2.4.2 human voice wiring: preview on every pick, both providers.
   document.getElementById('voiceProviderSelect').addEventListener('change', function (e) {
-    document.getElementById('elevenBlock').hidden = e.target.value !== 'elevenlabs';
+    document.getElementById('elevenBlock').hidden = false;
     saveVoiceFromUi();
     previewVoice();
   });
@@ -3145,8 +3149,10 @@
     API.saveElevenKey(k).then(function (res) {
       input.value = '';
       if (res && res.state) applyState(res.state);
-      result.textContent = 'Voice key saved — encrypted on this PC. Testing the voice…';
+      result.textContent = 'Voice key saved — human voice is ON. Testing the voice…';
       result.className = 'miniResult ok';
+      var vpSel2 = document.getElementById('voiceProviderSelect');
+      if (vpSel2) vpSel2.value = 'elevenlabs';
       saveVoiceFromUi();
       previewVoice();
     }).catch(function () {
@@ -3156,6 +3162,16 @@
   });
   document.getElementById('btnGetElevenKey').addEventListener('click', function () {
     if (API && API.openElevenKeyPage) API.openElevenKeyPage();
+  });
+  document.getElementById('btnElevenTest').addEventListener('click', function () {
+    var vpSel3 = document.getElementById('voiceProviderSelect');
+    if (vpSel3) vpSel3.value = 'elevenlabs';
+    saveVoiceFromUi();
+    previewVoice();
+  });
+  document.getElementById('speakAlertsToggle').addEventListener('change', function (e) {
+    speakAlerts = !!e.target.checked;
+    if (API && API.saveSpeakAlerts) API.saveSpeakAlerts(speakAlerts).then(applyState).catch(function () {});
   });
   // v2.4.2 phone wiring
   document.getElementById('btnSaveCallUsername').addEventListener('click', function () {
@@ -3225,7 +3241,7 @@
     API.onQuestAlert(function (r) {
       var m = 'Your Meta Quest just connected' + (r && r.via ? ' by ' + r.via : '') + addr() + '.';
       showCards([{ head: '🥽 META QUEST CONNECTED', text: (r && r.result) || m }], { holdMs: 20000 });
-      speak(m);
+      if (speakAlerts) speak(m);
       var qr = document.getElementById('questResult');
       if (qr && r) { qr.textContent = r.result || m; qr.className = 'miniResult ok'; }
     });

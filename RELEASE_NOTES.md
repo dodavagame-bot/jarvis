@@ -1,3 +1,38 @@
+# Jarvis v2.5.3 — Release Notes
+
+Fix update from the second-monitor photo test. Main screen
+design unchanged. Time / weather / CPU / memory on the second
+monitor stay exactly as liked.
+
+## Fixed in v2.5.3
+- **Second monitor looks professional now.** The boxy white
+  robot is gone as the default. Default 3D is a detailed red
+  sports car: sleek curved body, glass cabin, wheels with rims
+  and spokes, headlights, taillight bar, spoiler, mirrors,
+  pink accents, ground shadow + grid, slow spin. Say "show me
+  a 3D robot" and the robot is rounded too — round head, glowing
+  eyes, smile, ears. Status text on the second screen is
+  smaller and shorter, no huge paragraph.
+- **VOICE section is big and easy to find.** Settings order is
+  now AI Brain, then **VOICE — make Jarvis sound human** right
+  under it. The ElevenLabs voice key box is ALWAYS visible
+  (before, it hid behind the voice-type picker, so it looked
+  like there was no voice key at all). Simple steps 1-2-3,
+  Get a free ElevenLabs key, Save voice key, Test voice, and
+  the human voice picker. Saving the key turns the human
+  voice ON by itself.
+- **Alerts are quiet now.** A new Wi-Fi device, Quest found,
+  and similar alerts show a card only — Jarvis does not say
+  them out loud. New Settings toggle "Speak alerts" starts
+  OFF; turn it on only if you want spoken alerts.
+- Still verified: Meta Horizon never auto-opens, one Shopify
+  connect row, Settings X sticks to the top.
+
+Honest note: checked three times in code (syntax, IDs,
+duplicate buttons, alert paths, Horizon launch paths). The
+car look, ElevenLabs voice with a real key, and silent alerts
+still need one test on the real Windows PC.
+
 # Jarvis v2.5.2 — Release Notes
 
 Fix update from real testing. Main screen design unchanged.
