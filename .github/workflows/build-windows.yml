@@ -1,17 +1,14 @@
-name: Build Windows Installer
+name: Build Jarvis (Windows + Linux + Mac)
 
-# Builds the REAL standalone Windows installer (Jarvis-Setup-v<version>.exe)
-# with electron-builder on a Windows runner and attaches it to the GitHub
-# Release for the version in package.json (tag "v<version>"), creating that
-# release first when it does not exist yet. Modeled on the App Church
-# project's workflow (same pattern Dodava already uses).
-#
-# It also attaches the auto-updater metadata the build emits (latest.yml and
-# the installer's .exe.blockmap), plus a STABLE ALIAS copy of the installer,
-# Jarvis-Setup.exe, so the link
-#   https://github.com/dodavagame-bot/jarvis/releases/latest/download/Jarvis-Setup.exe
-# always serves the newest installer. The alias is deliberately NOT
-# referenced in latest.yml.
+# Builds the REAL standalone installers with electron-builder and
+# attaches them to the GitHub Release for the version in package.json
+# (tag "v<version>"), creating that release first when needed:
+#   Windows: Jarvis-Setup-v<version>.exe (+ stable alias Jarvis-Setup.exe,
+#            latest.yml + blockmap for the in-app Upgrade button)
+#   Linux / Chromebook (Linux apps): Jarvis-Linux-v<version>.AppImage
+#   Mac: Jarvis-Mac-v<version>.dmg (unsigned — Gatekeeper note in docs)
+# Windows builds first and creates the release; Linux/Mac then upload
+# their files to the same release, so there is exactly one release.
 
 on:
   workflow_dispatch:
@@ -25,6 +22,8 @@ on:
       - "control.js"
       - "index.html"
       - "renderer.js"
+      - "second.html"
+      - "second.js"
       - "package.json"
       - "build/**"
       - ".github/workflows/build-windows.yml"
@@ -35,6 +34,9 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@v4
@@ -65,13 +67,13 @@ jobs:
         run: |
           $exe = "dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe"
           if (-not (Test-Path $exe)) {
-            Write-Error "BUILD FAILED: $exe was not produced by electron-builder. Check the dist:win step log above."
+            Write-Error "BUILD FAILED: $exe was not produced by electron-builder."
             exit 1
           }
           Get-Item $exe | Select-Object Name, Length, FullName
           $yml = "dist/latest.yml"
           if (-not (Test-Path $yml)) {
-            Write-Error "BUILD FAILED: $yml was not produced by electron-builder. Check the publish config in package.json."
+            Write-Error "BUILD FAILED: $yml was not produced by electron-builder."
             exit 1
           }
           Get-Item $yml | Select-Object Name, Length, FullName
@@ -82,7 +84,7 @@ jobs:
         run: |
           $versioned = Get-ChildItem "dist/Jarvis-Setup-v*.exe" | Select-Object -First 1
           if (-not $versioned) {
-            Write-Error "BUILD FAILED: no versioned installer (Jarvis-Setup-v*.exe) found in dist to alias."
+            Write-Error "BUILD FAILED: no versioned installer found in dist to alias."
             exit 1
           }
           Copy-Item $versioned.FullName "dist/Jarvis-Setup.exe" -Force
@@ -99,7 +101,7 @@ jobs:
             dist/*.exe.blockmap
           if-no-files-found: error
 
-      - name: Publish the installer + alias + updater metadata to the version's GitHub Release
+      - name: Publish to the version's GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -113,3 +115,63 @@ jobs:
           $assets = @("dist/Jarvis-Setup-$tag.exe", "dist/Jarvis-Setup.exe", "dist/latest.yml")
           $assets += Get-ChildItem "dist/*.exe.blockmap" | ForEach-Object { $_.FullName }
           gh release upload "$tag" $assets --clobber
+
+  build-linux:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the Linux AppImage (also runs in Chromebook Linux)
+        run: npm run dist:linux -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Verify + upload to the same GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ needs.build-windows.outputs.tag }}"
+          file="dist/Jarvis-Linux-${tag}.AppImage"
+          if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
+          ls -lh "$file"
+          gh release upload "$tag" "$file" --clobber
+
+  build-mac:
+    needs: build-windows
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the Mac dmg (unsigned)
+        run: npm run dist:mac -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Verify + upload to the same GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ needs.build-windows.outputs.tag }}"
+          file="dist/Jarvis-Mac-${tag}.dmg"
+          if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
+          ls -lh "$file"
+          gh release upload "$tag" "$file" --clobber
