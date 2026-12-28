@@ -8,7 +8,7 @@ ok(!idx.includes('type="password"')&&!idx.includes('type="email"')&&!idx.include
 ok(r.includes('signalVoice(true)')&&r.includes('withinSpeechBudget(wait,')&&!r.includes('tried.until = Math.max'),'voice load shares the first-audio deadline');
 ok(!idx.includes('canvas id="familyQr"') && idx.includes('id="familyQr" hidden'),'no blank placeholder');
 ok(r.includes('function prepareMic(')&&r.includes('wakeMicContext();'),'resume audio on a new test');
-ok(JSON.parse(fs.readFileSync('package.json')).version==='2.24.0','version');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.25.0','version');
 function part(a,b){
  const i=r.indexOf(a),j=r.indexOf(b,i+1);
  if(i<0 || j<i)throw Error('missing section '+a);

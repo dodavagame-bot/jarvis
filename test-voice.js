@@ -4,7 +4,7 @@ const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.24.0','version');
+ok(pkg.version==='2.25.0','version');
 ok(!h.includes('kokoroVoiceSelect')&&r.includes('am_michael'),'voice automatic Michael no picker');
 ok(h.includes('vibSelect'),'vibration stays');
 ok(!h.includes('piperVoiceSelect'),'voice controls removed');
@@ -13,7 +13,7 @@ ok(r.includes('API.saveVoice(v)') && r.includes('s.voice && s.voice.kokoroVoice'
 ok(m.includes('kokoroVoice:')&&m.includes("'am_michael'"),'choice persisted+whitelisted in main');
 ok(!r.includes("rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95"),'absent controls cannot wipe rate');
 ok(r.includes('tried.kokoro = true')&&r.includes('tried.piper = true'),'each voice tried once, no silent loop');
-ok(r.includes('silentFor > 450')&&m.includes("runOne('free','openai-fast',2100)"),'3-4s speed budget');
+ok(r.includes('silentFor > 450')&&m.includes("runOne('free','openai-fast',4200)"),'3-4s speed budget');
 ok(r.includes('rate: 1.06')&&r.includes('speed:ks'),'slightly faster default without pitch shifting');
 ok(h.includes('id="btnUpdate"')&&h.includes('id="updateVersion"')&&h.includes('id="updateStatus"'),'update action and status');
 ok(h.indexOf('id="btnUpdate"')<h.indexOf('id="vibSelect"'),'update stays in header');

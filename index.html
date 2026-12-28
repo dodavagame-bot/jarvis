@@ -443,7 +443,7 @@
   .jarvisPanel{border-radius:5px}
   #settings .moreSettings .hint{line-height:1.5}
   @media(max-width:660px){#newsPanels.research.show{gap:5px}.newsCard{padding:6px}.score{grid-template-columns:1em 1fr 2em;gap:3px}}
-  #micSelect,label[for=micSelect],#btnMicRefresh,#btnWhisperInstall{display:none !important}
+  #btnWhisperInstall{display:none !important}
   .connBtns button[data-reconnect]{display:none !important}
   #settings .hint{font-size:11px}
   
@@ -591,11 +591,14 @@
         <label for="permAutoListen">Listen automatically</label>
         <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
       </div>
+      <label for="micSelect">Microphone / headphones</label>
+      <select id="micSelect"><option value="">Finding microphones…</option></select>
+      <div class="btnRow"><button id="btnMicRefresh" type="button" class="jbtn">Refresh microphone list</button></div>
       <div class="quick">
         <button id="btnMicTest" type="button" class="jbtn primary">Test microphone</button>
         <div class="micBarWrap" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="micMeter"><div id="micLevelBar"></div></div>
       </div>
-      <div class="miniResult" id="micResult" role="status">Headset microphones are selected automatically.</div>
+      <div class="miniResult" id="micResult" role="status">Real headphones are selected automatically. Oculus/virtual microphones are skipped.</div>
       <section id="familyArea" aria-label="Family">
         <div class="quick">
           <strong>Family</strong>

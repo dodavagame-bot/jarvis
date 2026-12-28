@@ -623,7 +623,7 @@
   // Keep a single live stream. A test may borrow it, including when auto listen is off.
   var micSource=null, micGeneration=0, rejectedMicId='', micRequestId='', micStarting=null;
   var audioCtx = null, analyser = null, micData = null, micOn = false;
-  var micStream = null, selectedMicId = '', micWorks = false;
+  var micStream = null, selectedMicId = '', savedMicId = '', micWorks = false;
   var micError = '', whisperReady = false, micTestMode = false;
   var listenTimer = null;
   function showListen(text, holdMs) { // v2.12: NO Listening label, ever
@@ -653,16 +653,41 @@
     releaseMic(micStream);
     micRequestId='';micStream=null;micOn=micWorks=false;analyser=null;
   }
+  function micScore(d){
+    var label=(d&&d.label)||'';
+    if(!d || !d.deviceId || d.deviceId===rejectedMicId || /^(default|communications)$/.test(d.deviceId))return -999;
+    if(/oculus|meta quest|quest|virtual|vb-audio|cable|voicemeeter|steam streaming/i.test(label))return -100;
+    var score=0;
+    if(/headset|headphone|hands.free|earbuds?|airpods|bluetooth|wireless/i.test(label))score+=60;
+    if(/usb|logitech|razer|hyperx|corsair|steelseries|jbl|sony/i.test(label))score+=25;
+    if(/microphone|mic/i.test(label))score+=10;
+    return score;
+  }
   function refreshMicList() {
     var media=navigator.mediaDevices;
     if(!media || !media.enumerateDevices)return Promise.resolve([]);
     return media.enumerateDevices().then(function(devs){
-      var mics=devs.filter(function(d){return d.kind==='audioinput';});
-      var head=mics.find(function(d){
-        return d.deviceId && d.deviceId!==rejectedMicId && !/^(default|communications)$/.test(d.deviceId) &&
-          /headset|headphone|hands.free|earbuds?|airpods|bluetooth|wireless ear/i.test(d.label||'');
-      });
-      selectedMicId=head?head.deviceId:'';
+      var mics=devs.filter(function(d){return d.kind==='audioinput' && d.deviceId && !/^(default|communications)$/.test(d.deviceId);});
+      var ranked=mics.slice().sort(function(a,b){return micScore(b)-micScore(a);});
+      var saved=ranked.find(function(d){return d.deviceId===savedMicId && micScore(d)>-100;});
+      var best=saved || ranked.find(function(d){return micScore(d)>-100;});
+      selectedMicId=best?best.deviceId:'';
+      var sel=document.getElementById('micSelect');
+      if(sel){
+        sel.innerHTML='';
+        if(!mics.length){var o=document.createElement('option');o.value='';o.textContent='No microphone found — plug in headphones';sel.appendChild(o);}
+        mics.forEach(function(d,i){
+          var opt=document.createElement('option');opt.value=d.deviceId;
+          opt.textContent=(d.label||('Microphone '+(i+1)))+(micScore(d)<=-100?' (virtual — skipped)':'');
+          sel.appendChild(opt);
+        });
+        sel.value=selectedMicId;
+      }
+      if(best && micTestMode===false){
+        var line=document.getElementById('micResult');
+        if(line && !/Say hello|works|Low input|No sound/.test(line.textContent))
+          line.textContent='Using: '+(best.label||'headphone microphone');
+      }
       return mics;
     }).catch(function(){return [];});
   }
@@ -1037,7 +1062,7 @@
     signalVoice(true);
     // Only precompute a few short local responses. Never greet on startup.
     var h=new Date().getHours(),day=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-    var lines=[day+', sir. How are you doing today?','Opening TikTok.','I am here.','Closed.'];
+    var lines=['Hey, I am here. What’s up?','I am here.','Closed.'];
     function warmNext(){
       if(speaking || busy || !kokoroReady || !lines.length)return;
       kokoroSpeak(lines.shift(),5200).then(function(){setTimeout(warmNext,450);}).catch(function(){});
@@ -3457,20 +3482,14 @@
     var t = text.toLowerCase().replace(/[!?.\s]+$/, '').replace(/,\s*jarvis$/, ' jarvis');
     if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
       if (!greetedOnce) { greetedOnce=true;
-        var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-        return part+', sir. How are you doing today?'; }
+        return 'Hey, I am here. What’s up?'; }
       var again=['I am here.','What’s on your mind?','Go ahead.','I’m with you.'];
       return again[(helloAgainCount++)%again.length];
     }
-    if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up)$/.test(t)) {
-      greetedOnce=true;return ['I’m doing well, thanks. How about you?','Pretty good.','Doing well, thanks for asking.'][socialCount++%3]; }
     if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
     if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
     if (/^(can you hear me|do you hear me|are you there|you there)( jarvis)?$/.test(t))
       return 'Yes, I hear you. I am here.';
-    if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) {
-      greetedOnce=true; return ['I’m glad to hear that.','That’s good to hear.','Nice.'][socialCount++%3];
-    }
     if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)||/\bbad day\b/.test(t))
       return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
     var topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to) (.+)$/);
@@ -3494,7 +3513,7 @@
     else if(API && API.cancelTurn)API.cancelTurn(askSeq);
     var myAsk=++askSeq;
     if(!Number.isFinite(speechEndedAt))speechEndedAt=0;
-    voiceDeadline=(speechEndedAt || Date.now())+4700;
+    voiceDeadline=(speechEndedAt || Date.now())+7500;
     if (/^(?:stop|stop talking|quiet|cancel|never mind)[.!?]*$/i.test(text)) {
       if(API && API.cancelTurn)API.cancelTurn(myAsk);
       window.jarvisState.set('idle'); return;
@@ -3993,8 +4012,8 @@
       setTimeout(function(){
         if(myAsk!==askSeq||!streamActive)return;
         if(API.cancelTurn)API.cancelTurn(myAsk);
-        res({unavailable:true,text:'I could not get a reply in time.'});
-      },Math.max(400,Math.min(3000,voiceDeadline-Date.now()-700)));
+        res({unavailable:true,text:'Sorry, I missed that. Say it again?'});
+      },Math.max(400,Math.min(6800,voiceDeadline-Date.now()-700)));
     })]).then(function (res) {
       if (myAsk !== askSeq) return; // interrupted: old reply never speaks
       busy = false; streamActive = false;
@@ -4400,6 +4419,7 @@
         if (whisperReady) { clearInterval(window._autoSetupPoll); window._autoSetupPoll = null; }
       }, 4000);
     }
+    if(typeof s.micId==='string')savedMicId=s.micId;
     autoListenWanted = s.autoListen !== false;
     var autoEl = document.getElementById('permAutoListen');
     if (autoEl) autoEl.checked = autoListenWanted;
@@ -4433,6 +4453,7 @@
     settingsEl.classList.add('open');
     settingsEl.scrollTop=0;
     refreshFamily();
+    refreshMicList();
     refreshUpdateStatus();
     if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
     if (typeof refreshBrains === 'function') refreshBrains();
@@ -4783,6 +4804,16 @@
     else if(micWorks)startAutoListen();
     else if(micStarting)stopMicStream();
   }
+  var micSelect=document.getElementById('micSelect');
+  if(micSelect)micSelect.addEventListener('change',function(){
+    savedMicId=selectedMicId=micSelect.value||'';rejectedMicId='';
+    if(API && API.saveMic)API.saveMic(savedMicId).catch(function(){});
+    micNotice('Microphone saved. Tap Test microphone and say hello.');
+    stopMicStream();
+    if(autoListenWanted && !micTestMode)setTimeout(startAutoListen,250);
+  });
+  var btnMicRefresh=document.getElementById('btnMicRefresh');
+  if(btnMicRefresh)btnMicRefresh.addEventListener('click',function(){rejectedMicId='';refreshMicList().then(function(){micNotice('Microphone list refreshed. Real headphones are picked first.');});});
   btnMicTest.addEventListener('click',async function(){
     if(micTestMode){finishMicTest('Test cancelled.');return;}
     var id=++micTestId;
@@ -4804,7 +4835,7 @@
       if(!ok){finishMicTest(micError||'Microphone unavailable. Try again.','bad');return;}
       var track=micStream.getAudioTracks()[0], label=track.label||'Default microphone';
       clearTimeout(micTestTimeout);
-      micNotice('Say hello now · '+label);
+      micNotice('Say hello now — watch the bar move · '+label);
       if(whisperReady)vadStartSegment();
       else if(API && API.whisperInstall)API.whisperInstall().then(function(result){
         if(result && result.ok){whisperReady=true;if(!micTestMode && autoListenWanted)startAutoListen();}
@@ -4814,7 +4845,7 @@
         if(id!==micTestId)return;
         var elapsed=Date.now()-started,level=readMic();
         peak=Math.max(peak,level);
-        display=Math.max(level*2.3,display*.78);
+        display=Math.max(level*3.4,display*.78);
         displayLevel(display);
         if(track.readyState==='ended'){finishMicTest('Microphone disconnected. Please reconnect.','bad');return;}
         if(micTestDecoding){

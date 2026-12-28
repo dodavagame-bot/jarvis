@@ -1,0 +1,12 @@
+const fs=require('fs');let n=0,f=0;const ok=(c,m)=>{n++;if(c)console.log('ok',m);else{f++;console.log('FAIL',m)}};
+const r=fs.readFileSync('renderer.js','utf8'),m=fs.readFileSync('main.js','utf8'),h=fs.readFileSync('index.html','utf8'),p=fs.readFileSync('providers.js','utf8');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.25.0','version');
+ok(!m.includes("text:'I could not reach chat. I can still handle your commands.'"),'no canned commands fallback');
+ok(!r.includes('How are you doing today?')&&!m.includes('How are you doing today?'),'no greeting loop line');
+ok(p.includes('NEVER mention commands, YouTube, TikTok'),'brain prompt no app mention');
+ok(m.includes("runOne('free','openai',4200)"),'second free brain race');
+ok(h.includes('id="micSelect"')&&h.includes('id="btnMicRefresh"')&&!h.includes('#micSelect,label'),'mic list visible');
+ok(r.includes('oculus|meta quest')&&r.includes('micScore'),'virtual mic skipped scoring');
+ok(r.includes('API.saveMic(savedMicId)'),'mic choice saved');
+ok(r.includes('level*3.4'),'test level sensitive');
+console.log(f?`FAIL ${f}/${n}`:`ALL PASS ${n}/${n}`);process.exit(f?1:0);

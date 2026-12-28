@@ -1781,17 +1781,10 @@ function greetingReply(userText) {
   const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
   if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
     if (!greetedOnceMain) { greetedOnceMain=true;
-      const h=new Date().getHours(); const part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-      return part+', sir. How are you doing today?'; }
-    return ['Hello, sir. I am here.','Hey, sir. What would you like to do?','I am listening, sir.','Hello again, sir.'][(helloAgainMain++)%4];
+      return 'Hey, I am here. What’s up?'; }
+    return ['I am here.','What’s on your mind?','Go ahead.','I’m with you.'][(helloAgainMain++)%4];
   }
-  if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up|how was your day|how is your day( going)?)$/.test(t)) {
-    greetedOnceMain=true; return 'I am good, thank you, sir. How about you?';
-  }
-  if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) { greetedOnceMain=true; return 'Good, I am glad to hear that, sir.'; }
   if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)) return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
-  const topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to|we are not here to talk about that,? (?:let'?s )?talk about) (.+)$/); if(topic) return 'Of course, sir. Let us talk about '+topic[1]+'. Tell me what you are thinking.';
-  if (/^(i am|i'm|im) bored$/.test(t)) return 'Let us fix that. Want a game idea, a 3D model, or help with your Jarvis app?';
   if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
   if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
   return '';
@@ -1826,7 +1819,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText, turn, context) => {
   const text=String(userText||'').trim().slice(0,8000);
   try{
     const cfg=loadConfig(),mem0=loadMemory();
-    const history=mem0.history.filter(h=>h&&typeof h.text==='string'&&!/^(?:sorry, sir, I missed|my brain is resting|good (?:evening|morning|afternoon), sir)/i.test(h.text)).slice(-12);
+    const history=mem0.history.filter(h=>h&&typeof h.text==='string'&&!/^(?:sorry, sir, I missed|my brain is resting|good (?:evening|morning|afternoon), sir|i could not reach chat|i can still handle your commands|hey, sir\. what would you like to do)/i.test(h.text) && !/i can still handle your commands/i.test(h.text)).slice(-12);
     const priorCount=history.length;
     if(Array.isArray(context)){
       for(const h of context.slice(-6)){
@@ -1841,16 +1834,16 @@ ipcMain.handle('jarvis:chat', async (_e, userText, turn, context) => {
     const system=systemPromptWithMemory();
     const runOne=(provider,model,deadlineMs)=>providers.runChat({
       provider,model,deadlineMs,signal:ctrl.signal,key:null,tools:[],history,system,userText:text,
-      onToken:raceLocal ? null : t=>{
+      onToken:t=>{
         if(!ctrl.signal.aborted&&active===currentChat&&win&&!win.isDestroyed()&&_e.sender===win.webContents)
           win.webContents.send('jarvis:chat-token',t,turn);
       }
     }).then(r=>{if(!r?.text?.trim())throw Error('Empty reply');return r;});
     let result;
-    if(cfg.provider==='local')result=await runOne('local',local,2800);
+    if(cfg.provider==='local')result=await runOne('local',local,4200);
     else{
-      const racers=[runOne('free','openai-fast',2100)];
-      if(raceLocal)racers.push(runOne('local',local,2450));
+      const racers=[runOne('free','openai-fast',4200),runOne('free','openai',4200)];
+      if(raceLocal)racers.push(runOne('local',local,4200));
       result=await Promise.any(racers);
     }
     if(ctrl.signal.aborted||active!==currentChat)return {text:''};
@@ -1862,7 +1855,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText, turn, context) => {
     return {text:reply};
   }catch(err){
     if(ctrl.signal.aborted)return {text:''};
-    return {unavailable:true,text:'I could not reach chat. I can still handle your commands.'};
+    return {unavailable:true,text:'Sorry, I missed that. Say it again?'};
   }finally{ctrl.abort();if(currentChat===active)currentChat=null;}
 });
 

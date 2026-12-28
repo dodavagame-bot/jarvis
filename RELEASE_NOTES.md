@@ -1,14 +1,12 @@
-# Jarvis v2.24.0
+# Jarvis v2.25.0
 
 ## Features added
 
-- ChatGPT v2.23 fixes merged into your real Jarvis: commands before greeting, greeting once, streamed replies/interruption.
-- Kokoro Michael man voice prepares in separate process, remembers voice/speed; Whisper long-talk chunks.
-- Settings simple: vibration only, smaller Update button, test mic, no voice picker/business section.
-- Family QR white margin, Refresh redraws, New QR rotates, saved phones persist, busy-port fallback.
-- Second monitor detailed car (treaded tires/rims/brakes/lights/glass) and jet; explicit Refresh/toggle pops it, never auto-open.
-- Panels, learning, devices, school, Chromebook instructions kept.
+- Brain reset: normal conversation, no canned command lines, never mentions YouTube/TikTok/apps unless asked, hello once, “I’m good” answered naturally by the brain.
+- Brain waits longer and races two free models; streamed words start speaking early. Fallback is only “Sorry, I missed that. Say it again?”
+- Settings microphone list: all headphones/mics shown, real headphones auto-selected, Oculus/virtual skipped, choice saved, Refresh list button.
+- Test microphone bar is more sensitive and shows which mic is used.
 
 ## Checks
 
-Code tests only; real voice/mic/QR/second monitor untested on Windows PC.
+Code tests only; real voice/mic/headphones untested on Windows PC.

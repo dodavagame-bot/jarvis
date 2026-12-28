@@ -16,7 +16,7 @@ const logic=part(R,'  function riseCommand(text)',"  document.addEventListener('
 const backend=part(M,'let greetedOnceMain=', 'function plainChatError(');
 const events=[];
 const mock={
-  busy:false, speaking:false, API:{}, window:{}, hideInfo(){},
+  busy:false, speaking:false, API:{chat:async()=>({text:'Not much. What about you?'}),cancelTurn(){}}, window:{jarvisState:{set(){}}}, hideInfo(){}, offlineReply(){return null;}, isWeatherQuestion(){return false;}, showReply(){}, showAction(){}, showClock(){}, streamFinish(t){events.push(['speech',t]);}, addr(){return '';},
   speak:s=>events.push(['speech',s]),
   openInsidePanel:(name,url)=>events.push(['panel',name,url]),
   openManyPanels:names=>events.push(['panels',names.join(',')]),
@@ -28,23 +28,23 @@ const mock={
 const app=vm.createContext(mock);
 vm.runInContext(logic+backend,app,{filename:'jarvis-routing.js',timeout:2000});
 const first=app.localGreeting('Hello, Jarvis!');
-ok('first hello full greeting',/How are you/.test(first));
+ok('first hello normal',/Hey, I am here/.test(first));
 const secondHello=app.localGreeting('hello'),thirdHello=app.localGreeting('hey');
 ok('second hello is short and does not restart the greeting',secondHello.length>0&&secondHello.length<50&&!/hello|good evening|how are you/i.test(secondHello));
 ok('third hello varied',thirdHello && thirdHello!==secondHello && !/how are you/i.test(thirdHello));
 for(const t of ['open TikTok','open YouTube','what is the news','tell me a joke','Why is the sky blue?','how many monitors do I have?']){
   ok('falls through to command or chat: '+t,app.localGreeting(t)===''&&app.greetingReply(t)==='');
 }
-ok('positive response matches only itself',/glad/.test(app.localGreeting("I'm good")));
+ok('positive response goes to brain',app.localGreeting("I'm good")===''&&app.greetingReply("I'm good")==='');
 ok('topic change reachable',app.localGreeting("Let's talk about cars").includes('cars'));
 ok('negative response reachable',app.localGreeting("I am sad").includes('sorry'));
-ok('main greets once',/How are you/.test(app.greetingReply('hello'))&&!/How are you/.test(app.greetingReply('hello')));
+ok('main greets once',/Hey, I am here/.test(app.greetingReply('hello'))&&!/Hey, I am here/.test(app.greetingReply('hello')));
 function run(text){events.length=0;app.askJarvis(text);return events;}
 ok('command before small talk',run('hello, open TikTok')[0][1]==='tiktok');
 ok('spoken app name',run('Hey Jarvis, open You Tube.')[0][1]==='youtube');
 ok('multiple apps',run('Open TikTok and YouTube')[0][1]==='tiktok,youtube');
 ok('short greeting after a command',run('Hello Jarvis')[0][0]==='speech'&&!/How are you/.test(events[0][1]));
-ok('conversation stays out of research',run("What's up?")[0][0]==='speech');
+ok('conversation stays out of research',app.localGreeting("What's up?")===''&&app.riseCommand("What's up?")===false);
 ok('Rise',run('Jarvis rise')[0][0]==='rise');
 ok('research',run('Research Saturn')[0][0]==='research');
 ok('address before map',run('find Tampa airport on the map')[0][2].endsWith('tampa%20airport'));
@@ -66,9 +66,9 @@ run('close second screen');ok('close secondary only',dispatched.pop()==='close')
 const points=vm.runInNewContext(part(R,'  function shapePoints(kind)','  function riseShow(')+';shapePoints');
 ok('human torso formed by multiple particle rows',points('human').length>2300);
 ok('distinct jet outline',points('jet').length>800 && points('car').length>500);
-ok('brain no re-greet',P.includes('never greet again'));
+ok('brain no re-greet',P.includes('Never repeat a greeting'));
 ok('family ring is wired to Electron',M.includes("ipcMain.handle('jarvis:family-ring'") &&
   read('preload.js').includes("ipcRenderer.invoke('jarvis:family-ring'"));
-ok('version 2.24.0',JSON.parse(read('package.json')).version==='2.24.0');
+ok('version 2.25.0',JSON.parse(read('package.json')).version==='2.25.0');
 console.log(pass+'/'+(pass+fail)+' routing checks');
 if(fail)process.exitCode=1;

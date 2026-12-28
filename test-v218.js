@@ -23,7 +23,7 @@ ok('games gta war thunder', rend.includes('Grand Theft Auto V') && rend.includes
 ok('school canvas no password', rend.includes('never see or save your password') && rend.includes('not submit graded'));
 ok('devices scan', rend.includes('Scanning your house devices'));
 ok('voice section removed', !idx.includes('kokoroVoiceSelect'));
-ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.24.0');
+ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.25.0');
 ok('family in build files', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).build.files.includes('family.js'));
 
 function post(port, body) {
