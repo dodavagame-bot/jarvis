@@ -82,7 +82,7 @@
 
   // info-panel + mini-mode animation state
   var emblemAlpha = 1, emblemTarget = 1;
-  var miniMode = false, miniT = 0;
+  var miniMode = false, miniT = 0, externalDocked = false;
 
   window.jarvisState = {
     set: function (s) {
@@ -971,7 +971,7 @@
       setTimeout(startAutoListen, 350);
     }
     if (cardsEl.classList.contains('show')) scheduleCardsDismiss(3500);
-    if (miniMode && !cameraMode) setMini(false);
+    if (miniMode && !cameraMode && !externalDocked) setMini(false);
   }
 
 
@@ -1282,6 +1282,7 @@
   // emblem (bottom-right) and the window goes transparent + click-through
   // so the app he opened fills the screen. Exits when the reply is spoken.
   function setMini(on) {
+    if (on && typeof closeSettings === 'function') closeSettings();
     if (miniMode === on) return;
     miniMode = on;
     document.body.classList.toggle('mini', on);
@@ -2906,6 +2907,28 @@
       seeMyScreen(text);
       return;
     }
+    if (/\b(come back|full screen|back to normal|go back to normal)\b/i.test(text) && !/rise/i.test(text)) {
+      externalDocked = false; setMini(false); speak('I am back.'); return;
+    }
+    // v2.14 computer-use agent: see screen, mouse/keyboard, verify, repeat
+    var agentMatch = text.match(/^(?:jarvis[, ]*)?(?:use my (?:computer|laptop) to|do this on my (?:computer|laptop)[: ]*|computer agent[: ]*|set up (.+?) settings(?: for me)?|fix (.+?) settings(?: for me)?)\s*(.*)$/i);
+    if (agentMatch && API && API.computerTask) {
+      var task = agentMatch[1] ? ('Set up ' + agentMatch[1] + ' settings ' + (agentMatch[3]||'')) :
+                 agentMatch[2] ? ('Fix ' + agentMatch[2] + ' settings ' + (agentMatch[3]||'')) : (agentMatch[3]||text);
+      dockForExternal(); speak('Working on it. I will look at your screen and do it step by step.');
+      API.computerTask(task).then(function(r){ speak((r&&(r.message||r.result))||'Done.'); })
+        .catch(function(){ speak('Computer task failed.'); });
+      return;
+    }
+    // v2.14 mouse left/right click control (fast, honest anti-cheat)
+    var clickMatch = text.match(/\b(left|right)[- ]?click\b(?:\s+(?:at|on))?\s*(\d{2,5})?\s*[,x ]?\s*(\d{2,5})?/i);
+    if (clickMatch && API && API.mouseClick) {
+      dockForExternal();
+      API.mouseClick(Number(clickMatch[2]||0), Number(clickMatch[3]||0), clickMatch[1].toLowerCase())
+        .then(function(r){ speak((r&&r.result)||'Clicked. Online games may ban auto-clicking, so I will not cheat in them.'); })
+        .catch(function(){ speak('Click failed.'); });
+      return;
+    }
     // v2.5.1 games: list + open (no takeover yet, honest).
     if (/\b(what|which|list|show)\b[^.]*\bgames?\b[^.]*\b(have|installed|got)\b/i.test(text) ||
         /\bmy games\b/i.test(text)) {
@@ -3772,11 +3795,13 @@
   }
 
   function openSettings() {
+    if (miniMode) return; // logo bottom-right mode: Settings never opens/blocks
     settingsEl.classList.add('open');
     if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
     if (typeof refreshBrains === 'function') refreshBrains();
   }
   function closeSettings() { settingsEl.classList.remove('open'); }
+  function dockForExternal() { externalDocked = true; closeSettings(); setMini(true); }
   btnSettings.addEventListener('click', function () {
     if (settingsEl.classList.contains('open')) closeSettings();
     else {
@@ -3786,15 +3811,17 @@
       if (API) API.getState().then(applyState).catch(function () { /* keep last state */ });
     }
   });
-  document.getElementById('settingsClose').addEventListener('click', closeSettings);
+  var settingsCloseBtn = document.getElementById('settingsClose');
+  settingsCloseBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); closeSettings(); }, true);
+  settingsCloseBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); closeSettings(); }, true);
   // Esc closes Settings (main process asks closeSettingsIfOpen first;
   // this keydown is the in-page backup).
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && settingsEl.classList.contains('open')) {
-      e.preventDefault();
+      e.preventDefault(); e.stopPropagation();
       closeSettings();
     }
-  });
+  }, true);
 
   // v2.9 brain picker removed
 
@@ -3882,6 +3909,7 @@
           }).catch(function () { showAction('Could not disconnect ' + label); });
         }
       } else {
+        dockForExternal();
         showAction('Opening the ' + label + ' login inside Jarvis — sign in there…');
         if (API.openConnect) {
           API.openConnect(site).then(function (res) {
@@ -3896,6 +3924,7 @@
       var site = b.getAttribute('data-reconnect');
       var label = CONN_LABELS[site] || site;
       if (!API || !API.reconnectConnect) return;
+      dockForExternal();
       showAction('Reconnecting ' + label + ' — sign in with the other account…');
       API.reconnectConnect(site).then(function (res) {
         if (res && res.state) applyState(res.state);
@@ -4294,9 +4323,11 @@
       showAction('Connect Shopify in Connections above first');
       return;
     }
+    dockForExternal();
     if (API && API.openConnect) API.openConnect('shopify');
   });
   document.getElementById('btnOpenPrintify').addEventListener('click', function () {
+    dockForExternal();
     if (API && API.openTarget) API.openTarget('https://printify.com/app/store/products');
   });
   // v2.5.1 Quest connect + watch
@@ -4754,6 +4785,7 @@
     if (API.onAction) API.onAction(function (label) { showAction(label); });
     if (API.onUpdateStatus) API.onUpdateStatus(onUpdateStatus);
     if (API.onMini) API.onMini(function (on) { setMini(!!on); });
+    if (API.onCloseSettings) API.onCloseSettings(function () { closeSettings(); });
     if (API.onConfirmRequest) API.onConfirmRequest(onConfirmRequest);
     if (API.onDeviceAlert) API.onDeviceAlert(onDeviceAlert);
   } else {

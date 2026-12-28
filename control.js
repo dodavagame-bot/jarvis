@@ -219,12 +219,12 @@ async function mouseClick(x, y, button) {
   const down = right ? '0x0008' : '0x0002';
   const up = right ? '0x0010' : '0x0004';
   const script = USER32_PREAMBLE +
-    '[JMouse]::SetCursorPos(' + cx + ', ' + cy + ') | Out-Null; ' +
+    ((cx || cy) ? '[JMouse]::SetCursorPos(' + cx + ', ' + cy + ') | Out-Null; ' : '') +
     'Start-Sleep -Milliseconds 60; ' +
     '[JMouse]::mouse_event(' + down + ', 0, 0, 0, [IntPtr]::Zero); ' +
     '[JMouse]::mouse_event(' + up + ', 0, 0, 0, [IntPtr]::Zero)';
   const r = await runPs(script);
-  if (r.ok) return { ok: true, result: 'Clicked at ' + cx + ', ' + cy + '.' };
+  if (r.ok) return { ok: true, result: (right ? 'Right-clicked' : 'Left-clicked') + ((cx || cy) ? ' at ' + cx + ', ' + cy : '') + '.' };
   return { ok: false, result: 'Mouse click failed: ' + r.out };
 }
 

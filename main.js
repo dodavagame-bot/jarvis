@@ -478,6 +478,18 @@ function notifyAction(label) {
 function notifyMini(on) {
   if (win && !win.isDestroyed()) win.webContents.send('jarvis:mini', !!on);
 }
+// v2.14: website/app opens -> Settings closes, small logo bottom-right
+// only (mini, click-through). Settings must never stay open/blocking
+// over the site, and its X must never be trapped click-through.
+function dockJarvis() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.webContents.send('jarvis:close-settings');
+    win.webContents.send('jarvis:mini', true);
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setAlwaysOnTop(true, 'screen-saver');
+  } catch (e) {}
+}
 
 async function executeTool(name, args, cfg) {
   const perms = cfg.perms;
@@ -502,14 +514,14 @@ async function executeTool(name, args, cfg) {
     }
     case 'open_app': {
       if (!perms.apps) return deny('opening apps');
-      notifyMini(true);
+      dockJarvis();
       notifyAction('Opening ' + String(args.app || 'app') + '…');
       const r = await control.openApp(args.app);
       return { result: r.result };
     }
     case 'open_url': {
       if (!perms.apps) return deny('opening apps');
-      notifyMini(true);
+      dockJarvis();
       notifyAction('Opening web page…');
       const svcSite = serviceForUrl(args.url);
       if (svcSite && isConnected(svcSite)) {
@@ -1149,7 +1161,11 @@ function openServiceWindow(site, startUrl) {
   const w = new BrowserWindow({
     width: 1100,
     height: 800,
-    title: 'Jarvis — ' + svc.label,
+    title: svc.label,
+    frame: false,
+    titleBarStyle: 'hidden',
+    thickFrame: false,
+    hasShadow: false,
     autoHideMenuBar: true,
     backgroundColor: '#000000',
     webPreferences: {
@@ -1168,6 +1184,8 @@ function openServiceWindow(site, startUrl) {
         action: 'allow',
         overrideBrowserWindowOptions: {
           width: 520, height: 720, autoHideMenuBar: true,
+          frame: false, titleBarStyle: 'hidden', thickFrame: false,
+          hasShadow: false, backgroundColor: '#000000',
           webPreferences: {
             partition: 'persist:jarvis-' + site,
             nodeIntegration: false, contextIsolation: true, sandbox: true
@@ -1187,10 +1205,19 @@ function openServiceWindow(site, startUrl) {
     wc.on('page-title-updated', () => checkServiceWindow(site, wc.getURL(), wc));
   };
   attachChecks(w.webContents);
+  const escClose = wc => wc.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') {
+      event.preventDefault();
+      const bw = BrowserWindow.fromWebContents(wc);
+      if (bw && !bw.isDestroyed()) bw.close();
+    }
+  });
+  escClose(w.webContents);
   // v2.5.2: Google/auth popups are where sign-in actually finishes —
   // watch them too, or Shopify never flipped to Disconnect.
   w.webContents.on('did-create-window', child => {
     attachChecks(child.webContents);
+    escClose(child.webContents);
     const childCheck = setInterval(() => {
       if (child.isDestroyed()) { clearInterval(childCheck); return; }
       if (!isConnected(site)) {
@@ -1223,6 +1250,7 @@ function connectService(site) {
   const svc = SERVICES[site];
   if (!svc) return { ok: false, connected: false };
   const connected = isConnected(site);
+  dockJarvis();
   openServiceWindow(site, connected ? svc.homeUrl : svc.loginUrl);
   return { ok: true, connected: connected, state: publicState() };
 }
@@ -1248,6 +1276,7 @@ async function reconnectService(site) {
   delete serviceWindows[site];
   await clearServiceSession(site);
   setConnected(site, false);
+  dockJarvis();
   openServiceWindow(site, svc.loginUrl);
   return { ok: true, connected: false, state: publicState() };
 }
@@ -1301,7 +1330,7 @@ ipcMain.handle('jarvis:open', async (_e, target) => {
   if (!cfg.perms.apps) {
     return { result: 'Opening apps is turned off — you can turn it on in Settings, sir.' };
   }
-  notifyMini(true);
+  dockJarvis();
   notifyAction('Opening ' + t + '…');
   const key = t.toLowerCase().replace(/[.!\s]+$/, '');
   // Connected services open inside Jarvis (their own signed-in
@@ -1507,7 +1536,18 @@ function startQuestWatcher() {
 // ---- v2.5.1 screen vision: "see my screen / what do I click" ----
 // One screenshot, only when he asks, never saved to disk. Uses the
 // current brain if it can see, else any saved vision-capable key.
+ipcMain.handle('jarvis:mouse-click', async (_e, x, y, button) => {
+  if (!loadConfig().perms.control) return { ok: false, result: 'Mouse control is off in Settings.' };
+  dockJarvis();
+  return control.mouseClick(x, y, button);
+});
+ipcMain.handle('jarvis:mouse-move', async (_e, x, y) => {
+  if (!loadConfig().perms.control) return { ok: false, result: 'Mouse control is off in Settings.' };
+  dockJarvis();
+  return control.mouseMove(x, y);
+});
 ipcMain.handle('jarvis:see-screen', async (_e, question) => {
+  dockJarvis();
   const cfg = loadConfig();
   if (!cfg.perms.camera) {
     return { ok: false, message: 'The Camera permission is off — turn it on in Settings and Jarvis can look at your screen when you ask.' };
@@ -1549,6 +1589,81 @@ ipcMain.handle('jarvis:see-screen', async (_e, question) => {
   }
 });
 
+
+// ---- v2.14 computer-use agent ----
+// Tell Jarvis a task: dock logo bottom-right, screenshot full screen
+// (async, never saved), vision brain picks ONE action, mouse/keyboard
+// does it, screenshot again to verify. Max 12 steps. Asks Yes/No
+// before delete/buy/send/post/pay. No online-game cheating.
+const RISKY_RE = /\b(delete|remove|buy|purchase|pay|checkout|send|post|publish|upload|uninstall|format|erase)\b/i;
+async function screenshotB64() {
+  const primary = screen.getPrimaryDisplay();
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
+  const src = sources.find(x => String(x.display_id) === String(primary.id)) || sources[0];
+  if (!src || src.thumbnail.isEmpty()) return null;
+  return { b64: src.thumbnail.toJPEG(70).toString('base64'), w: primary.size.width, h: primary.size.height, x: primary.bounds.x, y: primary.bounds.y };
+}
+ipcMain.handle('jarvis:computer-task', async (_e, taskRaw) => {
+  const task = String(taskRaw || '').trim().slice(0, 500);
+  if (!task) return { ok: false, message: 'Tell me the computer task.' };
+  if (/\b(cheat|aimbot|wallhack|auto[- ]?aim)\b/i.test(task))
+    return { ok: false, message: 'I will not cheat in online games. Anti-cheat can ban your account. I can set up game settings instead.' };
+  const cfg = loadConfig();
+  if (!cfg.perms.control || !cfg.perms.camera)
+    return { ok: false, message: 'Turn on Camera and Mouse & keyboard control in Settings first.' };
+  dockJarvis();
+  if (RISKY_RE.test(task)) {
+    const yes = await askConfirm('Jarvis computer task:\n\n' + task + '\n\nThis may delete, buy, send, or post. Do it?');
+    if (!yes) return { ok: false, message: 'Okay, I did not do it.' };
+    dockJarvis();
+  }
+  let provider = '', key = '';
+  for (const id of [cfg.provider, 'gemini', 'openai', 'anthropic', 'groq', 'openrouter', 'mistral', 'together']) {
+    const meta = providers.PROVIDERS[id];
+    if (!meta || !meta.visionModel) continue;
+    const k = decryptKey(cfg.keys[id]);
+    if (k) { provider = id; key = k; break; }
+  }
+  if (!provider) return { ok: false, message: 'I can see your screen and click, but my free brain cannot plan computer tasks yet. I need a vision brain key saved in Settings for this one job. Nothing was clicked.' };
+  const history = [];
+  for (let step = 0; step < 12; step++) {
+    const shot = await screenshotB64();
+    if (!shot) return { ok: false, message: 'I could not see your screen.' };
+    const prompt = 'You are a computer-use agent. Task: "' + task + '". Screenshot is 1280x720. ' +
+      'Steps already done: ' + (history.join('; ') || 'none') + '. Reply ONLY JSON, no other words: ' +
+      '{"action":"click|rightclick|type|key|open|wait|done|ask","x":0,"y":0,"text":"","keys":"","app":"","say":"short reason"} ' +
+      'x,y are in 1280x720 screenshot pixels. One small safe step only. ' +
+      'If next step deletes, buys, pays, sends, or posts, use action "ask". If task is finished, action "done".';
+    let act;
+    try {
+      const r = await providers.runVision({ provider, key, imageBase64: shot.b64, question: prompt });
+      const m = String(r.text || '').match(/\{[\s\S]*\}/);
+      act = m ? JSON.parse(m[0]) : null;
+    } catch (e) { return { ok: false, message: 'Computer agent stopped: ' + e.message }; }
+    if (!act || !act.action) return { ok: false, message: 'I looked, but could not pick a safe next step. Nothing more was clicked.' };
+    if (act.action === 'done') return { ok: true, message: 'Done. ' + (act.say || task) };
+    if (act.action === 'ask' || RISKY_RE.test(String(act.say || '') + ' ' + String(act.text || ''))) {
+      const yes = await askConfirm('Next computer step may delete, buy, send, or post:\n\n' + (act.say || act.action) + '\n\nDo it?');
+      if (!yes) return { ok: false, message: 'Okay, I stopped before that step.' };
+      dockJarvis();
+      if (act.action === 'ask') { history.push('user said yes, continue'); continue; }
+    }
+    const sx = Math.round((Number(act.x) || 0) / 1280 * shot.w) + shot.x;
+    const sy = Math.round((Number(act.y) || 0) / 720 * shot.h) + shot.y;
+    notifyAction('Computer step ' + (step + 1) + ': ' + (act.say || act.action));
+    if (act.action === 'click') await control.mouseClick(sx, sy, 'left');
+    else if (act.action === 'rightclick') await control.mouseClick(sx, sy, 'right');
+    else if (act.action === 'type') await control.typeText(String(act.text || ''));
+    else if (act.action === 'key') await control.pressKey(String(act.keys || '{ENTER}'));
+    else if (act.action === 'open') await control.openApp(String(act.app || act.text || ''));
+    else if (act.action === 'wait') await new Promise(r => setTimeout(r, 1500));
+    else return { ok: false, message: 'I stopped on an unknown step. Nothing more was clicked.' };
+    history.push(act.action + ' ' + (act.say || ''));
+    await new Promise(r => setTimeout(r, 900)); // let screen change, then verify by next screenshot
+  }
+  return { ok: false, message: 'I did 12 steps and stopped so I do not get stuck. Tell me to continue if it is not finished.' };
+});
+
 // ---- v2.5.1 installed games (list + open; no takeover yet) ----
 ipcMain.handle('jarvis:list-games', async () => {
   const games = await control.listGames();
@@ -1557,6 +1672,7 @@ ipcMain.handle('jarvis:list-games', async () => {
 ipcMain.handle('jarvis:open-game', async (_e, name) => {
   const cfg = loadConfig();
   if (!cfg.perms.apps) return { ok: false, message: 'Opening apps is turned off — you can turn it on in Settings.' };
+  dockJarvis();
   notifyAction('Opening ' + String(name || 'game') + '…');
   return control.openGame(String(name || ''));
 });
@@ -1930,6 +2046,9 @@ function applySecondMonitor(explicit) {
     width: target.bounds.width, height: target.bounds.height,
     fullscreen: true,
     frame: false,
+    titleBarStyle: 'hidden',
+    thickFrame: false,
+    hasShadow: false,
     autoHideMenuBar: true,
     backgroundColor: '#000000',
     show: false,
@@ -2407,6 +2526,9 @@ function createWindow() {
     width: capture ? (iconShot ? 512 : 1280) : undefined,
     height: capture ? (iconShot ? 512 : 800) : undefined,
     frame: false,
+    titleBarStyle: 'hidden',
+    thickFrame: false,
+    hasShadow: false,
     autoHideMenuBar: true,
     // Transparent so mini (working) mode can show the desktop everywhere
     // except the docked mini emblem; the page itself paints pure black

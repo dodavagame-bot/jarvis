@@ -1,4 +1,12 @@
-# Jarvis v2.13.0
+# Jarvis v2.14.0
+
+- Settings closes when a website/app opens; small logo bottom-right only, Settings never opens/blocks there. X/Esc always work.
+- No white top title bar: frameless dark windows, Esc closes site window. No white scrollbar.
+- Jarvis sees full screen (docks first, async, no freeze), left/right mouse click control. Online-game anti-cheat warning kept.
+- Computer-use agent: tell Jarvis a laptop task or "set up <game> settings" — sees screen, mouse/keyboard, verifies each step (max 12), asks Yes/No before delete/buy/send/post, no online cheating. Needs vision brain key for planning; free brain honest stop.
+- Keeps auto-update (no Upgrade button), slow-water circle + 10 styles, Rise, fast answer target, PS4/Fire/Roku, second monitor.
+
+# Jarvis v2.14.0
 - No Upgrade button. Updates check + download on open, install on close/reopen by themselves.
 - Faster: silence wait 1400->650ms, brain hard deadline 2.8s race (free + warm small Qwen local), short answers, talk starts at first clause, Kokoro voice in a worker (circle cannot freeze), 2.2s voice fallback to Piper. Target answer start 3-5s.
 - Circle: slow water-speaker boop (not heartbeat), thin white/pink Huw arcs, slow 3D turn, moves mainly when you talk, gentle when Jarvis talks, never stops. Settings: 10 vibration styles, default Slow water speaker.
