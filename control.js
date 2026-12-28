@@ -730,11 +730,13 @@ function typeGuess(d) {
   if (d.isRoku || /roku/.test(s)) return 'Roku';
   if (d.isGateway) return 'Router';
   if (/chromecast|google home|nest/.test(s)) return 'Google device';
-  if (/echo|alexa|fire tv|firetv/.test(s)) return 'Amazon device';
+  if (/fire tv|firetv|aft|amazon.*stick/.test(s)) return 'Fire Stick';
+  if (/echo|alexa/.test(s)) return 'Amazon device';
   if (/iphone|ipad|apple/.test(s)) return 'Apple device';
   if (/galaxy|samsung.*phone|android/.test(s)) return 'Phone';
   if (/tv|bravia|webos|tizen/.test(s)) return 'TV';
-  if (/playstation|ps4|ps5|xbox|nintendo|switch/.test(s)) return 'Game console';
+  if (/playstation|ps4/.test(s)) return 'PlayStation 4';
+  if (/ps5|xbox|nintendo|switch/.test(s)) return 'Game console';
   if (/printer|hp |epson|canon|brother/.test(s)) return 'Printer';
   if (/desktop|laptop|pc-|win-|macbook|imac/.test(s)) return 'Computer';
   if (/hue|bulb|light|led/.test(s)) return 'Smart light';
@@ -806,6 +808,9 @@ async function scanWifi() {
   for (const d of devices) {
     d.vendor = vendorGuess(d.mac);
     d.type = d.isThisPc ? 'This PC' : typeGuess(d);
+    const hay = ((d.hostname||'')+' '+(d.name||'')+' '+(d.model||'')+' '+(d.vendor||'')).toLowerCase();
+    d.isPS4 = /playstation|ps4/.test(hay) || (d.vendor==='Sony' && /console|playstation/.test(hay));
+    d.isFireStick = /fire tv|firetv|aft[a-z]|amazon.*stick/.test(hay);
     if (!d.name) d.name = d.hostname || d.vendor || d.type;
     delete d.location; delete d.server;
   }
@@ -1056,10 +1061,92 @@ async function openGame(name) {
 }
 
 
+// ---- v2.13 PS4 / Fire Stick: find by Wi-Fi IP, honest control limits ----
+// PS4 discovery: UDP 987 SRCH (Remote Play discovery). No API key exists
+// to scan; control needs one-time Remote Play pairing code on the PS4.
+function ps4Discover(timeoutMs) {
+  return new Promise(resolve => {
+    const dgram = require('dgram');
+    let sock; const found = {};
+    try { sock = dgram.createSocket({ type: 'udp4', reuseAddr: true }); } catch (e) { resolve([]); return; }
+    const msg = Buffer.from('SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00020020\n\n');
+    sock.on('message', (buf, rinfo) => {
+      const text = buf.toString('utf8');
+      if (/playstation|ps4|host-type/i.test(text) || rinfo.port === 987) {
+        found[rinfo.address] = { ip: rinfo.address,
+          name: ((text.match(/host-name:\s*(.+)/i) || [])[1] || 'PlayStation 4').trim() };
+      }
+    });
+    sock.on('error', () => { try { sock.close(); } catch (e) {} resolve(Object.values(found)); });
+    try {
+      sock.bind(() => {
+        try { sock.setBroadcast(true); } catch (e) {}
+        const info = localNetworkInfo();
+        const targets = ['255.255.255.255'];
+        if (info) targets.push(info.base + '.255');
+        for (const t of targets) { try { sock.send(msg, 987, t); } catch (e) {} }
+      });
+    } catch (e) { resolve([]); return; }
+    setTimeout(() => { try { sock.close(); } catch (e) {} resolve(Object.values(found)); }, timeoutMs || 1600);
+  });
+}
+async function connectPS4() {
+  const [direct, scan] = await Promise.all([ps4Discover(1600), scanWifi().catch(() => null)]);
+  let ps = direct[0] || null;
+  if (!ps && scan && scan.devices) {
+    const d = scan.devices.find(x => x.isPS4) ||
+      scan.devices.find(x => x.vendor === 'Sony' && !x.isThisPc && !x.isGateway);
+    if (d) ps = { ip: d.ip, name: d.name || 'PlayStation 4' };
+  }
+  if (!ps) return { ok: false, message: 'I scanned your Wi-Fi and did not find a PlayStation 4. Turn the PS4 on, same Wi-Fi as this PC, then say connect to my PS4 again.' };
+  return { ok: true, ip: ps.ip, message: 'Found your PlayStation 4 at ' + ps.ip + '. To control it, one time only: on the PS4 go Settings, Remote Play Connection Settings, Add Device, and tell me the code it shows. After that I connect fast. There is no API key to scan — Sony uses that pairing code.' };
+}
+function tcpOpen(ip, port, timeoutMs) {
+  return new Promise(resolve => {
+    const net = require('net');
+    const sock = net.connect({ host: ip, port }, () => { sock.destroy(); resolve(true); });
+    sock.setTimeout(timeoutMs || 1200);
+    sock.on('timeout', () => { sock.destroy(); resolve(false); });
+    sock.on('error', () => resolve(false));
+  });
+}
+async function connectFireStick(action) {
+  const scan = await scanWifi().catch(() => null);
+  const devices = (scan && scan.devices) || [];
+  let fire = devices.find(d => d.isFireStick) || null;
+  if (!fire) { // ADB port 5555 is the Fire Stick control door
+    const cands = devices.filter(d => !d.isThisPc && !d.isGateway && !d.isRoku).slice(0, 30);
+    for (let i = 0; i < cands.length && !fire; i += 10) {
+      const batch = cands.slice(i, i + 10);
+      const open = await Promise.all(batch.map(d => tcpOpen(d.ip, 5555, 900)));
+      const idx = open.indexOf(true);
+      if (idx >= 0) fire = batch[idx];
+    }
+  }
+  if (!fire) return { ok: false, message: 'I scanned your Wi-Fi and did not find the Fire Stick. Turn the TV/monitor on so the Fire Stick wakes, same Wi-Fi, then ask again. If it still hides: Fire Stick Settings, My Fire TV, Developer Options, turn ADB debugging on.' };
+  const adb = findAdb();
+  if (!adb) return { ok: true, ip: fire.ip, message: 'Found your Fire Stick at ' + fire.ip + '. Control needs the free ADB tool on this PC, which I do not see yet — so I found it, but I cannot press its buttons yet.' };
+  const run = args => new Promise(resolve => {
+    execFile(adb, args, { timeout: 8000, windowsHide: true }, (err, stdout, stderr) =>
+      resolve({ err, out: String(stdout || '') + String(stderr || '') }));
+  });
+  const conn = await run(['connect', fire.ip + ':5555']);
+  if (/unable|failed|refused/i.test(conn.out)) {
+    return { ok: false, ip: fire.ip, message: 'Found the Fire Stick at ' + fire.ip + ', but it refused control. On the Fire Stick: Settings, My Fire TV, Developer Options, turn ADB debugging on, then tap Allow when it asks. Then ask me again.' };
+  }
+  if (action === 'home') await run(['-s', fire.ip + ':5555', 'shell', 'input', 'keyevent', '3']);
+  else if (action === 'netflix') await run(['-s', fire.ip + ':5555', 'shell', 'monkey', '-p', 'com.netflix.ninja', '-c', 'android.intent.category.LAUNCHER', '1']);
+  return { ok: true, ip: fire.ip, message: action === 'netflix'
+    ? 'Netflix is opening on the Fire Stick at ' + fire.ip + '.'
+    : action === 'home' ? 'Fire Stick is going home.'
+    : 'Connected to your Fire Stick at ' + fire.ip + '. Say open Netflix on Fire Stick, or Fire Stick home.' };
+}
+
+
 module.exports = {
   openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
   rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
   monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo,
-  questStatus, findQuestExe, listGames, openGame
+  questStatus, findQuestExe, listGames, openGame, connectPS4, connectFireStick, ps4Discover
 };

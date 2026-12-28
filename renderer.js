@@ -22,7 +22,6 @@
   var actionEl = document.getElementById('actionLog');
   var chatInput = document.getElementById('chatInput');
   var btnSend = document.getElementById('btnSend');
-  var btnUpgrade = document.getElementById('btnUpgrade');
   var btnSettings = document.getElementById('btnSettings');
   var settingsEl = document.getElementById('settings');
   var camFull = document.getElementById('camFull');
@@ -62,6 +61,16 @@
   var forcedPulse = null;
   var speaking = false;
   var busy = false;
+  // v2.13 circle vibration: slow water-speaker boop, NOT heartbeat.
+  // Mainly moves when YOU talk (mic), gentle when Jarvis talks.
+  var vibStyle = 'water';
+  var VIB = {
+    water:{f:0.0022,amp:0.020,ring:0.35}, calm:{f:0.0014,amp:0.012,ring:0.22},
+    ripple:{f:0.0032,amp:0.016,ring:0.45}, wave:{f:0.0018,amp:0.024,ring:0.30},
+    orbit:{f:0.0020,amp:0.010,ring:0.80}, breath:{f:0.0011,amp:0.018,ring:0.18},
+    speaker:{f:0.0042,amp:0.022,ring:0.40}, echo:{f:0.0026,amp:0.015,ring:0.60},
+    gentle:{f:0.0016,amp:0.008,ring:0.25}, still:{f:0.0010,amp:0.003,ring:0.10}
+  };
 
   if (params.get('state')) state = params.get('state');
   if (params.get('pulse') === 'peak') forcedPulse = 1;
@@ -147,6 +156,8 @@
       lastThemeKey = key;
       buildLayers();
     }
+    if (theme.vibration && VIB[theme.vibration]) vibStyle = theme.vibration;
+    var vibSel = document.getElementById('vibSelect'); if (vibSel) vibSel.value = vibStyle;
     var bgSel = document.getElementById('bgSelect');
     var emSel = document.getElementById('emblemSelect');
     if (bgSel) bgSel.value = bgMode;
@@ -406,22 +417,17 @@
   // --------------------------------------------------------- energy ----
   function targetEnergy(t) {
     if (forcedPulse !== null) return forcedPulse;
+    var v = VIB[vibStyle] || VIB.water;
+    var slow = 0.5 + 0.5 * Math.sin(t * v.f);
     switch (state) {
       case 'listening': {
         var m = readMic();
-        micLevel += (m - micLevel) * 0.35;
-        var breath = 0.14 + 0.10 * (0.5 + 0.5 * Math.sin(t * 0.0016));
-        return Math.max(breath, micLevel);
+        micLevel += (m - micLevel) * 0.30;
+        return Math.max(0.14 + 0.06 * slow, Math.min(1, micLevel * 1.15)); // you talking drives it
       }
-      case 'thinking':
-        return 0.30 + 0.16 * (0.5 + 0.5 * Math.sin(t * 0.011)) + 0.08 * Math.sin(t * 0.043);
-      case 'talking': {
-        var cyc = (t % 850) / 850;
-        var beat = Math.exp(-Math.pow(cyc * 9, 2)) + 0.55 * Math.exp(-Math.pow((cyc - 0.22) * 10, 2));
-        return Math.min(1, beat);
-      }
-      default:
-        return 0.16 + 0.13 * (0.5 + 0.5 * Math.sin(t * 0.0013));
+      case 'thinking': return 0.30 + 0.10 * slow;
+      case 'talking': return 0.30 + 0.12 * slow; // gentle, no heartbeat beat
+      default: return 0.15 + 0.07 * slow;
     }
   }
 
@@ -469,12 +475,13 @@
 
     var active = state==='thinking'||state==='talking'||speaking||busy||(state==='listening'&&micLevel>0.18);
     openT += ((active?1:0)-openT)*0.08; // flat idle -> opens 3D when talking/working
-    var speedBase = state === 'thinking' ? 0.30 : (state === 'talking' ? 0.16 : (active?0.12:0.015));
+    var vcfg = VIB[vibStyle] || VIB.water;
+    var speedBase = (state === 'thinking' ? 0.10 : (state === 'talking' ? 0.06 : (active?0.05:0.012))) * vcfg.ring / 0.35; // slow 3D turn
     rotOuter += speedBase * dt * 0.001 * 3.0;
     rotMid -= speedBase * dt * 0.001 * 5.1;
 
     var target = targetEnergy(now);
-    pulse += (target - pulse) * (state === 'talking' ? 0.35 : 0.08);
+    pulse += (target - pulse) * (state === 'listening' ? 0.22 : 0.06); // smooth, never jumps/freezes
     var glowTarget = state === 'idle' ? 0.35 : (state === 'listening' ? 0.4 + pulse * 0.5 : 0.55 + pulse * 0.45);
     glow += (glowTarget - glow) * 0.08;
 
@@ -529,8 +536,9 @@
     }
 
     // emblem layers
-    var vib = active ? Math.sin(now*0.09)*0.035*(0.4+pulse) : 0; // speaker vibrate, stops quiet
-    var sAll = (1 + vib + pulse * ((state==='talking'||state==='listening') ? 0.11 : 0.03)) * (1 - ease * 0.68);
+    var vibAmp = state==='listening' ? vcfg.amp*(0.3+pulse) : (state==='talking'||speaking) ? vcfg.amp*0.45 : active ? vcfg.amp*0.3 : vcfg.amp*0.25;
+    var vib = Math.sin(now*vcfg.f*2)*vibAmp; // slow water boop, always alive
+    var sAll = (1 + vib + pulse * (state==='listening' ? 0.07 : 0.025)) * (1 - ease * 0.68);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sAll, sAll);
@@ -549,14 +557,20 @@
     ctx.drawImage(layerCore, -layerHalf, -layerHalf, layerHalf * 2, layerHalf * 2);
     ctx.restore();
     ctx.drawImage(layerCore, -layerHalf, -layerHalf, layerHalf * 2, layerHalf * 2);
-    // v2.12 Huw/IronMan 3D turning rings (cheap ellipses, only when open)
+    // v2.13 Huw look: small ring, thin white/pink arcs, slow 3D turn
     if (openT>0.03) {
-      ctx.save(); ctx.globalAlpha=openT*0.85;
+      ctx.save(); ctx.globalAlpha=openT*0.9; ctx.lineCap='round';
       for (var ri=0;ri<3;ri++) {
-        var tilt=Math.sin(now*0.0016+ri*1.05)*0.55*openT;
+        var tilt=Math.sin(now*0.00055*vcfg.ring/0.35+ri*1.05)*0.62*openT;
+        var rr=R*(1.24+ri*0.15), squash=Math.max(0.16,Math.abs(Math.cos(tilt)));
+        var a0=now*0.00012*(ri%2?-1:1)+ri*2.1;
         ctx.beginPath();
-        ctx.ellipse(0,0,R*(1.28+ri*0.17),R*(1.28+ri*0.17)*Math.max(0.18,Math.abs(Math.cos(tilt))),tilt,0,Math.PI*2);
-        ctx.strokeStyle='rgba('+ROSE_LT+','+(0.55-ri*0.13)+')'; ctx.lineWidth=2-ri*0.4; ctx.stroke();
+        ctx.ellipse(0,0,rr,rr*squash,tilt,a0,a0+2.0);
+        ctx.strokeStyle=ri===1?'rgba(255,240,244,0.75)':'rgba('+ROSE_LT+','+(0.65-ri*0.15)+')';
+        ctx.lineWidth=1.6; ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0,0,rr,rr*squash,tilt,a0+3.4,a0+4.1);
+        ctx.strokeStyle='rgba(255,240,244,0.45)'; ctx.lineWidth=1.1; ctx.stroke();
       }
       ctx.restore();
     }
@@ -787,7 +801,7 @@
         showListen('Ears problem — type instead, or Test mic in Settings', 6000);
         if (micTestMode) micTestHeard('');
       });
-    }, 250);
+    }, 80);
   }
   function vadStartSegment() {
     if (vadRecorder || vadBusy || !micStream || !whisperReady) return;
@@ -808,7 +822,7 @@
         var now = Date.now();
         if (lvl > 0.10) vadSpeechAt = now;
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
-        if (vadSpeechAt && silentFor > 1400) vadStopSegment(false);
+        if (vadSpeechAt && silentFor > 650) vadStopSegment(false);
         else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true);
         else if (now - vadStartedAt > 30000) vadStopSegment(false);
         else if (!micTestMode && (speaking || busy) && !vadSpeechAt) vadStopSegment(true);
@@ -965,24 +979,50 @@
   // (runtime+model cached by Chromium), Piper speaks until ready and
   // whenever Kokoro fails/slow. No picking, no key.
   var kokoroTTS=null, kokoroReady=false, kokoroLoading=false, kokoroBusy=false; var kokoroCache={};
+  var kokoroWorker=null, kokoroSeq=0, kokoroPending={};
+  function wavBlobFromFloat(samples, rate){
+    var n=samples.length, buf=new ArrayBuffer(44+n*2), dv=new DataView(buf);
+    function ws(o,t){for(var i=0;i<t.length;i++)dv.setUint8(o+i,t.charCodeAt(i));}
+    ws(0,'RIFF');dv.setUint32(4,36+n*2,true);ws(8,'WAVEfmt ');dv.setUint32(16,16,true);
+    dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,rate,true);
+    dv.setUint32(28,rate*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);
+    ws(36,'data');dv.setUint32(40,n*2,true);
+    for(var i=0;i<n;i++){var v=Math.max(-1,Math.min(1,samples[i]));dv.setInt16(44+i*2,v<0?v*0x8000:v*0x7FFF,true);}
+    return new Blob([buf],{type:'audio/wav'});
+  }
   function loadKokoro(){
     if(kokoroLoading||kokoroReady) return; kokoroLoading=true;
-    import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js').then(function(m){
-      return m.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});
-    }).then(function(tts){ kokoroTTS=tts; kokoroReady=true; showListen('Natural voice ready',4000); })
-    .catch(function(){ kokoroLoading=false; /* Piper stays */ });
+    try{
+      var code="import {KokoroTTS} from 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';"
+        +"let tts=null;self.onmessage=async e=>{const d=e.data;"
+        +"try{if(d.type==='load'){tts=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});self.postMessage({type:'ready'});}"
+        +"else if(d.type==='say'){const a=await tts.generate(d.text,{voice:'am_michael',speed:1.02});"
+        +"const audio=a.audio,rate=a.sampling_rate||24000;self.postMessage({type:'audio',id:d.id,audio:audio,rate:rate},[audio.buffer]);}}"
+        +"catch(err){self.postMessage({type:'error',id:d.id,message:String(err&&err.message||err)});}};";
+      kokoroWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});
+      kokoroWorker.onmessage=function(e){
+        var d=e.data||{};
+        if(d.type==='ready'){kokoroReady=true;kokoroTTS=true;}
+        else if(d.type==='audio'&&kokoroPending[d.id]){var p=kokoroPending[d.id];delete kokoroPending[d.id];p.resolve(wavBlobFromFloat(new Float32Array(d.audio),d.rate));}
+        else if(d.type==='error'){if(d.id&&kokoroPending[d.id]){var q=kokoroPending[d.id];delete kokoroPending[d.id];q.reject(new Error(d.message));}else{kokoroLoading=false;}}
+      };
+      kokoroWorker.onerror=function(){kokoroReady=false;kokoroLoading=false;/* Piper fallback */};
+      kokoroWorker.postMessage({type:'load'});
+    }catch(e){kokoroLoading=false;/* Piper stays */}
   }
-  setTimeout(loadKokoro, 6000); // v2.10 stagger after open, no download pile-up
+  setTimeout(loadKokoro, 3000);
   function kokoroSpeak(clean){
     var key=clean.toLowerCase();
     if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
+    if(!kokoroWorker||!kokoroReady) return Promise.reject(new Error('not ready'));
     kokoroBusy=true;
-    var chunk=clean.length>130?clean.slice(0,130):clean; // v2.12 smaller = less freeze
+    var chunk=clean.length>110?clean.slice(0,110):clean;
+    var id=++kokoroSeq;
     return Promise.race([
-      kokoroTTS.generate(chunk,{voice:'am_michael',speed:1.02}).then(function(a){ return a.toBlob ? a.toBlob() : null; }),
-      new Promise(function(_,rej){ setTimeout(function(){rej(new Error('slow'));},4000); })
-    ]).then(function(b){kokoroBusy=false; if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b; return b;},
-      function(e){kokoroBusy=false; throw e;});
+      new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk});}),
+      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},2200);})
+    ]).then(function(b){kokoroBusy=false;if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b;return b;},
+      function(e){kokoroBusy=false;throw e;});
   }
   var speakToken = 0;
   var elevenAudio = null;
@@ -1017,7 +1057,7 @@
         audio.onended=function(){ if(my!==speakToken)return; speaking=false; if(!busy)window.jarvisState.set('idle'); speechFinished(); finish(); };
         audio.onerror=function(){ if(my===speakToken) speak(clean,done,true); };
         audio.play().catch(function(){ if(my===speakToken) speak(clean,done,true); });
-      }).catch(function(){ if(my===speakToken){ kokoroReady=false; speak(clean,done); } });
+      }).catch(function(){ if(my===speakToken){ speak(clean,done); } }); // slow once != dead; Piper speaks now
       return;
     }
     if (ttsFn) {
@@ -2278,7 +2318,7 @@
     sk('Computer', 'Close camera', 'Stops the camera', 'close camera', 'camera close stop off'),
     sk('Computer', 'Background mode', 'Hides in tray, keeps listening', 'go to the background', 'background tray hide minimize'),
     sk('Computer', 'Open when PC turns on', 'Jarvis starts with Windows', 'Settings → Background Mode → Open Jarvis when PC turns on', 'startup windows boot open start'),
-    sk('Computer', 'Upgrade Jarvis', 'Checks GitHub and installs the newest Jarvis', 'tap Upgrade bottom-left', 'upgrade update new version'),
+    sk('Computer', 'Auto update Jarvis', 'Updates check and download on open, install on reopen', 'close and reopen Jarvis', 'upgrade update new version'),
     // Info / Video / Friends
     sk('Info', 'Weather', 'Tampa weather, free, no key needed', 'what is the weather', 'weather rain temperature forecast'),
     sk('Info', 'Time and date', 'Big live clock card', 'what time is it', 'time clock date day'),
@@ -2524,13 +2564,13 @@
     rise.on=true; rise.label=label||kind; rise.t0=performance.now();
     rise.targets=shapePoints(kind);
     // start from center point burst
-    rise.pts=rise.targets.map(function(p,i){return {x:(Math.random()-0.5)*0.04,y:(Math.random()-0.5)*0.04,tx:p.x,ty:p.y,c:p.c,ph:Math.random()*6.28};});
-    cv.classList.add('show'); emblemTarget=0;
+    rise.pts=rise.targets.map(function(p,i){return {x:-1.25+Math.random()*0.25,y:(Math.random()-0.5)*1.4,tx:p.x,ty:p.y,c:p.c,ph:Math.random()*6.28};}); // blue points pop from left, spin into human
+    cv.classList.add('show'); document.body.classList.add('riseOn'); emblemTarget=0;
     if(!rise.raf) riseLoop();
   }
   function riseHide(){
     rise.on=false; var cv=document.getElementById('riseCanvas');
-    if(cv)cv.classList.remove('show'); emblemTarget=1;
+    if(cv)cv.classList.remove('show'); document.body.classList.remove('riseOn'); emblemTarget=1;
     var np=document.getElementById('newsPanels'); if(np)np.classList.remove('show');
   }
   function riseLoop(){
@@ -2547,7 +2587,7 @@
     for(var r=0;r<3;r++){g.beginPath();g.ellipse(cx,cy,sc*(1.05+r*0.16),sc*(0.32+r*0.07),spin*0.4,0,6.283);g.stroke();}
     var cols=['rgba(90,200,255,','rgba(190,235,255,','rgba(255,150,40,'];
     for(var i=0;i<rise.pts.length;i++){var p=rise.pts[i];
-      p.x+=(p.tx-p.x)*0.045; p.y+=(p.ty-p.y)*0.045;
+      p.x+=(p.tx-p.x)*0.055; p.y+=(p.ty-p.y)*0.055;
       var wob=Math.sin(now*0.002+p.ph)*0.006;
       var x=cx+(p.x*Math.cos(spin)+wob)*sc*pulse, y=cy+p.y*sc*pulse;
       g.fillStyle=cols[p.c]+(0.55+0.4*Math.sin(now*0.004+p.ph))+')';
@@ -2559,8 +2599,7 @@
       g.drawImage(rise.img,cx-iw/2,cy-ih/2,iw,ih);g.restore();
       g.strokeStyle='rgba(90,200,255,.8)';g.strokeRect(cx-iw/2,cy-ih/2,iw,ih);
     }
-    g.fillStyle='rgba(190,235,255,.9)';g.font='12px Segoe UI';g.textAlign='center';
-    g.fillText(String(rise.label||'').toUpperCase(),cx,cy+sc*1.28);
+    // no writing on Rise
   }
   function hologramImage(query){
     rise.img=null;
@@ -2642,6 +2681,26 @@
       riseHide(); var p=document.getElementById('appPanel'); if(p)p.classList.remove('show');
       speak('Back to normal.'); return true;
     }
+    if(/\b(connect|find|open|control)\b[^.]*\b(playstation ?4|ps4)\b/.test(low)||/\bps4\b[^.]*\bconnect\b/.test(low)){
+      speak('Scanning your Wi-Fi for the PlayStation 4.');
+      if(API&&API.connectDevice)API.connectDevice({kind:'ps4'}).then(function(r){speak((r&&r.message)||'I could not find the PS4.');}).catch(function(){speak('PS4 scan failed.');});
+      return true;
+    }
+    if(/\b(fire ?stick|fire tv)\b/.test(low)){
+      var fa=/netflix/.test(low)?'netflix':/\bhome\b/.test(low)?'home':'connect';
+      speak(fa==='netflix'?'Opening Netflix on the Fire Stick.':fa==='home'?'Fire Stick home.':'Scanning for your Fire Stick.');
+      if(API&&API.connectDevice)API.connectDevice({kind:'firestick',action:fa}).then(function(r){speak((r&&r.message)||'Fire Stick did not answer.');}).catch(function(){speak('Fire Stick scan failed.');});
+      return true;
+    }
+    if(/\b(open|play)\b[^.]*\bnetflix\b/.test(low)&&!/inside|jarvis/.test(low)&&API&&API.rokuControl){
+      API.rokuControl({app:'netflix'}).then(function(r){speak(r&&r.ok?'Netflix is opening on the Roku TV.':((r&&r.result)||'Roku did not answer. Say scan my Wi-Fi.'));}).catch(function(){speak('Roku did not answer.');});
+      return true;
+    }
+    if(/\b(zoom in|zoom out|stop spinning|start spinning|spin again)\b/.test(low)&&API&&API.secondModel){
+      var za=/zoom in/.test(low)?'zoomIn':/zoom out/.test(low)?'zoomOut':/stop/.test(low)?'stopSpin':'startSpin';
+      API.secondModel({action:za}).then(function(r){speak((r&&r.message)||'Done.');}).catch(function(){speak('Second screen did not answer.');});
+      return true;
+    }
     if(/\b(news|headlines)\b/.test(low)&&/\b(what|show|today|give|tell|open)\b/.test(low)){
       showNews(); speak('Here is today\'s news.'); return true;
     }
@@ -2711,7 +2770,7 @@
   function streamFeed(fullText) {
     if (!streamActive) return;
     var rest = String(fullText || '').slice(streamSpoken.length);
-    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>70 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
+    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>38 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
     if (m && m[0].trim().length > 2) {
       streamSpoken += m[0];
       streamQueue.push(m[0].trim()); streamSpokeAny = true;
@@ -3697,14 +3756,7 @@
       if (camSel && camSel.value !== selectedCameraId) camSel.value = selectedCameraId;
     }
     friendsConnect();
-    if (s.briefing && s.briefing.show && !briefingShown && s.setup && s.setup.done) {
-      briefingShown = true;
-      var nowD = new Date();
-      var lines = fmtDate(nowD) + ' — ' + fmtTime(nowD);
-      if (s.briefing.learning) lines += '\nToday I learned: ' + s.briefing.learning;
-      showCards([{ head: 'Daily briefing', text: lines }], { holdMs: 20000 });
-      speak('Good day' + addr() + '. ' + (s.briefing.learning ? 'Today I learned: ' + s.briefing.learning : 'I am ready.'));
-    }
+    if (s.briefing && s.briefing.show) briefingShown = true; // v2.13 no daily briefing talk-over, ever
   }
   var briefingShown = false;
   function renderFriends(f) {
@@ -3767,6 +3819,11 @@
   });
 
   // ---- appearance ----
+  var vibSelEl = document.getElementById('vibSelect');
+  if (vibSelEl) vibSelEl.addEventListener('change', function (e) {
+    vibStyle = e.target.value;
+    if (API && API.saveTheme) API.saveTheme({ vibration: vibStyle }).then(applyState).catch(function () {});
+  });
   document.getElementById('bgSelect').addEventListener('change', function (e) {
     if (API && API.saveTheme) API.saveTheme({ background: e.target.value }).then(applyState).catch(function () {});
   });
@@ -4600,32 +4657,13 @@
     }
   });
 
-  // --------------------------------------------------------- upgrade ---
-  btnUpgrade.addEventListener('click', function () {
-    if (!API || !API.upgrade) {
-      showAction('Upgrades are not available in this preview');
-      return;
-    }
-    showAction('Checking for updates…');
-    API.upgrade();
-  });
+  // v2.13: no Upgrade button. Updates check/download on open and
+  // install on close/reopen by themselves. Tiny status only in Settings.
   function onUpdateStatus(st) {
-    if (!st) return;
-    if (st.phase === 'available') {
-      btnUpgrade.classList.add('hasUpdate');
-      showAction('Update found: v' + (st.version || '') + ' — tap Upgrade to install it');
-    } else if (st.phase === 'none') {
-      showAction("You're on the latest version");
-    } else if (st.phase === 'downloading') {
-      btnUpgrade.classList.add('hasUpdate');
-      showAction('Downloading update…' + (st.percent != null ? ' ' + Math.round(st.percent) + '%' : ''));
-    } else if (st.phase === 'downloaded') {
-      showAction('Update downloaded — it installs when Jarvis restarts, or tap Upgrade now');
-    } else if (st.phase === 'checking') {
-      showAction('Checking for updates…');
-    } else if (st.phase === 'error') {
-      showAction('Update check failed — try again later');
-    }
+    var el = document.getElementById('piperResult');
+    if (!st || !el) return;
+    if (st.phase === 'downloaded') el.textContent = 'Update ready — close and reopen Jarvis to install it.';
+    else if (st.phase === 'downloading') el.textContent = 'Downloading update in background…';
   }
 
   // --------------------------------------------------------- memory ----

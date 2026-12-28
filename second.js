@@ -85,7 +85,7 @@
   // ------------------------------------------------------- 3D area -----
   var host = $('modelCanvas');
   var renderer = null, scene = null, camera = null, group = null, geo = null;
-  var dragging = false, px = 0, py = 0, raf = 0;
+  var dragging = false, px = 0, py = 0, raf = 0, spinOn = true;
   function init3d() {
     if (typeof THREE === 'undefined' || renderer) return !!renderer;
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -137,7 +137,7 @@
   window.addEventListener('resize', resize);
   function loop() {
     raf = requestAnimationFrame(loop);
-    if (!dragging && group) group.rotation.y += 0.005;
+    if (!dragging && spinOn && group) group.rotation.y += 0.005;
     if (renderer) renderer.render(scene, camera);
   }
   function showGeometry(name, geometry) {
@@ -482,12 +482,22 @@
   if (API && API.onSecondModel) {
     API.onSecondModel(function (payload) {
       if (!payload) return;
-      if (payload.sample) { sample(payload.sample); return; }
-      if (payload.text) { $('modelName').textContent=payload.title||'Jarvis'; $('statusLine').textContent=payload.text; return; }
+      var confirm = function (name) { if (payload.id && API.secondConfirm) API.secondConfirm({ id: payload.id, name: name }); };
+      if (payload.action) {
+        init3d();
+        if (payload.action === 'zoomIn' && camera) camera.position.z = Math.max(40, camera.position.z - 28);
+        if (payload.action === 'zoomOut' && camera) camera.position.z = Math.min(360, camera.position.z + 28);
+        if (payload.action === 'stopSpin') spinOn = false;
+        if (payload.action === 'startSpin') spinOn = true;
+        confirm(payload.action === 'stopSpin' ? 'Spinning stopped' : payload.action === 'startSpin' ? 'Spinning' : 'Zoom');
+        return;
+      }
+      if (payload.sample) { sample(payload.sample); confirm(payload.sample); return; }
+      if (payload.text) { $('modelName').textContent=payload.title||'Jarvis'; $('statusLine').textContent=payload.text; confirm(payload.text); return; }
       if (payload.base64) {
         var binStr = atob(payload.base64), bytes = new Uint8Array(binStr.length);
         for (var i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        loadBuffer(payload.name || 'model', bytes.buffer);
+        loadBuffer(payload.name || 'model', bytes.buffer); confirm(payload.name || 'Model');
       }
     });
   }

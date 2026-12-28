@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld('jarvis', {
   openSecond: () => ipcRenderer.invoke('jarvis:open-second'),
   closeSecond: () => ipcRenderer.invoke('jarvis:close-second'),
   onSecondModel: cb => ipcRenderer.on('jarvis:second-model', (_e, p) => cb(p)),
+  secondConfirm: info => ipcRenderer.send('jarvis:second-confirm', info),
+  connectDevice: req => ipcRenderer.invoke('jarvis:connect-device', req),
   onSecondStatus: cb => ipcRenderer.on('jarvis:second-status', (_e, t) => cb(t)),
   systemStats: () => ipcRenderer.invoke('jarvis:system-stats'),
   scanWifi: () => ipcRenderer.invoke('jarvis:scan-wifi'),

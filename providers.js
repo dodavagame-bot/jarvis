@@ -407,7 +407,7 @@ function normalizeChatOpts(opts) {
     history: normalizeHistory(o.history),
     userText: textOf(o.userText) || 'hello',
     tools: normalizeTools(o.tools),
-    model: typeof o.model === 'string' ? o.model : '', deadlineMs: o.deadlineMs||4500,
+    model: typeof o.model === 'string' ? o.model : '', deadlineMs: o.deadlineMs||2800,
     onToken: typeof o.onToken === 'function' ? o.onToken : null,
     executeTool: typeof o.executeTool === 'function'
       ? o.executeTool : async function () { return { result: 'done' }; }
@@ -496,7 +496,7 @@ async function runChat(rawOpts) {
 // are not sent (small local models handle them badly) — direct local
 // commands in the renderer still work instantly.
 async function chatLocal(opts, meta) {
-  const deadlineMs = opts.deadlineMs || 4500;
+  const deadlineMs = opts.deadlineMs || 2800;
   const model = opts.model || meta.chatModel;
   const messages = [{ role: 'system', content: opts.system +
     ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
@@ -508,7 +508,7 @@ async function chatLocal(opts, meta) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: ctrl.signal,
-      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 160 })
+      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 90, keep_alive: '30m' })
     });
   } catch (e) {
     throw new Error('Local brain is not running. Open Settings → Local Brain and download a brain first (Ollama must be installed).');
@@ -555,13 +555,13 @@ async function chatFree(opts, meta) {
   for (const h of opts.history.slice(-4)) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: opts.userText });
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.deadlineMs || 4500);
+  const timer = setTimeout(() => ctrl.abort(), opts.deadlineMs || 2800);
   let res;
   try {
     res = await fetch(meta.baseUrl + '/chat/completions', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 160 })
+      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 90 })
     });
   } catch (e) {
     throw new Error('Free brain could not be reached (network/timeout).');

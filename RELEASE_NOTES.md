@@ -1,3 +1,16 @@
+# Jarvis v2.13.0
+- No Upgrade button. Updates check + download on open, install on close/reopen by themselves.
+- Faster: silence wait 1400->650ms, brain hard deadline 2.8s race (free + warm small Qwen local), short answers, talk starts at first clause, Kokoro voice in a worker (circle cannot freeze), 2.2s voice fallback to Piper. Target answer start 3-5s.
+- Circle: slow water-speaker boop (not heartbeat), thin white/pink Huw arcs, slow 3D turn, moves mainly when you talk, gentle when Jarvis talks, never stops. Settings: 10 vibration styles, default Slow water speaker.
+- Rise: type box hides, blue points pop from left and spin into blue/orange human, no writing, "go back to normal" returns.
+- PS4: "connect to my PlayStation 4" scans Wi-Fi (UDP discovery + LAN scan), finds IP, honest one-time Remote Play pairing code needed for control. No API key exists.
+- Fire Stick: scan Wi-Fi / ADB port, connect, "open Netflix on Fire Stick", "Fire Stick home" (ADB debugging + Allow on TV may be needed, said plainly).
+- Roku: finds itself by scan if IP missing; "open Netflix" / home / close TV work by voice.
+- Second screen confirms model really loaded back to Jarvis; "zoom in/out", "stop spinning", "spin again".
+- Daily briefing never talks over you. No Listening/reply/token writing. One brain, Kokoro man, jet second monitor, Chromebook Linux-files terminal install kept.
+- ChatGPT zip NOT used/installed; only good ideas taken (warm Qwen, Kokoro worker, no token text, zoom/stop, second-screen confirm, no briefing talk-over). Unknown-license GLB models not copied.
+Honest untested on Windows/PS4/Fire Stick: real answer seconds, Kokoro worker on his PC, PS4 discovery/pairing, Fire Stick ADB Allow, auto-update install on reopen. Code/mock checked only.
+
 # Jarvis v2.12.0
 - FAST: answer target 3-5s. Free fast brain + local brain race together, hard deadline, no 32s chain, no Ollama wait.
 - No Listening label, no reply writing. Just talk, Jarvis answers. Circle flat idle, opens/turns 3D rings + vibrates like speaker talking, stops quiet, never freezes (30fps always).

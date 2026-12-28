@@ -27,7 +27,7 @@ const blender = require('./blender');
 const piper = require('./piper');
 const whisper = require('./whisper');
 
-// electron-updater powers the in-app Upgrade button. Guarded so the app
+// electron-updater powers auto-update on open/reopen (no button). Guarded so the app
 // (and the headless screenshot runs) still works where the package is not
 // installed; in the packaged build it is always present.
 let autoUpdater = null;
@@ -82,7 +82,7 @@ const DEFAULT_CONFIG = {
   talkAmount: 'calm', // 'calm' (short) | 'normal'
   // v2.3 appearance: background 'grid' | 'plain' | 'blue' | 'image',
   // image = path of the user's own picture; emblem color theme name.
-  theme: { background: 'grid', image: '', emblem: 'rose' },
+  theme: { background: 'grid', image: '', emblem: 'rose', vibration: 'water' },
   roku: { ip: '' },
   led: { note: '', onUrl: '', offUrl: '' },
   projectFolder: '',
@@ -1685,7 +1685,8 @@ function refreshLocalCache(){
   if(Date.now()-localCacheAt<60000) return; localCacheAt=Date.now();
   ollamaStatus().then(st=>{
     const names=(st.models||[]).map(m=>m.name);
-    cachedLocalModel=['qwen3:4b','qwen2.5:3b','llama3.2:3b','llama3.2:1b','qwen2.5:7b','llama3.1:8b'].find(m=>names.includes(m))||'';
+    cachedLocalModel=['qwen2.5:1.5b','qwen2.5:3b','qwen3:4b','llama3.2:1b','llama3.2:3b','qwen2.5:7b','llama3.1:8b'].find(m=>names.includes(m))||'';
+    if(cachedLocalModel) fetch('http://localhost:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cachedLocalModel,prompt:'hi',stream:false,keep_alive:'30m',options:{num_predict:1}})}).catch(()=>{}); // warm small Qwen, first answer fast
   }).catch(()=>{});
 }
 ipcMain.handle('jarvis:chat', async (_e, userText) => {
@@ -1697,7 +1698,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     const greet = greetingReply(text);
     if (greet) return { text: greet };
     const mem0 = loadMemory();
-    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-6);
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-4);
     // v2.8 brain chain — never a dead end, no key needed:
     // chosen brain (if it has a key) -> other saved-key brains ->
     // small fast local brain if downloaded -> built-in free brain.
@@ -1724,12 +1725,12 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     let result=null,lastErr=null;
     if (keyAttempts.length) {
       for (const id of keyAttempts.slice(0,2)) {
-        try { result=await runOne(id,'',6000); break; } catch(e){ lastErr=e; }
+        try { result=await runOne(id,'',3200); break; } catch(e){ lastErr=e; }
       }
-      if(!result){ try{ result=await runOne('free','openai-fast',4500);}catch(e){lastErr=e;} }
+      if(!result){ try{ result=await runOne('free','openai-fast',2800);}catch(e){lastErr=e;} }
     } else {
-      const racers=[runOne('free','openai-fast',4500)];
-      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,4500));
+      const racers=[runOne('free','openai-fast',2800)];
+      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,2800));
       try { result=await Promise.any(racers); } catch(e){ lastErr=e; }
     }
     if (result && result.needCamera) {
@@ -1823,73 +1824,29 @@ ipcMain.handle('jarvis:save-friends', (_e, f) => {
 ipcMain.handle('jarvis:flipper-status', async () => control.flipperStatus());
 
 // ------------------------------------------------------------ updater --
-// The Upgrade button: check GitHub releases (dodavagame-bot/jarvis) for a
-// newer version; download it and install with quitAndInstall. Also one
-// silent auto-check shortly after startup so the button lights up when
-// an update is waiting.
-let manualUpdateCheck = false;
+// v2.13: NO Upgrade button. Check + download on open, install on quit/
+// reopen by itself (autoInstallOnAppQuit + quitAndInstall when idle at
+// startup download finish is avoided mid-talk: installs next close).
 let pendingUpdateInfo = null;
-
 function sendUpdateStatus(st) {
   if (win && !win.isDestroyed()) win.webContents.send('jarvis:update-status', st);
 }
-
 function setupUpdater() {
   if (!autoUpdater || CAPTURE_DIR) return;
   try {
-    autoUpdater.autoDownload = true; // v2.4: download in background by itself
+    autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('update-available', info => {
-      pendingUpdateInfo = info || null;
-      sendUpdateStatus({ phase: 'available', version: info && info.version });
-    });
-    autoUpdater.on('update-not-available', () => {
-      if (manualUpdateCheck) {
-        manualUpdateCheck = false;
-        sendUpdateStatus({ phase: 'none' });
-      }
-    });
-    autoUpdater.on('download-progress', p => {
-      sendUpdateStatus({ phase: 'downloading', percent: p && p.percent });
-    });
-    autoUpdater.on('update-downloaded', () => {
-      // Installs when Jarvis closes/restarts (autoInstallOnAppQuit), or
-      // right away if the user taps Upgrade. No surprise restart mid-game.
-      sendUpdateStatus({ phase: 'downloaded' });
-      if (manualUpdateCheck) {
-        manualUpdateCheck = false;
-        setTimeout(() => {
-          try { autoUpdater.quitAndInstall(); } catch (e) { /* ignore */ }
-        }, 1600);
-      }
-    });
-    autoUpdater.on('error', err => {
-      manualUpdateCheck = false;
-      sendUpdateStatus({ phase: 'error', message: String((err && err.message) || err) });
-    });
-  } catch (e) {
-    console.error('Jarvis: updater setup failed: ' + e.message);
-  }
+    autoUpdater.on('update-available', info => { pendingUpdateInfo = info || null; sendUpdateStatus({ phase: 'available', version: info && info.version }); });
+    autoUpdater.on('download-progress', p => sendUpdateStatus({ phase: 'downloading', percent: p && p.percent }));
+    autoUpdater.on('update-downloaded', () => sendUpdateStatus({ phase: 'downloaded' })); // installs on close/reopen
+    autoUpdater.on('error', () => { /* silent: retry next open */ });
+  } catch (e) { console.error('Jarvis: updater setup failed: ' + e.message); }
 }
-
-ipcMain.handle('jarvis:upgrade', async () => {
-  if (!autoUpdater) return { ok: false };
-  try {
-    if (pendingUpdateInfo) {
-      sendUpdateStatus({ phase: 'downloading', percent: 0 });
-      await autoUpdater.downloadUpdate();
-      return { ok: true };
-    }
-    manualUpdateCheck = true;
-    sendUpdateStatus({ phase: 'checking' });
-    await autoUpdater.checkForUpdates();
-    return { ok: true };
-  } catch (e) {
-    manualUpdateCheck = false;
-    sendUpdateStatus({ phase: 'error', message: String((e && e.message) || e) });
-    return { ok: false };
-  }
-});
+function checkUpdatesQuiet() {
+  if (!autoUpdater) return;
+  try { const p = autoUpdater.checkForUpdates(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+ipcMain.handle('jarvis:upgrade', async () => { checkUpdatesQuiet(); return { ok: true, auto: true }; });
 
 // Camera mode from the renderer: the Scan / Close buttons must stay
 // clickable, so the window must NOT be click-through while the feed is
@@ -2033,7 +1990,12 @@ ipcMain.handle('jarvis:close-second', () => {
   applySecondMonitor(false);
   return { ok: true, message: 'Second screen is closed.' };
 });
-ipcMain.handle('jarvis:second-model', (_e, payload) => {
+const secondPending = new Map();
+ipcMain.on('jarvis:second-confirm', (_e, info) => {
+  const p = info && secondPending.get(info.id);
+  if (p) { secondPending.delete(info.id); p(info); }
+});
+ipcMain.handle('jarvis:second-model', async (_e, payload) => {
   // Route a 3D model/sample to the second screen. Opens it first if
   // the toggle is on and a second display exists; honest if not.
   const r = applySecondMonitor(true); // he asked / a project sent it
@@ -2042,15 +2004,22 @@ ipcMain.handle('jarvis:second-model', (_e, payload) => {
       ? 'I only see one monitor connected, so there is no second screen yet. Plug in the second monitor/TV with HDMI and I will use it.'
       : 'The second screen is not allowed in Settings — turn on "Allow second screen" in More settings, Second Monitor, and ask again.' };
   }
+  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const confirmed = new Promise(resolve => {
+    secondPending.set(id, resolve);
+    setTimeout(() => { if (secondPending.delete(id)) resolve(null); }, 3000);
+  });
   const send = () => {
     if (secondWin && !secondWin.isDestroyed()) {
-      secondWin.webContents.send('jarvis:second-model', payload || {});
-      sendSecondStatus('3D model on the second screen.');
+      secondWin.webContents.send('jarvis:second-model', Object.assign({}, payload || {}, { id }));
     }
   };
   if (secondWin.webContents.isLoading()) secondWin.webContents.once('did-finish-load', () => setTimeout(send, 350));
   else send();
-  return { ok: true, message: 'Showing it on the second screen.' };
+  const info = await confirmed; // second screen confirms it really loaded
+  return info
+    ? { ok: true, confirmed: true, message: 'Done. ' + (info.name || 'It') + ' is on the second screen.' }
+    : { ok: true, confirmed: false, message: 'Sent to the second screen, but it did not confirm back yet.' };
 });
 let lastCpuTimes = null;
 ipcMain.handle('jarvis:system-stats', () => {
@@ -2099,9 +2068,16 @@ ipcMain.handle('jarvis:roku-control', async (_e, action) => {
   const cfg = loadConfig();
   if (!cfg.perms.devices) return { ok: false, result: 'Home devices permission is off — turn it on in Settings.' };
   const a = action || {};
+  if (!cfg.roku.ip) { try { const r = await control.scanWifi(); if (r && r.rokuIp) { cfg.roku.ip = r.rokuIp; saveConfig(cfg); } } catch (e) {} }
   if (a.app) return control.rokuLaunch(cfg.roku.ip, String(a.app));
   if (a.key) return control.rokuKey(cfg.roku.ip, String(a.key));
   return { ok: false, result: 'No Roku action was given.' };
+});
+ipcMain.handle('jarvis:connect-device', async (_e, req) => {
+  const r = req && typeof req === 'object' ? req : {};
+  if (r.kind === 'ps4') return control.connectPS4();
+  if (r.kind === 'firestick') return control.connectFireStick(String(r.action || 'connect'));
+  return { ok: false, message: 'Unknown device.' };
 });
 ipcMain.handle('jarvis:flipper-bluetooth', async () => control.flipperBluetooth());
 
@@ -2473,25 +2449,9 @@ function createWindow() {
     screen.on('display-added', () => { edidNamesCache = null; try { applySecondMonitor(false); } catch (e) {} });
     screen.on('display-removed', () => { edidNamesCache = null; try { applySecondMonitor(false); } catch (e) {} });
     screen.on('display-metrics-changed', () => { try { applySecondMonitor(false); } catch (e) {} });
-    // One silent auto-check so the Upgrade button lights up on its own
-    // when a newer version is waiting.
-    setTimeout(() => {
-      if (autoUpdater) {
-        try {
-          const p = autoUpdater.checkForUpdates();
-          if (p && p.catch) p.catch(() => { /* offline etc. — stay silent */ });
-        } catch (e) { /* not packaged / offline — stay silent */ }
-      }
-    }, 7000);
+    setTimeout(checkUpdatesQuiet, 2500); // v2.13 auto-update on open
     // v2.4: also check once a day while Jarvis stays open.
-    setInterval(() => {
-      if (autoUpdater) {
-        try {
-          const p = autoUpdater.checkForUpdates();
-          if (p && p.catch) p.catch(() => { /* offline — stay silent */ });
-        } catch (e) { /* stay silent */ }
-      }
-    }, 24 * 60 * 60 * 1000);
+    setInterval(checkUpdatesQuiet, 6 * 60 * 60 * 1000);
   }
 
   if (capture) {
