@@ -82,7 +82,7 @@
 
   // info-panel + mini-mode animation state
   var emblemAlpha = 1, emblemTarget = 1;
-  var miniMode = false, miniT = 0, externalDocked = false;
+  var miniMode = false, miniT = 0, externalDocked = false, panelMode = false; // v2.17 panels: logo docked, mouse still clicks panels
 
   window.jarvisState = {
     set: function (s) {
@@ -121,18 +121,18 @@
   (function makeGrid() {
     function tile(color) {
       var t = document.createElement('canvas');
-      t.width = 56; t.height = 56;
+      t.width = 32; t.height = 32;
       var g = t.getContext('2d');
       g.strokeStyle = color;
       g.lineWidth = 1;
       g.beginPath();
-      g.moveTo(0.5, 0); g.lineTo(0.5, 56);
-      g.moveTo(0, 0.5); g.lineTo(56, 0.5);
+      g.moveTo(0.5, 0); g.lineTo(0.5, 32);
+      g.moveTo(0, 0.5); g.lineTo(32, 0.5);
       g.stroke();
       return ctx.createPattern(t, 'repeat');
     }
-    gridPattern = tile('rgba(255,255,255,0.05)');
-    gridPatternBlue = tile('rgba(90,170,255,0.10)');
+    gridPattern = tile('rgba(255,255,255,0.07)');
+    gridPatternBlue = gridPattern; // v2.17 grid squares ALWAYS white, any color
   })();
 
   // Apply an appearance theme from Settings: palette vars + CSS accent,
@@ -492,7 +492,7 @@
     miniT += ((miniMode ? 1 : 0) - miniT) * 0.075;
     if (Math.abs((miniMode ? 1 : 0) - miniT) < 0.01) miniT = miniMode ? 1 : 0;
     var ease = miniT * miniT * (3 - 2 * miniT);
-    var ghost = ease > 0.35; // window mostly transparent — desktop shows through
+    var ghost = ease > 0.35 && !panelMode; // panels keep black/white-grid Jarvis screen
     var drawAlpha = miniT > 0.02 ? 1 : emblemAlpha;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -501,19 +501,19 @@
       // (#bgImg, behind the canvas) shows through.
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     } else {
-      ctx.fillStyle = bgMode === 'blue' ? '#020a18' : '#000';
+      ctx.fillStyle = '#000'; // v2.17 black + white grid only
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.scale(DPR, DPR);
 
     // faint drifting grid (not while the window is transparent)
-    var pat = bgMode === 'blue' ? gridPatternBlue : gridPattern;
+    var pat = gridPattern; // white only
     if (pat && !ghost && (bgMode === 'grid' || bgMode === 'blue')) {
-      var gx = (now * 0.004) % 56, gy = (now * 0.0027) % 56;
+      var gx = (now * 0.004) % 32, gy = (now * 0.0027) % 32;
       ctx.save();
       ctx.translate(-gx, -gy);
       ctx.fillStyle = pat;
-      ctx.fillRect(0, 0, W + 56, H + 56);
+      ctx.fillRect(0, 0, W + 32, H + 32);
       ctx.restore();
     }
 
@@ -1327,16 +1327,14 @@
   // While Jarvis works the PC, the emblem shrinks to a small docked
   // emblem (bottom-right) and the window goes transparent + click-through
   // so the app he opened fills the screen. Exits when the reply is spoken.
-  function setMini(on) {
+  function setMini(on, interactive) {
     if (on && typeof closeSettings === 'function') closeSettings();
-    if (miniMode === on) return;
+    if (miniMode === on && !interactive) { if (API && API.setMini) API.setMini(on); return; }
     miniMode = on;
     document.body.classList.toggle('mini', on);
-    if (on) {
-      hideInfo();
-      emblemTarget = 1;
-    }
-    if (API && API.setMini) API.setMini(on);
+    if (on) { hideInfo(); emblemTarget = 1; }
+    // interactive=true: logo bottom-right but panels clickable (not click-through)
+    if (API && API.setMini) API.setMini(on && !interactive);
   }
 
   // --------------------------------------------------------- weather ---
@@ -2656,43 +2654,83 @@
         var im=new Image(); im.crossOrigin='anonymous'; im.src=src; rise.img=im;
       }).catch(function(){});
   }
-  function showNews(){
+  function showNews(topic){
     var box=document.getElementById('newsPanels'); if(!box)return;
-    box.innerHTML='<div class="newsCard"><b>News</b><br>Loading today\'s news…</div>';box.classList.add('show');
-    fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=5')
+    enterPanelMode();
+    box.innerHTML='<div class="newsCard wide"><b>News</b><br>Loading today\'s news…</div>';box.classList.add('show');
+    fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=6')
       .then(function(r){return r.json();}).then(function(j){
-        var hits=(j&&j.hits)||[];
-        box.innerHTML=hits.slice(0,5).map(function(h,i){
-          return '<div class="newsCard"><b>News '+(i+1)+'</b><br>'+String(h.title||'').replace(/</g,'&lt;')+'</div>';
-        }).join('')||'<div class="newsCard"><b>News</b><br>No news came back. Check internet.</div>';
-      }).catch(function(){box.innerHTML='<div class="newsCard"><b>News</b><br>News could not load. Check internet.</div>';});
-    setTimeout(function(){box.classList.remove('show');},45000);
+        var hits=(j&&j.hits)||[]; var shapes=['wide','tall','small','wide','small','tall'];
+        box.innerHTML=hits.slice(0,6).map(function(h,i){
+          var host=''; try{host=new URL(h.url||'').hostname;}catch(e){}
+          var img=host?'<img alt="" src="https://www.google.com/s2/favicons?domain='+host+'&sz=64">':'';
+          return '<div class="newsCard '+shapes[i]+'">'+img+'<b>News '+(i+1)+'</b><br>'+String(h.title||'').replace(/</g,'&lt;')+'</div>';
+        }).join('')||'<div class="newsCard wide"><b>News</b><br>No news came back. Check internet.</div>';
+      }).catch(function(){box.innerHTML='<div class="newsCard wide"><b>News</b><br>News could not load. Check internet.</div>';});
   }
   var APP_URLS={tiktok:'https://www.tiktok.com',youtube:'https://www.youtube.com',instagram:'https://www.instagram.com',google:'https://www.google.com',gmail:'https://mail.google.com',spotify:'https://open.spotify.com',twitch:'https://www.twitch.tv',discord:'https://discord.com/app',whatsapp:'https://web.whatsapp.com',telegram:'https://web.telegram.org',github:'https://github.com',shopify:'https://admin.shopify.com',facebook:'https://www.facebook.com',x:'https://x.com',twitter:'https://x.com',netflix:'https://www.netflix.com'};
-  function openInsidePanel(name){
-    var key=String(name||'').toLowerCase().trim();
-    var url=APP_URLS[key]||('https://www.google.com/search?q='+encodeURIComponent(name));
-    var panel=document.getElementById('appPanel'); if(!panel)return false;
-    document.getElementById('appPanelTitle').textContent=name;
-    var old=panel.querySelector('webview,iframe'); if(old)old.remove();
+  // ===== v2.17 multi-panel manager: smaller, left-top, white border/grid,
+  // logo bottom-right stays, mouse clicks panels, voice move/resize =====
+  var panels = {}; var lastPanelKey = '';
+  function panelLayoutLoad(){ try{return JSON.parse(localStorage.getItem('jarvisPanelLayout')||'{}');}catch(e){return {};} }
+  function panelLayoutSave(){ var o={}; Object.keys(panels).forEach(function(k){var p=panels[k];o[k]={x:p.x,y:p.y,w:p.w,h:p.h};});
+    try{localStorage.setItem('jarvisPanelLayout',JSON.stringify(Object.assign(panelLayoutLoad(),o)));}catch(e){}
+    if(API&&API.selfChange)API.selfChange({kind:'layout',layout:o}).catch(function(){}); }
+  function panelBackup(){ try{localStorage.setItem('jarvisSelfBackup',JSON.stringify({layout:panelLayoutLoad(),at:Date.now()}));}catch(e){} }
+  function enterPanelMode(){ closeSettings(); externalDocked=true; panelMode=true; setMini(true,true); }
+  function exitPanelModeIfEmpty(){ if(Object.keys(panels).length)return; panelMode=false; externalDocked=false; setMini(false); }
+  function panelSlot(w,h){ var x=18,y=54,keys=Object.keys(panels);
+    for(var i=0;i<keys.length;i++){var p=panels[keys[i]]; if(x+w>innerWidth-140){x=18;y+=p.h+12;} else x+=p.w+12;}
+    if(y+h>innerHeight-90)y=Math.max(54,innerHeight-h-90); return {x:x,y:y}; }
+  function applyPanelGeom(p){ p.el.style.left=p.x+'px';p.el.style.top=p.y+'px';p.el.style.width=p.w+'px';p.el.style.height=p.h+'px'; }
+  function openInsidePanel(name,urlOverride,shape){
+    var key=String(name||'').toLowerCase().trim().replace(/\s+/g,'-');
+    var url=urlOverride||APP_URLS[key]||('https://www.google.com/search?q='+encodeURIComponent(name));
+    enterPanelMode();
+    if(panels[key]){ lastPanelKey=key; panels[key].el.style.zIndex=++window._pz||20; return true; }
+    var vertical=shape?shape==='vertical':(key==='tiktok'||key==='instagram');
+    var w=vertical?300:420, h=vertical?520:320;
+    var saved=panelLayoutLoad()[key]; var slot=saved||panelSlot(w,h);
+    if(saved){w=saved.w||w;h=saved.h||h;}
+    var el=document.createElement('div'); el.className='jarvisPanel'+(vertical?' vertical':' horizontal');
+    el.innerHTML='<div class="jarvisPanelHead"><span></span><button type="button" aria-label="Close">×</button></div>';
+    el.querySelector('span').textContent=String(name).toUpperCase();
     var wv=document.createElement('webview'); wv.setAttribute('src',url);
-    wv.setAttribute('partition','persist:jarvis-panel');
-    wv.setAttribute('allowpopups','');
-    panel.appendChild(wv); panel.classList.add('show');
-    panel.classList.toggle('vertical', key==='tiktok'); // TikTok = tall phone rectangle
-    panel.dataset.app = key;
+    wv.setAttribute('partition','persist:jarvis-panel'); wv.setAttribute('allowpopups','');
+    el.appendChild(wv); document.body.appendChild(el);
+    var p={key:key,el:el,wv:wv,x:slot.x,y:slot.y,w:w,h:h}; panels[key]=p; lastPanelKey=key;
+    applyPanelGeom(p);
+    el.querySelector('button').addEventListener('click',function(){closeInsidePanel(key);});
+    el.addEventListener('pointerdown',function(){lastPanelKey=key;el.style.zIndex=++window._pz||20;});
+    // drag by head with mouse
+    var head=el.querySelector('.jarvisPanelHead'),drag=null;
+    head.addEventListener('pointerdown',function(e){if(e.target.tagName==='BUTTON')return;drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
+    head.addEventListener('pointermove',function(e){if(!drag)return;p.x=Math.max(0,Math.min(innerWidth-p.w,e.clientX-drag.dx));p.y=Math.max(0,Math.min(innerHeight-p.h,e.clientY-drag.dy));applyPanelGeom(p);});
+    head.addEventListener('pointerup',function(){if(drag){panelBackup();panelLayoutSave();}drag=null;});
     return true;
   }
-  function closeInsidePanel(){
-    var panel=document.getElementById('appPanel'); if(!panel)return;
-    panel.classList.remove('show'); panel.classList.remove('vertical');
-    var old=panel.querySelector('webview,iframe'); if(old)old.remove();
-    panel.dataset.app='';
+  function openManyPanels(names){ names.forEach(function(n){openInsidePanel(n);}); return names.length; }
+  function closeInsidePanel(key){
+    if(key&&panels[key]){panels[key].el.remove();delete panels[key];}
+    else{Object.keys(panels).forEach(function(k){panels[k].el.remove();});panels={};}
+    var old=document.getElementById('appPanel'); if(old)old.classList.remove('show');
+    exitPanelModeIfEmpty();
   }
-  function scrollInsidePanel(dir){ // dir: 1 down/next, -1 up/previous
-    var panel=document.getElementById('appPanel');
-    var wv=panel&&panel.querySelector('webview');
-    if(!panel||!panel.classList.contains('show')||!wv||!wv.executeJavaScript)return false;
+  function findPanel(low){ var ks=Object.keys(panels);
+    for(var i=0;i<ks.length;i++) if(low.indexOf(ks[i].replace(/-/g,' '))>=0||low.indexOf(ks[i])>=0) return panels[ks[i]];
+    return panels[lastPanelKey]||panels[ks[ks.length-1]]||null; }
+  function movePanel(low,dir){ var p=findPanel(low); if(!p)return false; panelBackup();
+    if(dir==='left')p.x=18; else if(dir==='right')p.x=Math.max(18,innerWidth-p.w-18);
+    else if(dir==='top')p.y=54; else if(dir==='bottom')p.y=Math.max(54,innerHeight-p.h-90);
+    else if(dir==='center'){p.x=(innerWidth-p.w)/2;p.y=(innerHeight-p.h)/2;}
+    applyPanelGeom(p); panelLayoutSave(); lastPanelKey=p.key; return p.key; }
+  function resizePanel(low,bigger){ var p=findPanel(low); if(!p)return false; panelBackup();
+    var f=bigger?1.25:0.8; p.w=Math.round(Math.max(220,Math.min(innerWidth-36,p.w*f)));
+    p.h=Math.round(Math.max(240,Math.min(innerHeight-110,p.h*f)));
+    p.x=Math.min(p.x,innerWidth-p.w-8); p.y=Math.min(p.y,innerHeight-p.h-8);
+    applyPanelGeom(p); panelLayoutSave(); lastPanelKey=p.key; return p.key; }
+  function scrollInsidePanel(dir,low){
+    var p=findPanel(low||''); if(!p||!p.wv.executeJavaScript)return false;
     var js='(function(){var d='+dir+';var h=window.innerHeight||700;'+
       'try{document.dispatchEvent(new KeyboardEvent("keydown",{key:d>0?"ArrowDown":"ArrowUp",bubbles:true}));}catch(e){}'+
       'try{window.scrollBy({top:d*h,behavior:"smooth"});}catch(e){window.scrollBy(0,d*h);}'+
@@ -2700,14 +2738,21 @@
       'for(var i=0;i<els.length;i++){var el=els[i];'+
       'if(el.scrollHeight>el.clientHeight+200&&el.clientHeight>300){try{el.scrollBy({top:d*h,behavior:"smooth"});}catch(e){el.scrollTop+=d*h;}break;}}'+
       'return true;})()';
-    try{ wv.executeJavaScript(js).catch(function(){}); }catch(e){ return false; }
+    try{p.wv.executeJavaScript(js).catch(function(){});}catch(e){return false;}
     return true;
   }
-  function clearEverything(){ // close Rise + panels + cards, circle back
+  function showTopicPanels(topic){
+    enterPanelMode();
+    openInsidePanel(topic+' news','https://news.google.com/search?q='+encodeURIComponent(topic),'horizontal');
+    openInsidePanel(topic+' wiki','https://en.wikipedia.org/wiki/Special:Search?search='+encodeURIComponent(topic),'vertical');
+    openInsidePanel(topic+' videos','https://www.youtube.com/results?search_query='+encodeURIComponent(topic),'horizontal');
+  }
+  function clearEverything(){ // close Rise + ALL panels + cards, logo back normal
     riseHide(); closeInsidePanel(); hideInfo();
     var nb=document.getElementById('newsPanels');
     if(nb){nb.innerHTML='';nb.classList.remove('show');}
     var hl=document.getElementById('hlBox'); if(hl)hl.style.display='none';
+    panelMode=false; externalDocked=false; setMini(false);
     emblemTarget=1; window.jarvisState.set('idle');
   }
   function highlightObject(name){
@@ -2744,12 +2789,54 @@
        ||/^(jarvis[ ,]*)?(close it|clear( the)? screen|go back( to normal)?|back to normal|normal mode)[.!]?$/.test(low)){
       clearEverything(); speak('Closed.'); return true;
     }
+    // ===== v2.17 owner self-change + multi-panel (Jarvis does it himself) =====
+    if(/\b(undo|put it back|change it back)\b/.test(low)){
+      var bk=null; try{bk=JSON.parse(localStorage.getItem('jarvisSelfBackup')||'null');}catch(e){}
+      if(bk&&bk.layout){try{localStorage.setItem('jarvisPanelLayout',JSON.stringify(bk.layout));}catch(e){}
+        Object.keys(panels).forEach(function(k){var g=bk.layout[k];if(g){Object.assign(panels[k],g);applyPanelGeom(panels[k]);}});
+        if(API&&API.selfChange)API.selfChange({kind:'undo'}).catch(function(){});
+        speak('Undone. Back how it was.');}
+      else speak('Nothing to undo yet.');
+      return true;
+    }
+    var mv=low.match(/\bmove\b[^.]*\b(left|right|top|bottom|center|middle)\b/);
+    if(mv){ var mk=movePanel(low,mv[1]==='middle'?'center':mv[1]);
+      speak(mk?('Moved '+mk+' to the '+mv[1]+'.'):'Open a panel first, then tell me move left or right.'); return true; }
+    if(/\b(make|change)\b[^.]*\b(smaller|bigger|larger)\b|\b(smaller|bigger) please\b/.test(low)){
+      var rk=resizePanel(low,/bigger|larger/.test(low));
+      speak(rk?('Done. '+rk+' is '+(/bigger|larger/.test(low)?'bigger':'smaller')+'.'):'Open a panel first, then say make it smaller.'); return true; }
+    var col=low.match(/\bchange (?:your |the )?(?:color|colour) to (rose|pink|red|blue|white|green|purple|orange)\b/);
+    if(col){ panelBackup(); var emb={pink:'rose',red:'rose'}[col[1]]||col[1];
+      if(API&&API.saveTheme)API.saveTheme({emblem:emb,background:'grid'}).then(applyState).catch(function(){});
+      if(API&&API.selfChange)API.selfChange({kind:'theme',emblem:emb}).catch(function(){});
+      speak('Done. My color is '+col[1]+' now. The grid squares stay white. Say undo to go back.'); return true; }
+    if(/\b(change yourself|update yourself|fix yourself|upgrade yourself|change your (settings|layout|code))\b/.test(low)){
+      // Known changes above already applied instantly. Save the owner's
+      // request in Jarvis himself (backup kept); risky delete/buy/send ask.
+      panelBackup();
+      if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).then(function(r){
+        speak((r&&r.message)||'Saved in me. I will do the safe parts myself and ask before delete, buy, or send.');
+      }).catch(function(){speak('Saved. Tell me the exact change, like move it left, make it smaller, or change your color to blue, and I do it now.');});
+      else speak('Tell me the exact change, like move it left or make it smaller, and I do it now.');
+      return true;
+    }
+    // Open MULTIPLE apps at the same time: "open TikTok, Instagram and YouTube"
+    if(/\bopen\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real)\b/.test(low)){
+      var known=['tiktok','instagram','youtube','spotify','twitch','discord','whatsapp','telegram','github','shopify','facebook','netflix','gmail','google'];
+      var found=known.filter(function(k){return new RegExp('\\b'+k+'\\b').test(low);});
+      if(found.length>=2){ openManyPanels(found);
+        speak('Opening '+found.join(', ')+' on your screen at the same time. Say move, smaller, or close everything.'); return true; }
+      if(found.length===1&&found[0]!=='netflix'){ // open <app> = panel on screen; 'open <app> app/windows' = real app
+        openInsidePanel(found[0]); speak(found[0]+' on your screen, left side. Say scroll down, move right, or make it smaller.'); return true; }
+    }
+    var topic=low.match(/\b(?:news|what happened|update|updates) (?:about|on|for|at) (.+?)[.!?]?$/)||low.match(/\bwhat(?:'s| is) happening (?:at|with) (.+?)[.!?]?$/);
+    if(topic&&!/today/.test(topic[1])){ showTopicPanels(topic[1].trim()); showNews(topic[1].trim());
+      speak('Here is '+topic[1].trim()+' from everywhere. News, information, and videos.'); return true; }
     // TikTok ON SCREEN: vertical rectangle inside Jarvis + voice scroll.
     if(/\b(scroll|swipe)\s+(down|up)\b/.test(low)||/\b(next|previous|prev|last)\s+video\b/.test(low)){
       var dir=/\b(up|previous|prev|last)\b/.test(low)?-1:1;
-      var panelEl=document.getElementById('appPanel');
-      if(panelEl&&panelEl.classList.contains('show')){
-        scrollInsidePanel(dir); speak(dir>0?'Next video.':'Back up.'); return true;
+      if(Object.keys(panels).length){
+        scrollInsidePanel(dir,low); speak(dir>0?'Next video.':'Back up.'); return true;
       }
       if(/tiktok/.test(low)){ openInsidePanel('tiktok');
         speak('TikTok on your screen. Say scroll down for the next video.');
@@ -2785,7 +2872,7 @@
       riseShow('human','Jarvis'); speak('I am here. What do you need?'); return true;
     }
     if(/\b(go back to normal|back to normal|normal mode|close hologram|hide hologram)\b/.test(low)){
-      riseHide(); var p=document.getElementById('appPanel'); if(p)p.classList.remove('show');
+      clearEverything();
       speak('Back to normal.'); return true;
     }
     if(/\b(connect|find|open|control)\b[^.]*\b(playstation ?4|ps4)\b/.test(low)||/\bps4\b[^.]*\bconnect\b/.test(low)){
@@ -2809,7 +2896,7 @@
       return true;
     }
     if(/\b(news|headlines)\b/.test(low)&&/\b(what|show|today|give|tell|open)\b/.test(low)){
-      showNews(); speak('Here is today\'s news.'); return true;
+      showNews(); showTopicPanels('today news'); speak('Here is today\'s news, from everywhere.'); return true;
     }
     var hl=low.match(/\bhighlight (?:the )?(.+?)[.!?]?$/);
     if(hl){highlightObject(hl[1].trim());return true;}
@@ -2820,7 +2907,7 @@
     // v2.12 Huw workspace: popups + clear workspace
     if(/\b(clear|close|hide|empty)\b[^.]*\b(workspace|panels|popups|cards)\b/.test(low)){
       hideInfo(); var nb=document.getElementById('newsPanels'); if(nb){nb.innerHTML='';nb.classList.remove('show');}
-      riseHide(); var ap=document.getElementById('appPanel'); if(ap)ap.classList.remove('show');
+      clearEverything();
       speak('Workspace cleared.'); return true;
     }
     if(/\b(how much|storage|hard drive|disk space|space left)\b/.test(low)&&API&&API.systemStats){
@@ -2844,7 +2931,7 @@
       speak('Here is the '+thing+'.'); return true;
     }
     if(/\b(close|hide) (?:the )?(panel|app panel|inside app)\b/.test(low)){
-      var pp=document.getElementById('appPanel'); if(pp)pp.classList.remove('show'); speak('Closed.'); return true;
+      var cp=findPanel(low); closeInsidePanel(cp?cp.key:null); speak('Closed.'); return true;
     }
     return false;
   }

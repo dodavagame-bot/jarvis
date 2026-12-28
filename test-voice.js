@@ -4,7 +4,7 @@ const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.16.0','version');
+ok(pkg.version==='2.17.0','version');
 ok(h.includes('id="kokoroVoiceSelect"')&&h.includes('am_michael')&&h.includes('relaxing normal man'),'voice picker default Michael');
 ok((h.match(/<option value="(am_|bm_)/g)||[]).length===12,'12 man voices');
 ok(h.includes('id="piperVoiceSelect"')&&h.includes('id="voiceSpeedSelect"')&&h.includes('id="btnPiperTest"'),'backup+speed+test');

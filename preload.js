@@ -119,5 +119,6 @@ contextBridge.exposeInMainWorld('jarvis', {
   make3d: kind => ipcRenderer.invoke('jarvis:make-3d', kind),
   onBlenderProgress: cb => ipcRenderer.on('jarvis:blender-progress', (_e, t) => cb(t)),
   listGames: () => ipcRenderer.invoke('jarvis:list-games'),
-  openGame: name => ipcRenderer.invoke('jarvis:open-game', name)
+  openGame: name => ipcRenderer.invoke('jarvis:open-game', name),
+  selfChange: req => ipcRenderer.invoke('jarvis:self-change', req) // v2.17 owner self-change
 });

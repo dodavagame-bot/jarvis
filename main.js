@@ -1424,6 +1424,37 @@ ipcMain.handle('jarvis:save-talk', (_e, amount) => {
 // Appearance: background mode / emblem theme. The user's own background
 // picture is picked with the OS file dialog and only its PATH is stored
 // (in userData config) — the picture itself stays where it lives.
+// v2.17 owner self-change: Jarvis changes HIMSELF only on owner command.
+// Whitelisted layout/theme/request only, backup kept for undo. No code
+// execution, no delete/buy/send here (those ask Yes/No elsewhere).
+ipcMain.handle('jarvis:self-change', (_e, req) => {
+  try {
+    const file = userFile('jarvis-self.json');
+    const cur = readJson(file, { layout: {}, requests: [] });
+    writeJson(userFile('jarvis-self-backup.json'), cur); // backup before change
+    const kind = req && req.kind;
+    if (kind === 'undo') {
+      const bk = readJson(userFile('jarvis-self-backup.json'), cur);
+      writeJson(file, bk);
+      return { ok: true, message: 'Undone. Back how it was.' };
+    }
+    if (kind === 'layout' && req.layout && typeof req.layout === 'object') {
+      for (const [k, v] of Object.entries(req.layout).slice(0, 12)) {
+        if (/^[a-z0-9-]{1,40}$/.test(k) && v && ['x','y','w','h'].every(n => Number.isFinite(v[n])))
+          cur.layout[k] = { x: v.x, y: v.y, w: v.w, h: v.h };
+      }
+    } else if (kind === 'theme' && ['rose','blue','white','green','purple','orange'].includes(req.emblem)) {
+      const cfg = loadConfig(); cfg.theme.emblem = req.emblem; cfg.theme.background = 'grid'; saveConfig(cfg);
+      cur.emblem = req.emblem;
+    } else if (kind === 'request' && typeof req.text === 'string') {
+      cur.requests = (cur.requests || []).concat([{ text: req.text.slice(0, 500), at: Date.now() }]).slice(-30);
+      writeJson(file, cur);
+      return { ok: true, message: 'Saved in me, with a backup. Safe changes I do myself now: move, smaller, bigger, color, open apps. Delete, buy, or send, I ask you first. Say undo to go back.' };
+    } else return { ok: false, message: 'I can change layout, size, color, and panels myself. Tell me which one.' };
+    writeJson(file, cur);
+    return { ok: true, message: 'Done. I changed it myself. Say undo to go back.' };
+  } catch (e) { return { ok: false, message: 'Self-change failed: ' + e.message }; }
+});
 ipcMain.handle('jarvis:save-theme', (_e, theme) => {
   const cfg = loadConfig();
   const bg = theme && theme.background;

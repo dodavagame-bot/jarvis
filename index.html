@@ -406,18 +406,20 @@
   #riseCanvas{position:fixed;inset:0;z-index:5;display:none;pointer-events:none}
   body.riseOn #chatBar{display:none !important}
   #riseCanvas.show{display:block}
-  #appPanel{position:fixed;right:18px;top:54px;width:min(560px,58vw);height:min(640px,78vh);z-index:10;display:none;background:#05070c;border:1px solid rgba(80,180,255,.65);border-radius:10px;box-shadow:0 0 28px rgba(0,140,255,.35);overflow:hidden}
-  #appPanel.show{display:block}
-  #appPanel.vertical{width:min(430px,94vw);height:min(780px,94vh);right:50%;top:18px;transform:translateX(50%);border-radius:18px}
-  #appPanelHead{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;color:#bfe6ff;font-size:12px;letter-spacing:.18em;text-transform:uppercase;border-bottom:1px solid rgba(80,180,255,.35)}
-  #appPanelHead button{background:none;border:1px solid rgba(80,180,255,.6);color:#fff;border-radius:6px;cursor:pointer}
-  #appPanel webview,#appPanel iframe{width:100%;height:calc(100% - 34px);border:0;background:#000}
-  #newsPanels{position:fixed;left:18px;top:90px;z-index:9;display:none;flex-direction:column;gap:10px;width:min(380px,42vw)}
+  /* v2.17 panels: smaller, left-top, WHITE border/grid only (never blue) */
+  #appPanel{display:none !important}
+  .jarvisPanel{position:fixed;z-index:20;background:#000;border:1px solid rgba(255,255,255,.75);border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.15);overflow:hidden}
+  .jarvisPanelHead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;color:#fff;font-size:11px;letter-spacing:.18em;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,.45);cursor:move;background:#000}
+  .jarvisPanelHead button{background:none;border:1px solid rgba(255,255,255,.7);color:#fff;border-radius:6px;cursor:pointer}
+  .jarvisPanel webview,.jarvisPanel iframe{width:100%;height:calc(100% - 31px);border:0;background:#000}
+  #newsPanels{position:fixed;left:18px;bottom:18px;z-index:9;display:none;flex-wrap:wrap;gap:10px;width:min(760px,72vw)}
   #newsPanels.show{display:flex}
-  .newsCard{background:rgba(2,12,24,.72);border:1px solid rgba(80,180,255,.55);border-radius:8px;padding:10px 13px;color:#dff2ff;font-size:13px;line-height:1.45;box-shadow:0 0 18px rgba(0,140,255,.25)}
-  .newsCard b{color:#7fd0ff;letter-spacing:.14em;font-size:11px;text-transform:uppercase}
-  #hlBox{position:fixed;z-index:7;display:none;border:3px solid #ff2d55;border-radius:6px;box-shadow:0 0 18px rgba(255,45,85,.8);pointer-events:none}
-  #hlBox span{position:absolute;top:-24px;left:-3px;background:#ff2d55;color:#fff;font-size:12px;padding:2px 8px;border-radius:4px;white-space:nowrap}
+  .newsCard{background:rgba(0,0,0,.82);border:1px solid rgba(255,255,255,.65);border-radius:8px;padding:10px 13px;color:#fff;font-size:13px;line-height:1.45}
+  .newsCard.wide{width:340px}.newsCard.tall{width:200px;min-height:150px}.newsCard.small{width:180px}
+  .newsCard img{width:28px;height:28px;float:right;border-radius:6px;background:#fff}
+  .newsCard b{color:#fff;letter-spacing:.14em;font-size:11px;text-transform:uppercase}
+  #hlBox{position:fixed;z-index:7;display:none;border:3px solid #fff;border-radius:6px;pointer-events:none}
+  #hlBox span{position:absolute;top:-24px;left:-3px;background:#fff;color:#000;font-size:12px;padding:2px 8px;border-radius:4px;white-space:nowrap}
   /* v2.7 airplane fix: only Brain, Voice pick, Connections visible */
   #voiceProviderSelect,label[for=voiceProviderSelect],#voiceSelect,label[for=voiceSelect],
   #rateRange,label[for=rateRange],#pitchRange,label[for=pitchRange],#btnVoiceTest,

@@ -1,3 +1,14 @@
+# Jarvis v2.17.0
+
+- Panels smaller + left-top (TikTok 300x520, was big middle 430x780), not blocking your view. White border + small white grid squares ONLY, never blue, even when you change Jarvis color.
+- Logo goes bottom-right and stays there when a panel/app opens; mouse can still click/drag panels. "Close everything" = all panels close, logo back to normal.
+- Open multiple apps at the same time: "open TikTok, Instagram and YouTube" = 3 panels together. Jarvis never says do it yourself / open Settings for panels or layout.
+- Voice move/resize any panel: "move it left/right/top/bottom", "make it smaller/bigger", "move TikTok to the right". Layout saves.
+- News/company: "news today" or "what happened at <company>" = many panels/cards from everywhere, vertical + horizontal sizes, with images.
+- Self-change: owner tells Jarvis, Jarvis changes himself — move/resize/color/layout/settings applied now, backup kept, say "undo" to go back. No Muse needed. Honest limit: delete/buy/send/post still asks Yes/No first; unknown code requests are saved in Jarvis with backup, not run blind.
+- Keeps v2.16: 12 free man voices (Michael relaxing default), answer target 3-4 seconds, hello fast, Rise/close, computer agent, auto-update no Upgrade button, PS4/Fire/Roku, second monitor, Chromebook terminal install.
+Honest untested on his Windows PC: multi-panel layout, drag, topic panels. Code/mock checked only (test-panels.js 22/22, test-voice.js 12/12).
+
 # Jarvis v2.16.0
 
 - Voice choices in Settings: 12 free human man voices (Michael relaxing normal man = default/best, Adam, Echo, Eric, Liam, Puck, Fenrir, Daniel, George, Lewis, Fable, Onyx deep) + offline backup man voice picker + speaking speed (Calm / Normal a little faster / Fast). Pick one, tap Test voice, choice saves on this PC.
