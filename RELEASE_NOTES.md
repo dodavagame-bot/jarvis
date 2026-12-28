@@ -1,3 +1,19 @@
+# Jarvis v2.20.0
+
+- FIXED greeting loop: a missing brace made EVERY sentence answer
+  "Good evening, sir. How are you doing today?..." and blocked
+  commands like "open TikTok". That bug is gone.
+- Full greeting once per session only. Say hello again and Jarvis
+  answers short and different ("Hello, sir. I am here."), never the
+  same long greeting again and again.
+- Commands first: "hello, open TikTok" opens TikTok. Actions always
+  win over small talk.
+- Normal varied conversation: brain never greets again mid-talk and
+  never answers a command with a greeting.
+- Kept: realistic relaxing man voice, streaming ears, barge-in,
+  Family QR/ring/map, research panels, games, school, auto-update.
+  Free, no shared API key inside the app.
+
 # Jarvis v2.19.0
 
 - Normal human conversation like Gemini Live: say "hello" and Jarvis

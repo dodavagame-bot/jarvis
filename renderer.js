@@ -3144,18 +3144,24 @@
     return wasActive && streamSpokeAny;
   }
 
-  function localGreeting(text) { // instant, no brain, no network
+  var greetedOnce=false, helloAgainCount=0; // v2.20: full greeting ONCE per session, never a loop
+  function localGreeting(text) { // instant, no brain, no network; exact small talk only
     var t = text.toLowerCase().replace(/[!?.\s]+$/, '');
-    if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t))
-      var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening'; return part+', sir. How are you doing today? What did you do today?';
-    if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up)$/.test(t))
-      return 'I am good, thank you, sir. How are you doing? What did you do today?';
+    if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
+      if (!greetedOnce) { greetedOnce=true;
+        var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+        return part+', sir. How are you doing today?'; }
+      var again=['Hello, sir. I am here.','Hey, sir. What would you like to do?','I am listening, sir.','Hello again, sir.'];
+      return again[(helloAgainCount++)%again.length];
+    }
+    if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up)$/.test(t)) {
+      greetedOnce=true; return 'I am good, thank you, sir. How about you?'; }
     if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
     if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
     if (/^(can you hear me|do you hear me|are you there|you there)( jarvis)?$/.test(t))
       return 'Yes, I hear you. I am here.';
     if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t))
-      return 'Good, I am glad to hear that, sir. What did you do today?';
+      greetedOnce=true; return 'Good, I am glad to hear that, sir.';
     if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)||/\bbad day\b/.test(t))
       return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
     var topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to) (.+)$/);
@@ -3171,12 +3177,16 @@
     var myAsk=++askSeq;
     var text = String(rawText || '').trim();
     if (!text) return;
+    // v2.20 commands/actions FIRST: "hello, open TikTok" opens TikTok.
+    // A leading greeting word is dropped when a real request follows.
+    var leadGreet = text.match(/^(?:hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)(?: jarvis)?[,!. ]+(.+)$/i);
+    if (leadGreet && leadGreet[1].trim().length > 2) text = leadGreet[1].trim();
+    if (riseCommand(text)) { busy = false; greetedOnce = true; return; }
     var greet = localGreeting(text);
-    if (greet) { // hello ALWAYS answers fast, even if something hung
+    if (greet) { // exact small talk only, fast, never blocks a command
       busy = false; streamActive = false; streamQueue = []; streamSpeaking = false;
       speak(greet); return;
     }
-    if (riseCommand(text)) { busy = false; return; }
     if (busy) { busy=false; streamActive=false; streamQueue=[]; } // v2.19 barge-in: new words win
     hideInfo(); // a new question dismisses the previous panel
 

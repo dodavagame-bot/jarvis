@@ -1842,15 +1842,19 @@ ipcMain.handle('jarvis:clear-memory', () => {
 // v2.6.1: a plain greeting always gets an answer, even with no key or
 // a broken connection — and chat errors are plain words, never raw
 // TypeError text on screen.
+let greetedOnceMain=false, helloAgainMain=0; // v2.20 full greeting once per session
 function greetingReply(userText) {
   const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
   if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
-    const h=new Date().getHours(); const part=h<12?'Good morning':h<18?'Good afternoon':'Good evening'; return part+', sir. How are you doing today? What did you do today?';
+    if (!greetedOnceMain) { greetedOnceMain=true;
+      const h=new Date().getHours(); const part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+      return part+', sir. How are you doing today?'; }
+    return ['Hello, sir. I am here.','Hey, sir. What would you like to do?','I am listening, sir.','Hello again, sir.'][(helloAgainMain++)%4];
   }
   if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up|how was your day|how is your day( going)?)$/.test(t)) {
-    return 'I am good, thank you, sir. How are you doing? What did you do today?';
+    greetedOnceMain=true; return 'I am good, thank you, sir. How about you?';
   }
-  if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) return 'Good, I am glad to hear that, sir. What did you do today?';
+  if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) { greetedOnceMain=true; return 'Good, I am glad to hear that, sir.'; }
   if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)) return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
   const topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to|we are not here to talk about that,? (?:let'?s )?talk about) (.+)$/); if(topic) return 'Of course, sir. Let us talk about '+topic[1]+'. Tell me what you are thinking.';
   if (/^(i am|i'm|im) bored$/.test(t)) return 'Let us fix that. Want a game idea, a 3D model, or help with your Jarvis app?';
