@@ -1,3 +1,12 @@
+# Jarvis v2.16.0
+
+- Voice choices in Settings: 12 free human man voices (Michael relaxing normal man = default/best, Adam, Echo, Eric, Liam, Puck, Fenrir, Daniel, George, Lewis, Fable, Onyx deep) + offline backup man voice picker + speaking speed (Calm / Normal a little faster / Fast). Pick one, tap Test voice, choice saves on this PC.
+- Man voice relaxing/normal, not too deep, not girl/robot. No API key, no payment (Nuance-style human voice, free inside Jarvis).
+- Updates must not mess voice: chosen voice/speed persisted + whitelisted, absent/hidden controls can no longer wipe rate/name, Kokoro->Piper->Windows fallback each tried once (no silent loop), test-voice.js regression checks.
+- Faster answer target 3-4 seconds (was 5-6): silence wait 650->450ms, recorder/transcribe handoff cut, brain deadline 2.8->2.1s, shorter answers, talking starts at first clause sooner, voice timeouts cut, Kokoro loads sooner. Speaks a little faster (1.06).
+- Keeps all v2.15: hello fast/no silent hang, headphone mic, slow-water circle + 10 styles, Rise + close it, TikTok box/scroll, Settings closes/logo bottom-right/no white bar, computer agent, auto-update no Upgrade button, PS4/Fire/Roku, second monitor, Chromebook terminal install.
+Honest untested on his Windows PC: real 3-4s, which man voice he likes best. Code/mock checked only.
+
 # Jarvis v2.15.0
 
 - HELLO FIXED: say or type hello, Jarvis answers hello back right away (target under 3 seconds), no brain/network wait. Root causes fixed: voice download no longer blocks speaking, Kokoro failure no longer loops in silence, hung brain/voice/mic auto-reset by watchdog, busy never silently ignores you.

@@ -508,7 +508,7 @@ async function chatLocal(opts, meta) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: ctrl.signal,
-      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 90, keep_alive: '30m' })
+      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 70, keep_alive: '30m' })
     });
   } catch (e) {
     throw new Error('Local brain is not running. Open Settings → Local Brain and download a brain first (Ollama must be installed).');
@@ -561,7 +561,7 @@ async function chatFree(opts, meta) {
     res = await fetch(meta.baseUrl + '/chat/completions', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 90 })
+      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 70 })
     });
   } catch (e) {
     throw new Error('Free brain could not be reached (network/timeout).');

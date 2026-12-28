@@ -69,7 +69,7 @@ function writeJson(file, obj) {
 const DEFAULT_CONFIG = {
   provider: 'free',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
-  voice: { name: '', rate: 0.95, pitch: 0.9, provider: 'piper', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
+  voice: { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' },
   // v2.1: Dodava's direct instruction — "I give him permission for
   // everything." All toggles start ON (still switchable in Settings).
   perms: { control: true, camera: true, apps: true, system: true, devices: true },
@@ -166,9 +166,13 @@ function loadConfig() {
   // v2.6.1: old voice defaults (0.98 / 1.0) sounded bad — move only
   // untouched defaults to the deeper, calmer 0.95 / 0.9. A voice the
   // user picked himself is never changed here.
-  if (out.voice.rate === 0.98 && out.voice.pitch === 1.0) {
-    out.voice.rate = 0.95; out.voice.pitch = 0.9;
+  // v2.16: untouched old defaults -> relaxing normal man, a little
+  // faster. A voice/speed he picked himself is never changed.
+  if ((out.voice.rate === 0.98 && out.voice.pitch === 1.0) ||
+      (out.voice.rate === 0.95 && out.voice.pitch === 0.9)) {
+    out.voice.rate = 1.06; out.voice.pitch = 0.95;
   }
+  if (!['am_michael','am_adam','am_echo','am_eric','am_liam','am_puck','am_fenrir','bm_daniel','bm_george','bm_lewis','bm_fable','am_onyx'].includes(out.voice.kokoroVoice)) out.voice.kokoroVoice='am_michael';
   // v2.6.2: Jarvis has his OWN human voice now (Piper, free forever,
   // no key). Old "builtin" users move to it — first speak asks Yes/No
   // before the one-time download; No = normal voice, no nagging.
@@ -712,8 +716,9 @@ ipcMain.handle('jarvis:save-voice', (_e, voice) => {
   const cfg = loadConfig();
   cfg.voice = {
     name: String((voice && voice.name) || ''),
-    rate: Math.min(1.5, Math.max(0.6, Number(voice && voice.rate) || 0.98)),
-    pitch: Math.min(1.4, Math.max(0.5, Number(voice && voice.pitch) || 1.0)),
+    rate: Math.min(1.5, Math.max(0.6, Number(voice && voice.rate) || 1.06)),
+    pitch: Math.min(1.4, Math.max(0.5, Number(voice && voice.pitch) || 0.95)),
+    kokoroVoice: ['am_michael','am_adam','am_echo','am_eric','am_liam','am_puck','am_fenrir','bm_daniel','bm_george','bm_lewis','bm_fable','am_onyx'].includes(voice && voice.kokoroVoice) ? voice.kokoroVoice : 'am_michael',
     provider: voice && (voice.provider === 'elevenlabs' || voice.provider === 'builtin')
       ? voice.provider : 'piper',
     piperVoice: piper.voiceById(voice && voice.piperVoice).id,
@@ -1827,7 +1832,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     const greet = greetingReply(text);
     if (greet) return { text: greet };
     const mem0 = loadMemory();
-    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-4);
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-2);
     // v2.8 brain chain — never a dead end, no key needed:
     // chosen brain (if it has a key) -> other saved-key brains ->
     // small fast local brain if downloaded -> built-in free brain.
@@ -1854,12 +1859,12 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     let result=null,lastErr=null;
     if (keyAttempts.length) {
       for (const id of keyAttempts.slice(0,2)) {
-        try { result=await runOne(id,'',3200); break; } catch(e){ lastErr=e; }
+        try { result=await runOne(id,'',2400); break; } catch(e){ lastErr=e; }
       }
-      if(!result){ try{ result=await runOne('free','openai-fast',2800);}catch(e){lastErr=e;} }
+      if(!result){ try{ result=await runOne('free','openai-fast',2100);}catch(e){lastErr=e;} }
     } else {
-      const racers=[runOne('free','openai-fast',2800)];
-      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,2800));
+      const racers=[runOne('free','openai-fast',2100)];
+      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,2100));
       try { result=await Promise.any(racers); } catch(e){ lastErr=e; }
     }
     if (result && result.needCamera) {

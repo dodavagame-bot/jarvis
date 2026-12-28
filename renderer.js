@@ -76,7 +76,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 0.95, pitch: 0.9, provider: 'piper', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
+  var voiceCfg = { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -812,7 +812,7 @@
     var stopped = new Promise(function (res) {
       var done = false; var fin = function () { if (!done) { done = true; res(); } };
       try { rec.onstop = fin; } catch (e) {}
-      setTimeout(fin, 700);
+      setTimeout(fin, 350);
       try { if (rec.state !== 'inactive') rec.stop(); else fin(); } catch (e) { fin(); }
     });
     if (discard || !heardSpeech) {
@@ -850,7 +850,7 @@
         if (micTestMode) micTestHeard('');
         else if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 400);
       });
-    }, 60); });
+    }, 20); });
   }
   function vadStartSegment() {
     if (vadRecorder || vadBusy || !micStream || !whisperReady) return;
@@ -871,11 +871,11 @@
         var now = Date.now();
         if (lvl > 0.075) vadSpeechAt = now;
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
-        if (vadSpeechAt && silentFor > 650) vadStopSegment(false);
+        if (vadSpeechAt && silentFor > 450) vadStopSegment(false);
         else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true);
         else if (now - vadStartedAt > 30000) vadStopSegment(false);
         else if (!micTestMode && (speaking || busy) && !vadSpeechAt) vadStopSegment(true);
-      }, 120);
+      }, 80);
     } catch (e) {
       vadRecorder = null;
       showListen('Recording problem — type instead, or Test mic in Settings', 6000);
@@ -1045,7 +1045,7 @@
       var code="import {KokoroTTS} from 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';"
         +"let tts=null;self.onmessage=async e=>{const d=e.data;"
         +"try{if(d.type==='load'){tts=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});self.postMessage({type:'ready'});}"
-        +"else if(d.type==='say'){const a=await tts.generate(d.text,{voice:'am_michael',speed:1.02});"
+        +"else if(d.type==='say'){const a=await tts.generate(d.text,{voice:d.voice||'am_michael',speed:d.speed||1.06});"
         +"const audio=a.audio,rate=a.sampling_rate||24000;self.postMessage({type:'audio',id:d.id,audio:audio,rate:rate},[audio.buffer]);}}"
         +"catch(err){self.postMessage({type:'error',id:d.id,message:String(err&&err.message||err)});}};";
       kokoroWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});
@@ -1059,17 +1059,17 @@
       kokoroWorker.postMessage({type:'load'});
     }catch(e){kokoroLoading=false;/* Piper stays */}
   }
-  setTimeout(loadKokoro, 3000);
+  setTimeout(loadKokoro, 800);
   function kokoroSpeak(clean){
-    var key=clean.toLowerCase();
+    var kv=voiceCfg.kokoroVoice||'am_michael'; var ks=Math.min(1.2,Math.max(0.9,voiceCfg.rate||1.06)); var key=kv+'|'+ks+'|'+clean.toLowerCase();
     if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
     if(!kokoroWorker||!kokoroReady) return Promise.reject(new Error('not ready'));
     kokoroBusy=true;
     var chunk=clean.length>110?clean.slice(0,110):clean;
     var id=++kokoroSeq;
     return Promise.race([
-      new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk});}),
-      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},clean.length<60?1000:1700);})
+      new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk,voice:kv,speed:ks});}),
+      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},clean.length<60?800:1300);})
     ]).then(function(b){kokoroBusy=false;if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b;return b;},
       function(e){kokoroBusy=false;throw e;});
   }
@@ -1140,7 +1140,7 @@
     if (ttsFn) {
       tried.piper = true;
       window.jarvisState.set('thinking');
-      var ttsTimeout = clean.length < 60 ? 1600 : 2800;
+      var ttsTimeout = clean.length < 60 ? 1100 : 1900;
       Promise.race([ttsFn(clean), new Promise(function (res) {
         setTimeout(function () { res(null); }, ttsTimeout);
       })]).then(function (res) {
@@ -1162,7 +1162,7 @@
         chunks.forEach(function (chunk, idx) {
           var u = new SpeechSynthesisUtterance(chunk);
           if (v) u.voice = v;
-          u.rate = voiceCfg.rate || 0.95;
+          u.rate = voiceCfg.rate || 1.06;
           u.pitch = voiceCfg.pitch == null ? 0.9 : voiceCfg.pitch;
           if (idx === 0) u.onstart = function () {
             started = true;
@@ -2875,7 +2875,7 @@
   function streamFeed(fullText) {
     if (!streamActive) return;
     var rest = String(fullText || '').slice(streamSpoken.length);
-    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>38 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
+    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>24 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
     if (m && m[0].trim().length > 2) {
       streamSpoken += m[0];
       streamQueue.push(m[0].trim()); streamSpokeAny = true;
@@ -3825,9 +3825,10 @@
     currentProvider = s.provider || 'free';
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
-      rate: (s.voice && s.voice.rate) || 0.98,
-      pitch: (s.voice && s.voice.pitch == null ? 0.9 : s.voice.pitch),
+      rate: (s.voice && s.voice.rate) || 1.06,
+      pitch: (s.voice && s.voice.pitch == null ? 0.95 : s.voice.pitch),
       provider: (s.voice && s.voice.provider) || 'piper',
+      kokoroVoice: (s.voice && s.voice.kokoroVoice) || 'am_michael',
       piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
       piperDeclined: !!(s.voice && s.voice.piperDeclined),
       elevenVoiceId: (s.voice && s.voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB'
@@ -3851,6 +3852,10 @@
         pRes.className = 'miniResult ' + (s.piper.installed ? 'ok' : '');
       }
     }
+    var kSel = document.getElementById('kokoroVoiceSelect');
+    if (kSel) kSel.value = voiceCfg.kokoroVoice;
+    var spSel = document.getElementById('voiceSpeedSelect');
+    if (spSel) spSel.value = voiceCfg.rate<1.02?'0.98':(voiceCfg.rate>1.10?'1.15':'1.06');
     var vpSel = document.getElementById('voiceProviderSelect');
     if (vpSel) vpSel.value = voiceCfg.provider;
     var evSel = document.getElementById('elevenVoiceSelect');
@@ -4346,19 +4351,22 @@
 
 
   function previewVoice() {
-    // speak() cancels any prior speech first, and uses voiceCfg
-    // (selected voice + rate + pitch) — exactly what he will hear.
-    speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice.');
+    if (!kokoroReady) { loadKokoro(); var r=document.getElementById('piperResult');
+      if (r) r.textContent='Best man voice is loading in background — backup voice speaks now, tap Test voice again in a minute for the best voice.'; }
+    speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice. Relaxing and normal.');
   }
   function collectVoiceFromUi() {
     var vp = document.getElementById('voiceProviderSelect');
     var ev = document.getElementById('elevenVoiceSelect');
     var pv = document.getElementById('piperVoiceSelect');
+    var kvSel = document.getElementById('kokoroVoiceSelect');
+    var spSel2 = document.getElementById('voiceSpeedSelect');
     return {
-      name: voiceSelect ? voiceSelect.value : (voiceCfg.name||''),
-      rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95,
-      pitch: pitchRange ? (parseFloat(pitchRange.value)||0.9) : 0.9,
+      name: (voiceSelect && voiceSelect.value) ? voiceSelect.value : (voiceCfg.name||''),
+      rate: spSel2 ? (parseFloat(spSel2.value)||1.06) : (voiceCfg.rate||1.06),
+      pitch: pitchRange ? (parseFloat(pitchRange.value)||0.95) : (voiceCfg.pitch==null?0.95:voiceCfg.pitch),
       provider: vp ? vp.value : (voiceCfg.provider || 'piper'),
+      kokoroVoice: kvSel ? kvSel.value : (voiceCfg.kokoroVoice || 'am_michael'),
       piperVoice: pv ? pv.value : (voiceCfg.piperVoice || 'ryan'),
       piperDeclined: !!voiceCfg.piperDeclined,
       elevenVoiceId: ev ? ev.value : (voiceCfg.elevenVoiceId || 'pNInz6obpgDQGcFmaJgB')
@@ -4414,10 +4422,14 @@
         if (st && result) {
           result.textContent = st.message;
           result.className = 'miniResult ' + (st.installed ? 'ok' : '');
-          if (st.installed) previewVoice();
+          /* backup only: Test voice hears main man voice */
         }
       }).catch(function () {});
     }
+  });
+  ['kokoroVoiceSelect','voiceSpeedSelect'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el) el.addEventListener('change',function(){ saveVoiceFromUi(); previewVoice(); });
   });
   var _sa=document.getElementById('speakAlertsToggle'); if(_sa) _sa.addEventListener('change', function (e) {
     speakAlerts = !!e.target.checked;

@@ -514,7 +514,30 @@
 
     <h2>Voice</h2>
     <div class="voiceBox">
-      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)"><strong>Natural man voice, free, automatic.</strong> It downloads by itself in the background. Nothing to pick.</div>
+      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)"><strong>Real human man voice, free, no key.</strong> Relaxing and normal, not too deep. Pick one and tap Test voice.</div>
+      <label for="kokoroVoiceSelect">Man voice</label>
+      <select id="kokoroVoiceSelect">
+        <option value="am_michael">Michael — relaxing normal man (best)</option>
+        <option value="am_adam">Adam — warm man</option>
+        <option value="am_echo">Echo — clear man</option>
+        <option value="am_eric">Eric — friendly man</option>
+        <option value="am_liam">Liam — young man</option>
+        <option value="am_puck">Puck — bright man</option>
+        <option value="am_fenrir">Fenrir — strong man</option>
+        <option value="bm_daniel">Daniel — calm British man</option>
+        <option value="bm_george">George — warm British man</option>
+        <option value="bm_lewis">Lewis — clear British man</option>
+        <option value="bm_fable">Fable — British story man</option>
+        <option value="am_onyx">Onyx — deep man</option>
+      </select>
+      <label for="voiceSpeedSelect">Speaking speed</label>
+      <select id="voiceSpeedSelect">
+        <option value="0.98">Calm</option>
+        <option value="1.06" selected>Normal, a little faster (best)</option>
+        <option value="1.15">Fast</option>
+      </select>
+      <label for="piperVoiceSelect">Backup man voice (offline)</label>
+      <select id="piperVoiceSelect"></select>
       <div class="btnRow"><button id="btnPiperTest" type="button" class="jbtn primary">Test voice</button></div>
       <label for="vibSelect">Circle vibration</label>
       <select id="vibSelect">
