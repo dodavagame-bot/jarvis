@@ -262,8 +262,8 @@
 
   /* ---------- settings panel ---------- */
   #settings {
-    position: fixed; top: 0; right: 0; height: 100%; width: 372px;
-    max-width: 92vw; z-index: 20;
+    position: fixed; top: 0; right: 0; height: 100%; width: 384px;
+    max-width: 96vw; z-index: 28;
     background: rgba(8,5,9,.96);
     border-left: 1px solid rgba(var(--acc),.35);
     box-shadow: -18px 0 50px rgba(0,0,0,.7);
@@ -287,13 +287,13 @@
     padding-bottom: 6px;
   }
   #settings label { display: block; font-size: 12.5px; color: rgba(255,255,255,.65); margin: 10px 0 5px; }
-  #settings input[type="password"], #settings input[type="text"], #settings select {
+  #settings input[type="text"], #settings select {
     width: 100%; box-sizing: border-box;
     background: rgba(255,255,255,.06); color: #fff;
     border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
     padding: 8px 10px; font-size: 13.5px; outline: none; font-family: inherit;
   }
-  #settings input[type="password"]:focus, #settings input[type="text"]:focus, #settings select:focus { border-color: rgba(var(--acc),.8); }
+  #settings input[type="text"]:focus, #settings select:focus { border-color: rgba(var(--acc),.8); }
   #settings select option { background: #14101a; }
   .btnRow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .btnRow .jbtn { opacity: 1; }
@@ -321,7 +321,7 @@
   .switch input:checked + .slider:before { transform: translateX(19px); background: #fff; }
   input[type="range"] { width: 100%; accent-color: rgb(var(--acc)); }
   /* v2.4.2 fix: header sticks to the top while Settings scrolls, so
-     the X is always visible and clickable (before, it scrolled away
+     Done is always visible and clickable (before, it scrolled away
      with the page and Settings could not be closed). */
   #settingsHead {
     position: sticky; top: 0; z-index: 50;
@@ -342,24 +342,6 @@
   }
   #settingsClose{width:auto;padding:0 13px;font-size:14px}
   #settingsClose:hover { color: #fff; }
-  /* v2.22: big Update button at the very top of Settings, seen at once */
-  #updateBox { margin: 2px 0 8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  #updateVersion { font-size: 13.5px; color: rgba(255,255,255,.85); margin-bottom: 8px; }
-  #btnUpdate {
-    display: inline-block; box-sizing: border-box;
-    padding: 7px 14px; font-size: 14px; width:auto; font-weight: 700;
-    font-family: inherit; color: #fff; cursor: pointer;
-    background: rgba(var(--acc),.55);
-    border: 2px solid rgb(var(--acc)); border-radius: 12px;
-    pointer-events: auto; -webkit-app-region: no-drag;
-  }
-  #btnUpdate:hover:not(:disabled) { background: rgba(var(--acc),.75); }
-  #btnUpdate:disabled { opacity: .65; cursor: wait; }
-  #updateStatus { font-size: 13px; line-height: 1.5; margin-top: 8px;
-    color: rgba(255,255,255,.8); min-height: 18px; }
-  /* v2.4: no visible white scrollbar anywhere — scrolling still works */
-  * { scrollbar-width: none; -ms-overflow-style: none; }
-  *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
   #listenStatus { position: fixed; left: 50%; top: 54px; transform: translateX(-50%); font-size: 12px; letter-spacing:.08em; color: rgba(255,255,255,.75); background: rgba(0,0,0,.45); border:1px solid rgba(var(--acc),.35); border-radius:99px; padding:4px 12px; opacity:0; transition:opacity .3s; pointer-events:none; z-index:9; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
   #listenStatus.show { opacity: 1; }
   body.mini #listenStatus, body.icon #listenStatus { position: fixed; left: 50%; top: 54px; transform: translateX(-50%); font-size: 12px; letter-spacing:.08em; color: rgba(255,255,255,.75); background: rgba(0,0,0,.45); border:1px solid rgba(var(--acc),.35); border-radius:99px; padding:4px 12px; opacity:0; transition:opacity .3s; pointer-events:none; z-index:9; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
@@ -367,7 +349,6 @@
     overflow: hidden; margin-top: 10px; }
   #micLevelBar { height: 100%; width: 0%; border-radius: 999px;
     background: linear-gradient(90deg, #7be495, rgb(var(--acc))); transition: width .08s linear; }
-  .voiceBox { border:1px solid rgba(var(--acc),.55); border-radius:10px; padding:12px 14px; margin:10px 0; background:rgba(var(--acc),.06); }
   .hint { font-size: 11.5px; color: rgba(255,255,255,.40); line-height: 1.5; margin-top: 8px; }
   .connRow {
     display: flex; align-items: center; justify-content: space-between;
@@ -435,7 +416,6 @@
   .newsCard .bars i{flex:1;background:#fff;display:block}
   .newsCard .bigImg{width:100%;height:150px;object-fit:cover;float:none;margin-top:8px}
   .newsCard.zoomed{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,88vw);z-index:60;font-size:17px}
-  #familyQr{background:#fff;padding:10px;border-radius:10px;width:230px;height:230px}
   .jarvisPanel webview,.jarvisPanel iframe{width:100%;height:calc(100% - 31px);border:0;background:#000}
   #newsPanels{position:fixed;left:18px;bottom:18px;z-index:9;display:none;flex-wrap:wrap;gap:10px;width:min(760px,72vw)}
   #newsPanels.show{display:flex}
@@ -445,10 +425,6 @@
   .newsCard b{color:#fff;letter-spacing:.14em;font-size:11px;text-transform:uppercase}
   #hlBox{position:fixed;z-index:7;display:none;border:3px solid #fff;border-radius:6px;pointer-events:none}
   #hlBox span{position:absolute;top:-24px;left:-3px;background:#fff;color:#000;font-size:12px;padding:2px 8px;border-radius:4px;white-space:nowrap}
-  /* v2.7 airplane fix: only Brain, Voice pick, Connections visible */
-  #voiceProviderSelect,label[for=voiceProviderSelect],#voiceSelect,label[for=voiceSelect],
-  #rateRange,label[for=rateRange],#pitchRange,label[for=pitchRange],
-  #btnVoiceTest{display:none !important}
   #settings details .toggleRow{display:flex}
   #listenStatus,#actionLog{display:none!important}
   #newsPanels{bottom:auto;align-items:flex-start;width:min(1030px,calc(100vw - 36px));z-index:24;pointer-events:none}
@@ -466,12 +442,53 @@
   .score i{display:block;background:#fff;height:7px}
   .jarvisPanel{border-radius:5px}
   #settings .moreSettings .hint{line-height:1.5}
-  #familyQr{image-rendering:pixelated}
   @media(max-width:660px){#newsPanels.research.show{gap:5px}.newsCard{padding:6px}.score{grid-template-columns:1em 1fr 2em;gap:3px}}
   #micSelect,label[for=micSelect],#btnMicRefresh,#btnWhisperInstall{display:none !important}
   .connBtns button[data-reconnect]{display:none !important}
   #settings .hint{font-size:11px}
-  </style>
+  
+  /* Keep common tasks within reach. The other controls expand by topic. */
+  #settings {background:#0e0d11; border-color:#302d34; scrollbar-width:thin; overscroll-behavior:contain}
+  #settingsHead {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;background:#0e0d11}
+  #settingsHead h1 {margin:0;color:#fff;letter-spacing:.01em;text-transform:none;font-size:20px}
+  #settingsHead #settingsClose {position:static;height:32px;font-size:13px;background:rgba(var(--acc),.13);border-color:rgba(var(--acc),.35)}
+  #settingsBody {padding:4px 20px 18px}
+  #settings [hidden]{display:none!important}
+  #settings :focus-visible {outline:2px solid #ff8099;outline-offset:2px}
+  #settings .hint,#settings .miniResult {color:#b6b3bc;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+  #settings .miniResult.ok{color:#86e1ba}
+  #settings .miniResult.bad{color:#ff9dac}
+  #settings button:disabled {cursor:wait;opacity:.65}
+  #settings .quick {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0}
+  #settings .quick label,#settings .quick strong {margin:0;color:#f7f6fa;font-weight:500;font-size:14px}
+  #settings #vibSelect {width:49%;font-size:13px}
+  #settings .micBarWrap{height:6px;margin:0;flex:1}
+  #settings .jbtn {border-color:#47434d;background:#201f25;opacity:1;padding:6px 11px;font-size:12px;min-height:30px}
+  #settings .jbtn:hover{border-color:#ff768e;color:white}
+  #settings .jbtn.primary {background:#ff4269;color:#12090c;border-color:transparent;font-weight:600}
+  #micResult{margin-top:0}
+  #familyArea {margin:10px 0 14px;border:1px solid #39363f;background:#19181d;padding:0 14px 12px;border-radius:12px}
+  #familyArea .btnRow {margin:0;gap:6px}
+  #familyQr {margin:0 auto;max-width:100%}
+  #familyQr svg {display:block;max-width:100%;height:auto;margin:auto;border-radius:5px}
+  #familyStatus {margin-top:8px;text-align:center}
+  #familyList {font-size:13px;line-height:1.45}
+  #familyList .phone {border-top:1px solid #3a3940;padding-top:9px;margin-top:9px;overflow-wrap:anywhere}
+  #familyList button {margin:5px 6px 0 0}
+  #familyArea details {font-size:12px;line-height:1.5;margin-top:6px;color:#b6b3bc}
+  #familyArea summary {cursor:pointer}
+  #familyUrl {user-select:text;overflow-wrap:anywhere;color:#fff}
+  #settings details.moreSettings {padding:4px 0;border:none;border-radius:0;margin:0;border-top:1px solid #333039}
+  #settings details.moreSettings>summary {font-size:14px;padding:10px 0;letter-spacing:0;color:#e8e6ec}
+  #settings details.moreSettings>summary::marker{color:#ff7290;font-size:11px}
+  #settings details.moreSettings[open]{padding-bottom:14px}
+  #settings #btnUpdate{margin-left:auto;font-size:11.5px;line-height:16px;padding:3px 9px;min-height:24px;white-space:nowrap}
+  #updateStatus{margin:0;flex:1}
+  #settings .software {border-top:1px solid #333039;margin-top:8px;padding-top:12px}
+  #settings .connRow {flex-wrap:wrap;gap:4px}
+  #settings .connBtns {flex-wrap:wrap}
+  @media (max-width:360px) {#settingsBody{padding-inline:12px} #settings .quick{flex-wrap:wrap}}
+</style>
 </head>
 <body>
   <img id="bgImg" alt="">
@@ -547,90 +564,56 @@
   </div>
 
   <!-- ======================= SETTINGS ======================= -->
-  <div id="settings">
+  <div id="settings" role="region" aria-label="Jarvis settings" inert>
     <div id="settingsHead">
+      <h1>Settings</h1>
+      <button class="jbtn" id="btnUpdate" type="button" title="Check for an update">Update</button>
       <button id="settingsClose" type="button" title="Close settings">Done</button>
-      <h1>Jarvis</h1>
-      <div class="sub">Update, circle, mic and family. Everything else is under More.</div>
-      <div id="updateBox">
-        <div id="updateVersion">You have Jarvis v2.23.0</div>
-        <button id="btnUpdate" type="button">Update Jarvis</button>
-        <div id="updateStatus">Tap Update to check for a new Jarvis. Jarvis also checks by himself when he opens.</div>
-      </div>
     </div>
     <div id="settingsBody">
-    <div class="hint">Free chat uses an online service unless you choose a local model by voice. No API key needed.</div>
-
-
-    <h2>Circle</h2>
-    <div class="voiceBox">
+      <div class="miniResult" id="updateStatus" role="status" hidden></div>
+      <div class="quick">
       <label for="vibSelect">Circle vibration</label>
       <select id="vibSelect">
-        <option value="water">Slow water speaker (default)</option>
+        <option value="water">Slow water</option>
         <option value="calm">Calm slow</option>
         <option value="ripple">Soft ripple</option>
         <option value="wave">Ocean wave</option>
         <option value="orbit">Slow orbit rings</option>
         <option value="breath">Breathing</option>
-        <option value="speaker">Speaker boop</option>
+        <option value="speaker">Speaker</option>
         <option value="echo">Echo rings</option>
         <option value="gentle">Gentle pulse</option>
         <option value="still">Almost still</option>
       </select>
-      <div class="hint">Voice is automatic: one relaxing man voice. Nothing to pick.</div>
-    </div>
-    <h2>Microphone — Jarvis ears</h2>
-    <div class="voiceBox">
-      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)">Jarvis finds your <strong>headphone microphone</strong> by himself and listening downloads by itself. Just talk. Test mic is only if something sounds wrong.</div>
-      <div class="btnRow"><button id="btnMicTest" type="button" class="jbtn primary">Test mic</button></div>
-      <div class="micBarWrap"><div id="micLevelBar"></div></div>
-      <div class="miniResult" id="micResult">Not tested yet.</div>
-      <div class="hint" id="micHint">If Windows blocks the mic: Windows Settings → Privacy &amp; security → Microphone → turn ON “Microphone access” and “Let desktop apps access your microphone”, then tap Test mic again.</div>
-    </div>
-
-
-    <details class="moreSettings"><summary>More: names &amp; look</summary>
-    <h2>Names &amp; Personality</h2>
-    <label for="userTitleInput">Jarvis calls you</label>
-    <input id="userTitleInput" type="text" placeholder="Sir" autocomplete="off" spellcheck="false">
-    <label for="assistantNameInput">You call Jarvis (this becomes the name on screen)</label>
-    <input id="assistantNameInput" type="text" placeholder="Jarvis" autocomplete="off" spellcheck="false">
-    <label for="talkSelect">Talk amount</label>
-    <select id="talkSelect">
-      <option value="calm">Calm — short answers</option>
-      <option value="normal">Normal — fuller answers</option>
-    </select>
-    <div class="btnRow">
-      <button id="btnSaveNames" type="button" class="jbtn primary">Save names</button>
-    </div>
-
-    <h2>Appearance</h2>
-    <label for="bgSelect">Background behind Jarvis</label>
-    <select id="bgSelect">
-      <option value="grid">Black + faint grid (default)</option>
-      <option value="plain">Plain black</option>
-      <option value="blue">Blue HUD</option>
-      <option value="image">My own picture</option>
-    </select>
-    <div class="btnRow">
-      <button id="btnPickBg" type="button" class="jbtn">Choose a picture…</button>
-    </div>
-    <div class="hint" id="bgImageName">No picture chosen yet.</div>
-    <label for="emblemSelect">Emblem &amp; logo color</label>
-    <select id="emblemSelect">
-      <option value="rose">Red pink (default)</option>
-      <option value="blue">Blue</option>
-      <option value="white">White</option>
-      <option value="green">Green</option>
-      <option value="purple">Purple</option>
-      <option value="orange">Orange</option>
-    </select>
-    <div class="hint">Your red-pink setup stays the default — this is for anyone
-      who wants their Jarvis to look different.</div>
-
-    </details>
-
-    <details class="moreSettings"><summary>Connections</summary>
+      </div>
+      <div class="quick">
+        <label for="permAutoListen">Listen automatically</label>
+        <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
+      </div>
+      <div class="quick">
+        <button id="btnMicTest" type="button" class="jbtn primary">Test microphone</button>
+        <div class="micBarWrap" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="micMeter"><div id="micLevelBar"></div></div>
+      </div>
+      <div class="miniResult" id="micResult" role="status">Headset microphones are selected automatically.</div>
+      <section id="familyArea" aria-label="Family">
+        <div class="quick">
+          <strong>Family</strong>
+          <div class="btnRow">
+            <button id="btnFamilyRefresh" type="button" class="jbtn">Refresh</button>
+            <button id="btnFamilyQr" type="button" class="jbtn">New QR</button>
+          </div>
+        </div>
+        <div id="familyQr" hidden></div>
+        <div class="miniResult" id="familyStatus" role="status">Preparing pairing code…</div>
+        <div class="hint">Scan on the same trusted Wi-Fi. Each person agrees on their phone. Keep the page open for ringing and location. GPS may be blocked over HTTP.</div>
+        <details><summary>Pairing link and commands</summary>
+          <div id="familyUrl"></div>
+          Say “track Mom”, “track Dad” or “ring Mom phone”. Maps open with Google Maps. New QR expires the old link and keeps saved phones.
+        </details>
+        <div id="familyList"></div>
+      </section>
+    <details class="moreSettings"><summary>Apps &amp; accounts</summary>
     <div class="connRow"><span class="cName">Instagram<span class="cStatus" data-conn-status="instagram"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="instagram">Connect</button><button type="button" class="jbtn" data-reconnect="instagram" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="instagram" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
     <div class="connRow"><span class="cName">TikTok<span class="cStatus" data-conn-status="tiktok"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="tiktok">Connect</button><button type="button" class="jbtn" data-reconnect="tiktok" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="tiktok" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
     <div class="connRow"><span class="cName">YouTube<span class="cStatus" data-conn-status="youtube"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="youtube">Connect</button><button type="button" class="jbtn" data-reconnect="youtube" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="youtube" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
@@ -646,82 +629,23 @@
     <div class="connRow"><span class="cName">Twitch<span class="cStatus" data-conn-status="twitch"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="twitch">Connect</button><button type="button" class="jbtn" data-reconnect="twitch" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="twitch" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
     <div class="connRow"><span class="cName">GitHub<span class="cStatus" data-conn-status="github"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="github">Connect</button><button type="button" class="jbtn" data-reconnect="github" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="github" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
     <div class="connRow"><span class="cName">Amazon<span class="cStatus" data-conn-status="amazon"></span></span><span class="connBtns"><button type="button" class="jbtn" data-connect="amazon">Connect</button><button type="button" class="jbtn" data-reconnect="amazon" hidden>Reconnect / switch account</button><button type="button" class="jbtn" data-signedin="amazon" title="Use this if you already signed in but the button still says Connect">I signed in ✓</button></span></div>
-    <div class="hint">Connect opens the real login page inside Jarvis —
-      you sign in yourself (Jarvis never sees your password). When you
-      are signed in, the button changes to Disconnect, and Reconnect /
-      switch account lets you change to a different email or username.
-      Your sign-in stays in Jarvis on this PC only. Say "open Instagram"
-      or "open Gmail" and it opens here, already signed in. Heads-up:
-      message alerts in the background are not part of this — the apps
-      only allow that through their own developer systems. If you
-      signed in but a button still says Connect, tap
-      <strong>"I signed in ✓"</strong> next to it and Jarvis will mark
-      it Connected (Disconnect still signs you out for real).</div></details>
-
-
-    <h2>Family — track phones (only if they agree)</h2>
-    <div class="voiceBox">
-      <div class="hint">On trusted home Wi-Fi, scan and agree on each phone. Say “track Mom”, “track Dad” or “ring Mom phone”. The phone page must stay open. GPS may require HTTPS, so check-in without GPS is available. A new QR keeps saved phones. Maps use Google Maps.</div>
-      <canvas id="familyQr" width="230" height="230"></canvas>
-      <div class="hint" id="familyUrl">Loading QR…</div>
-      <div class="btnRow"><button id="btnFamilyQr" type="button" class="jbtn">New QR code</button><button id="btnFamilyRefresh" type="button" class="jbtn">Refresh family list</button></div>
-      <div id="familyList" style="font-size:13px;color:rgba(255,255,255,.85);margin-top:8px">No family phones saved yet.</div>
-    </div>
-
-    <details class="moreSettings"><summary>More settings (tap to open)</summary>
-    <h2>Call Me Free</h2>
-    <div class="hint">Say <strong>"call me"</strong> and Jarvis rings your
-      other Jarvis (on your phone or second PC) free — ring sound plus
-      his voice. Put that Jarvis's Friends Talk username here. Both
-      Jarvis must have each other added in Friends Talk.</div>
-    <label for="callUsernameInput">Username of Jarvis on my phone / other PC (for Call me). Leave empty if you have only one Jarvis.</label>
-    <input id="callUsernameInput" type="text" placeholder="e.g. jarvis-abc123" autocomplete="off" spellcheck="false">
-    <div class="btnRow">
-      <button id="btnSaveCallUsername" type="button" class="jbtn primary">Save call username</button>
-      <button id="btnCallMe" type="button" class="jbtn">Call me</button>
-    </div>
-    <label for="jarvisPhoneInput">My phone number (for WhatsApp / Telegram calls)</label>
-    <input id="jarvisPhoneInput" type="text" placeholder="e.g. 813-555-0123" autocomplete="off" spellcheck="false">
-    <div class="btnRow">
-      <button id="btnSavePhone" type="button" class="jbtn primary">Save number</button>
-      <button id="btnCallWhatsApp" type="button" class="jbtn">Call on WhatsApp</button>
-      <button id="btnCallTelegram" type="button" class="jbtn">Call on Telegram</button>
-    </div>
-    <div class="miniResult" id="phoneResult"></div>
-    <div class="hint">WhatsApp/Telegram: connect them above first. Jarvis
-      opens your chat ready — you tap the call button (the apps do not
-      let Jarvis press call himself). Small honest note: a real phone
-      number for Jarvis still costs money every month; there is no
-      free real number, so "call me" uses the free Jarvis ring above.</div>
-
-    <h2>Friends Talk</h2>
-    <label for="friendUsernameInput">Your username (only share it with friends)</label>
-    <input id="friendUsernameInput" type="text" placeholder="your-name-123abc" autocomplete="off" spellcheck="false">
-    <div class="btnRow">
-      <button id="btnSaveUsername" type="button" class="jbtn primary">Save username</button>
-    </div>
-    <label for="friendAddInput">Add a friend by their username</label>
-    <input id="friendAddInput" type="text" placeholder="friend username" autocomplete="off" spellcheck="false">
-    <div class="btnRow">
-      <button id="btnAddFriend" type="button" class="jbtn primary">Add friend</button>
-    </div>
-    <div id="friendsList" style="font-size:13px;color:rgba(255,255,255,.75);margin-top:8px">No friends added yet.</div>
-    <div class="miniResult" id="friendsResult"></div>
-    <div class="hint">Every Jarvis gets its own username. Add your brother or
-      friends, they add you back, then say "tell my brother hey" and their
-      Jarvis says it out loud. Messages go through a free public relay, so
-      only share your username with people you trust. Jarvis only accepts
-      messages from usernames in your friends list.</div>
-
-    <h2>Talk &amp; Look</h2>
+    <div class="hint">Sign in on the service’s own page. If it still says Connect, click “I signed in”. Disconnect signs out on this PC.</div>
+    </details>
+    <details class="moreSettings"><summary>Devices</summary>
+    <details class="moreSettings"><summary>Displays &amp; camera</summary>
+    <h2>Second Monitor</h2>
     <div class="toggleRow">
       <div>
-        <div class="tText">Listen automatically</div>
-        <div class="tDesc">Microphone turns on by itself when Jarvis opens, so you can just talk. The camera never streams in the background — say "open camera" and it opens right away.</div>
+        <div class="tText">Allow second screen</div>
+        <div class="tDesc">Say “open second screen” or “put a jet on my second monitor”. Refresh opens it on the second monitor.</div>
       </div>
-      <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
+      <label class="switch"><input type="checkbox" id="secondMonitorToggle" checked><span class="slider"></span></label>
     </div>
-    <div class="hint" id="listenHint">With Auto listen on, you can interrupt a reply by speaking. Test your microphone here if needed.</div>
+    <div class="miniResult" id="displaysInfo">Checking monitors…</div>
+    <div class="btnRow">
+      <button id="btnDisplaysRefresh" type="button" class="jbtn">Refresh monitors</button>
+    </div>
+
     <label for="cameraSelect">Camera Jarvis looks through</label>
     <select id="cameraSelect">
       <option value="">Default camera</option>
@@ -732,15 +656,31 @@
     <div class="hint" id="cameraHint">Pick which camera Jarvis uses when you
       say "open camera". If you plug in a new camera, tap Refresh.</div>
 
+    </details>
+    <details class="moreSettings"><summary>Wi-Fi, Roku &amp; consoles</summary>
+    <h2>Wi-Fi &amp; Roku</h2>
+    <div class="hint">Scan finds the devices on <strong>your own</strong>
+      Wi-Fi — Roku, TVs, phones, PCs, router. It only looks; it never
+      reads or guesses passwords or keys. If a Roku is found, Jarvis
+      saves it and you can say “open YouTube on Roku” or “pause Roku”.</div>
+    <div class="btnRow">
+      <button id="btnScanWifi" type="button" class="jbtn primary">Scan my Wi-Fi</button>
+      <button id="btnRouter2" type="button" class="jbtn">Open router page</button>
+    </div>
+    <div class="miniResult" id="scanResult"></div>
+    <div id="deviceList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
+    <label>Roku remote</label>
+    <div class="btnRow">
+      <button type="button" class="jbtn" data-roku-key="Home">Home</button>
+      <button type="button" class="jbtn" data-roku-key="Back">Back</button>
+      <button type="button" class="jbtn" data-roku-key="Play">Play/Pause</button>
+      <button type="button" class="jbtn" data-roku-key="VolumeUp">Vol +</button>
+      <button type="button" class="jbtn" data-roku-key="VolumeDown">Vol −</button>
+      <button type="button" class="jbtn" data-roku-app="youtube">YouTube</button>
+      <button type="button" class="jbtn" data-roku-app="netflix">Netflix</button>
+    </div>
+    <div class="miniResult" id="rokuRemoteResult"></div>
 
-    <h2>Weather</h2>
-    <label for="cityInput">Your city (for weather answers)</label>
-    <input id="cityInput" type="text" placeholder="Tampa" autocomplete="off" spellcheck="false">
-    <div class="hint">Ask "what's the weather" and Jarvis answers for this
-      city — live data from Open-Meteo, free, no key needed. Weather works
-      .</div>
-
-    <h2>Devices</h2>
     <label for="rokuIpInput">Roku IP address (on your Wi-Fi)</label>
     <input id="rokuIpInput" type="text" placeholder="e.g. 192.168.1.45" autocomplete="off" spellcheck="false">
     <div class="btnRow">
@@ -753,6 +693,8 @@
       Then say "Roku, go home" or "open Netflix on the Roku" — control runs
       over your Wi-Fi, free, no account or key. "Open router page" opens
       your router's admin page in the browser (you sign in yourself).</div>
+    </details>
+    <details class="moreSettings"><summary>Headset, Flipper &amp; lights</summary>
     <label for="ledNoteInput">LED light — brand / app (note for Jarvis)</label>
     <input id="ledNoteInput" type="text" placeholder="e.g. Govee strip, Govee Home app" autocomplete="off" spellcheck="false">
     <label for="ledOnInput">LED light — "turn on" link (only if your light has one)</label>
@@ -827,105 +769,57 @@
       light, like a remote.</div>
 
 
-    <h2>Second Monitor</h2>
-    <div class="toggleRow">
-      <div>
-        <div class="tText">Allow second screen</div>
-        <div class="tDesc">Say “open second screen” or “put a jet on my second monitor”. Refresh only lists displays.</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="secondMonitorToggle" checked><span class="slider"></span></label>
-    </div>
-    <div class="miniResult" id="displaysInfo">Checking monitors…</div>
+    </details>
+    </details>
+    <details class="moreSettings"><summary>Preferences</summary>
+    <details class="moreSettings"><summary>Names &amp; appearance</summary>
+    <h2>Names &amp; Personality</h2>
+    <label for="userTitleInput">Jarvis calls you</label>
+    <input id="userTitleInput" type="text" placeholder="Sir" autocomplete="off" spellcheck="false">
+    <label for="assistantNameInput">You call Jarvis (this becomes the name on screen)</label>
+    <input id="assistantNameInput" type="text" placeholder="Jarvis" autocomplete="off" spellcheck="false">
+    <label for="talkSelect">Talk amount</label>
+    <select id="talkSelect">
+      <option value="calm">Calm — short answers</option>
+      <option value="normal">Normal — fuller answers</option>
+    </select>
     <div class="btnRow">
-      <button id="btnDisplaysRefresh" type="button" class="jbtn">Refresh monitors</button>
+      <button id="btnSaveNames" type="button" class="jbtn primary">Save names</button>
     </div>
 
-    <h2>Background Mode</h2>
-    <div class="toggleRow">
-      <div>
-        <div class="tText">Keep Jarvis in the background (tray)</div>
-        <div class="tDesc">Closing or minimizing keeps Jarvis listening
-          (if auto-listen is on). Click the Jarvis icon near the clock to
-          bring him back. Quit from that icon's menu.</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="backgroundToggle" checked><span class="slider"></span></label>
-    </div>
-    <div class="toggleRow">
-      <div>
-        <div class="tText">Open Jarvis when PC turns on</div>
-        <div class="tDesc">When you turn on this PC, Jarvis opens by himself. Off = you open Jarvis yourself.</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="startupToggle"><span class="slider"></span></label>
-    </div>
+    <h2>Appearance</h2>
+    <label for="bgSelect">Background behind Jarvis</label>
+    <select id="bgSelect">
+      <option value="grid">Black + faint grid (default)</option>
+      <option value="plain">Plain black</option>
+      <option value="blue">Blue HUD</option>
+      <option value="image">My own picture</option>
+    </select>
     <div class="btnRow">
-      <button id="btnMinimizeTray" type="button" class="jbtn">Minimize to tray now</button>
+      <button id="btnPickBg" type="button" class="jbtn">Choose a picture…</button>
     </div>
-    <div class="miniResult" id="backgroundResult"></div>
+    <div class="hint" id="bgImageName">No picture chosen yet.</div>
+    <label for="emblemSelect">Emblem &amp; logo color</label>
+    <select id="emblemSelect">
+      <option value="rose">Red pink (default)</option>
+      <option value="blue">Blue</option>
+      <option value="white">White</option>
+      <option value="green">Green</option>
+      <option value="purple">Purple</option>
+      <option value="orange">Orange</option>
+    </select>
+    <div class="hint">Your red-pink setup stays the default — this is for anyone
+      who wants their Jarvis to look different.</div>
 
-    <h2>Wi-Fi &amp; Roku</h2>
-    <div class="hint">Scan finds the devices on <strong>your own</strong>
-      Wi-Fi — Roku, TVs, phones, PCs, router. It only looks; it never
-      reads or guesses passwords or keys. If a Roku is found, Jarvis
-      saves it and you can say “open YouTube on Roku” or “pause Roku”.</div>
-    <div class="btnRow">
-      <button id="btnScanWifi" type="button" class="jbtn primary">Scan my Wi-Fi</button>
-      <button id="btnRouter2" type="button" class="jbtn">Open router page</button>
-    </div>
-    <div class="miniResult" id="scanResult"></div>
-    <div id="deviceList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
-    <label>Roku remote</label>
-    <div class="btnRow">
-      <button type="button" class="jbtn" data-roku-key="Home">Home</button>
-      <button type="button" class="jbtn" data-roku-key="Back">Back</button>
-      <button type="button" class="jbtn" data-roku-key="Play">Play/Pause</button>
-      <button type="button" class="jbtn" data-roku-key="VolumeUp">Vol +</button>
-      <button type="button" class="jbtn" data-roku-key="VolumeDown">Vol −</button>
-      <button type="button" class="jbtn" data-roku-app="youtube">YouTube</button>
-      <button type="button" class="jbtn" data-roku-app="netflix">Netflix</button>
-    </div>
-    <div class="miniResult" id="rokuRemoteResult"></div>
+    <h2>Weather</h2>
+    <label for="cityInput">Your city (for weather answers)</label>
+    <input id="cityInput" type="text" placeholder="Tampa" autocomplete="off" spellcheck="false">
+    <div class="hint">Ask "what's the weather" and Jarvis answers for this
+      city — live data from Open-Meteo, free, no key needed. Weather works
+      .</div>
 
-    <h2>Video Clips</h2>
-    <div class="hint">Say “record a clip” and Jarvis records your screen
-      for 10 seconds, saved in Videos → Jarvis. Say “make a video about
-      …” and he makes a simple slideshow video with big captions. For
-      real streaming, say “open OBS”. Honest limit: clips are simple
-      screen recordings, not edited movies.</div>
-    <div class="btnRow">
-      <button id="btnRecordClip" type="button" class="jbtn">Record 10-second clip</button>
-    </div>
-    <div class="miniResult" id="clipResult"></div>
-
-    <h2>See My Screen</h2>
-    <div class="hint">Say “see my screen” for a single local capture. For local vision, say “install Ollama”, then “set up local vision”. The download needs your approval.</div>
-    <div class="btnRow">
-      <button id="btnSeeScreen" type="button" class="jbtn primary">See my screen</button>
-    </div>
-    <div class="miniResult" id="screenResult"></div>
-
-    <h2>My Games</h2>
-    <div class="hint">Jarvis finds your installed Steam, Epic and Start
-      Menu games. Say "what games do I have" or "open War Thunder".
-      Honest limit: opening games works now; Jarvis playing for you
-      is the big research step, not ready yet. Online games can ban
-      accounts for bot play — we start safe.</div>
-    <div class="btnRow">
-      <button id="btnScanGames" type="button" class="jbtn primary">Find my games</button>
-    </div>
-    <div class="miniResult" id="gamesResult"></div>
-    <div id="gamesList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
-
-    <h2>Building</h2>
-    <label for="folderInput">Folder where Jarvis builds projects</label>
-    <input id="folderInput" type="text" placeholder="Not set" autocomplete="off" spellcheck="false">
-    <div class="btnRow">
-      <button id="btnPickFolder" type="button" class="jbtn">Choose folder…</button>
-    </div>
-    <div class="hint">With the Terminal permission on, Jarvis can write code
-      and build apps and websites with you — say "build me a website" and he
-      creates the files here and opens the tools. You always sign in
-      yourself; he never types your passwords.</div>
-
+    </details>
+    <details class="moreSettings"><summary>Permissions &amp; memory</summary>
     <h2>Permissions</h2>
     <div class="toggleRow">
       <div>
@@ -976,10 +870,127 @@
       Your memory is yours — if a friend installs Jarvis on their PC, they
       start with their own empty memory.</div>
 
+    </details>
+    <details class="moreSettings"><summary>Startup &amp; shortcuts</summary>
+    <h2>Background Mode</h2>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Keep Jarvis in the background (tray)</div>
+        <div class="tDesc">Closing or minimizing keeps Jarvis listening
+          (if auto-listen is on). Click the Jarvis icon near the clock to
+          bring him back. Quit from that icon's menu.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="backgroundToggle" checked><span class="slider"></span></label>
+    </div>
+    <div class="toggleRow">
+      <div>
+        <div class="tText">Open Jarvis when PC turns on</div>
+        <div class="tDesc">When you turn on this PC, Jarvis opens by himself. Off = you open Jarvis yourself.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="startupToggle"><span class="slider"></span></label>
+    </div>
+    <div class="btnRow">
+      <button id="btnMinimizeTray" type="button" class="jbtn">Minimize to tray now</button>
+    </div>
+    <div class="miniResult" id="backgroundResult"></div>
+
     <h2>Keyboard shortcuts</h2>
     <div class="hint">Esc — close Settings first, then leave full screen / quit &nbsp;•&nbsp; F11 — full screen
       &nbsp;•&nbsp; 1/2/3/4 — demo the ring states (idle / listening / thinking / talking)</div>
     </details>
+    <details class="moreSettings"><summary>Calls &amp; friends</summary>
+    <h2>Call Me Free</h2>
+    <div class="hint">Say <strong>"call me"</strong> and Jarvis rings your
+      other Jarvis (on your phone or second PC) free — ring sound plus
+      his voice. Put that Jarvis's Friends Talk username here. Both
+      Jarvis must have each other added in Friends Talk.</div>
+    <label for="callUsernameInput">Username of Jarvis on my phone / other PC (for Call me). Leave empty if you have only one Jarvis.</label>
+    <input id="callUsernameInput" type="text" placeholder="e.g. jarvis-abc123" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSaveCallUsername" type="button" class="jbtn primary">Save call username</button>
+      <button id="btnCallMe" type="button" class="jbtn">Call me</button>
+    </div>
+    <label for="jarvisPhoneInput">My phone number (for WhatsApp / Telegram calls)</label>
+    <input id="jarvisPhoneInput" type="text" placeholder="e.g. 813-555-0123" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSavePhone" type="button" class="jbtn primary">Save number</button>
+      <button id="btnCallWhatsApp" type="button" class="jbtn">Call on WhatsApp</button>
+      <button id="btnCallTelegram" type="button" class="jbtn">Call on Telegram</button>
+    </div>
+    <div class="miniResult" id="phoneResult"></div>
+    <div class="hint">WhatsApp/Telegram: connect them above first. Jarvis
+      opens your chat ready — you tap the call button (the apps do not
+      let Jarvis press call himself). Small honest note: a real phone
+      number for Jarvis still costs money every month; there is no
+      free real number, so "call me" uses the free Jarvis ring above.</div>
+
+    <h2>Friends Talk</h2>
+    <label for="friendUsernameInput">Your username (only share it with friends)</label>
+    <input id="friendUsernameInput" type="text" placeholder="your-name-123abc" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnSaveUsername" type="button" class="jbtn primary">Save username</button>
+    </div>
+    <label for="friendAddInput">Add a friend by their username</label>
+    <input id="friendAddInput" type="text" placeholder="friend username" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnAddFriend" type="button" class="jbtn primary">Add friend</button>
+    </div>
+    <div id="friendsList" style="font-size:13px;color:rgba(255,255,255,.75);margin-top:8px">No friends added yet.</div>
+    <div class="miniResult" id="friendsResult"></div>
+    <div class="hint">Every Jarvis gets its own username. Add your brother or
+      friends, they add you back, then say "tell my brother hey" and their
+      Jarvis says it out loud. Messages go through a free public relay, so
+      only share your username with people you trust. Jarvis only accepts
+      messages from usernames in your friends list.</div>
+
+    </details>
+    <details class="moreSettings"><summary>Screen, games &amp; projects</summary>
+    <h2>Video Clips</h2>
+    <div class="hint">Say “record a clip” and Jarvis records your screen
+      for 10 seconds, saved in Videos → Jarvis. Say “make a video about
+      …” and he makes a simple slideshow video with big captions. For
+      real streaming, say “open OBS”. Honest limit: clips are simple
+      screen recordings, not edited movies.</div>
+    <div class="btnRow">
+      <button id="btnRecordClip" type="button" class="jbtn">Record 10-second clip</button>
+    </div>
+    <div class="miniResult" id="clipResult"></div>
+
+    <h2>See My Screen</h2>
+    <div class="hint">Say “see my screen” for a single local capture. For local vision, say “install Ollama”, then “set up local vision”. The download needs your approval.</div>
+    <div class="btnRow">
+      <button id="btnSeeScreen" type="button" class="jbtn primary">See my screen</button>
+    </div>
+    <div class="miniResult" id="screenResult"></div>
+
+    <h2>My Games</h2>
+    <div class="hint">Jarvis finds your installed Steam, Epic and Start
+      Menu games. Say "what games do I have" or "open War Thunder".
+      Honest limit: opening games works now; Jarvis playing for you
+      is the big research step, not ready yet. Online games can ban
+      accounts for bot play — we start safe.</div>
+    <div class="btnRow">
+      <button id="btnScanGames" type="button" class="jbtn primary">Find my games</button>
+    </div>
+    <div class="miniResult" id="gamesResult"></div>
+    <div id="gamesList" style="font-size:13px;color:rgba(255,255,255,.8);line-height:1.7"></div>
+
+    <h2>Building</h2>
+    <label for="folderInput">Folder where Jarvis builds projects</label>
+    <input id="folderInput" type="text" placeholder="Not set" autocomplete="off" spellcheck="false">
+    <div class="btnRow">
+      <button id="btnPickFolder" type="button" class="jbtn">Choose folder…</button>
+    </div>
+    <div class="hint">With the Terminal permission on, Jarvis can write code
+      and build apps and websites with you — say "build me a website" and he
+      creates the files here and opens the tools. You always sign in
+      yourself; he never types your passwords.</div>
+
+    </details>
+    </details>
+      <div class="hint software" id="updateVersion">Jarvis · Automatic updates</div>
+      <div class="hint" id="speechNotice" role="status"></div>
+      <div class="hint" id="serviceInfo">Free online chat sends your words and recent context to the chat service. Local chat is optional.</div>
     </div>
   </div>
 

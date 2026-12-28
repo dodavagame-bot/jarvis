@@ -1,18 +1,6 @@
 'use strict';
-/*
- * whisper.js — Jarvis's own ears. Free forever, NO API key, NO payment.
- * whisper.cpp (free open source) turns speech into words ON this PC,
- * offline after one download. Electron's built-in speech recognition
- * needs a Google key and fails silently in most Electron apps — that
- * is why saying "hello" did nothing. This replaces it for real.
- *
- * One-time download (only after the user taps Yes):
- *   - whisper.cpp Windows program ~9 MB (official GitHub release
- *     ggml-org/whisper.cpp, whisper-bin-x64.zip)
- *   - base.en ears model ~142 MB (Hugging Face ggerganov/whisper.cpp)
- * Total about 151 MB, stored in Electron userData/whisper.
- * Windows only for now; other systems keep typing + mic level.
- */
+// Local English speech input. Windows can fetch whisper.cpp automatically.
+// macOS and Linux reuse an installed whisper-cli. All platforms cache base.en.
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -90,7 +78,7 @@ function download(url, dest, onProgress) {
         }));
         out.on('error', reject);
         res.on('error', reject);
-      }).on('error', reject);
+      }).setTimeout(30000, function () { this.destroy(new Error('The download stalled. Check your connection and retry.')); }).on('error', reject);
     };
     get(url, 0);
   });
@@ -127,7 +115,7 @@ function latestZipUrl() {
           } catch (e) { /* fall through */ }
           resolve(FALLBACK_ZIP);
         });
-      }).on('error', () => resolve(FALLBACK_ZIP));
+      }).setTimeout(8000, function () { this.destroy(new Error('Release lookup timed out.')); }).on('error', () => resolve(FALLBACK_ZIP));
   });
 }
 
@@ -147,11 +135,11 @@ async function install(userDataDir, onProgress) {
         f => say('Downloading the free listening program… ' + Math.round(f * 100) + '%'));
       say('Opening the listening program…');
       const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Expand-Archive -LiteralPath "' + archive + '" -DestinationPath "' + p.root + '" -Force'],
+         "Expand-Archive -LiteralPath '" + archive.replace(/'/g, "''") + "' -DestinationPath '" + p.root.replace(/'/g, "''") + "' -Force'"],
         { timeoutMs: 180000, windowsHide:true });
       try { fs.unlinkSync(archive); } catch (e) {}
       if (!r.ok || !exePath(p)) {
-        return { ok: false, message: 'The listening program downloaded but would not open. Check the internet and try again in Settings, Voice, Microphone.' };
+        return { ok: false, message: 'The listening program downloaded but would not open. Check the internet and try again in Settings under Test microphone.' };
       }
     }
     if (!fileOk(p.model, 100000000)) {
@@ -160,12 +148,12 @@ async function install(userDataDir, onProgress) {
         f => say('Downloading Jarvis ears… ' + Math.round(f * 100) + '%'));
     }
     if (!status(userDataDir).installed) {
-      return { ok: false, message: 'The listening download did not finish clean. Try again in Settings, Voice, Microphone.' };
+      return { ok: false, message: 'The listening download did not finish clean. Try again in Settings under Test microphone.' };
     }
     say('Listening ready. Say hello.');
     return { ok: true, message: 'Listening is ready. Free forever, no key. Say hello and Jarvis answers.' };
   } catch (e) {
-    return { ok: false, message: 'The listening download failed: ' + e.message + ' Check the internet and try again in Settings, Voice, Microphone.' };
+    return { ok: false, message: 'The listening download failed: ' + e.message + ' Check the internet and try again in Settings under Test microphone.' };
   } finally {
     installing = false;
   }
@@ -188,12 +176,13 @@ async function transcribe(userDataDir, wavBase64) {
     const exe = exePath(p);
     const threads = Math.max(1, Math.min(4, require('os').cpus().length - 1));
     const r = await run(exe, ['-m', p.model, '-f', wav, '-nt', '-np', '-l', 'en', '-t', String(threads), '-bs', '1', '-bo', '1'],
-      { cwd: path.dirname(exe), windowsHide:true, timeoutMs: 8000 });
+      { cwd: path.dirname(exe), windowsHide:true, timeoutMs: 5000 });
     const text = String(r.out || '')
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!r.ok && !text) {
+    // A timeout can leave a partial command on stdout. Never execute it.
+    if (!r.ok) {
       return { ok: false, message: 'Jarvis ears could not read that sound. Try again, or type instead.' };
     }
     return { ok: true, text: text };

@@ -85,29 +85,38 @@
   // ------------------------------------------------------- 3D area -----
   var host = $('modelCanvas');
   var renderer = null, scene = null, camera = null, group = null, geo = null;
+  var activeWeb=null, webName='',webReady=false,webScale=1,webClose=null;
+  var fitDistance=128,modelZoom=1,dirty=true,previousFrame=0,shadow;
   var dragging = false, px = 0, py = 0, raf = 0, spinOn = true;
   function init3d() {
     if (typeof THREE === 'undefined' || renderer) return !!renderer;
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.3));
+    renderer.outputEncoding=THREE.sRGBEncoding;
     renderer.setClearColor(0x000000, 0);
     host.appendChild(renderer.domElement);
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(42, 1, 0.1, 5000);
     camera.position.set(0, 14, 128); camera.lookAt(0, 0, 0);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    var key = new THREE.DirectionalLight(0xffffff, 0.95);
-    key.position.set(60, 90, 70); scene.add(key);
-    var rim = new THREE.DirectionalLight(0xff5c8a, 0.55);
-    rim.position.set(-70, -30, -60); scene.add(rim);
+    scene.add(new THREE.HemisphereLight(0xf0f6ff,0x73585f,.82));
+    var key = new THREE.DirectionalLight(0xfff6e9,1.48);
+    key.position.set(55,85,55); scene.add(key);
+    var rim = new THREE.DirectionalLight(0xc9e4ff,1.8);
+    rim.position.set(-60,45,-85); scene.add(rim);
+    var fill = new THREE.DirectionalLight(0xffe1e4,.56);
+    fill.position.set(0,12,90); scene.add(fill);
     group = new THREE.Group(); scene.add(group);
-    // Ground shadow + faint pink grid (stays still while model spins)
-    var ground = new THREE.Mesh(new THREE.CircleGeometry(52, 48),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -24; scene.add(ground);
-    var grid = new THREE.GridHelper(110, 22, 0xff2d55, 0x2a2a33);
-    grid.position.y = -23.8;
-    if (grid.material) { grid.material.transparent = true; grid.material.opacity = 0.35; }
+    // Fade the contact shadow into the floor without a shadow-map render pass.
+    var texels=new Uint8Array(64*64*4);
+    for(var k=0;k<4096;k++){
+      var d=Math.hypot((k%64-31.5)/32,(Math.floor(k/64)-31.5)/32);
+      texels[k*4+3]=Math.floor(218*Math.pow(Math.max(0,1-d*d),2));
+    }
+    var map=new THREE.DataTexture(texels,64,64,THREE.RGBAFormat);map.needsUpdate=true;
+    shadow=new THREE.Mesh(new THREE.PlaneGeometry(105,52),new THREE.MeshBasicMaterial({map:map,transparent:true,depthWrite:false}));
+    shadow.rotation.x=-Math.PI/2;shadow.position.y=-15;scene.add(shadow);
+    var grid=new THREE.GridHelper(140,28,0x85858e,0x474751);
+    grid.position.y=-15.3;grid.material.transparent=true;grid.material.opacity=.22;
     scene.add(grid);
     var el = renderer.domElement;
     el.addEventListener('pointerdown', function (e) {
@@ -117,13 +126,13 @@
     el.addEventListener('pointermove', function (e) {
       if (!dragging) return;
       group.rotation.y += (e.clientX - px) * 0.01;
-      group.rotation.x += (e.clientY - py) * 0.01;
+      group.rotation.x += (e.clientY - py) * 0.01;dirty=true;
       px = e.clientX; py = e.clientY;
     });
     el.addEventListener('pointerup', function () { dragging = false; });
     el.addEventListener('wheel', function (e) {
       e.preventDefault();
-      camera.position.z = Math.max(40, Math.min(360, camera.position.z + e.deltaY * 0.12));
+      updateCamera(modelZoom*Math.exp(-e.deltaY*.001));
     }, { passive: false });
     resize(); loop();
     return true;
@@ -132,13 +141,42 @@
     if (!renderer) return;
     var w = host.clientWidth || 600, h = host.clientHeight || 600;
     renderer.setSize(w, h);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    camera.aspect=w/h;camera.updateProjectionMatrix();updateCamera(modelZoom);
   }
-  window.addEventListener('resize', resize);
-  function loop() {
-    raf = requestAnimationFrame(loop);
-    if (!dragging && spinOn && group) group.rotation.y += 0.005;
-    if (renderer) renderer.render(scene, camera);
+  function updateCamera(zoom){
+    modelZoom=Math.min(2.4,Math.max(.52,zoom));
+    var z=fitDistance/Math.min(camera.aspect||1,1)/modelZoom;
+    camera.position.set(0,z*.22,z);camera.lookAt(0,0,0);dirty=true;
+  }
+  window.addEventListener('resize',resize);
+  function paint(){
+    if(!renderer || !group || activeWeb)return;
+    shadow.rotation.z=group.rotation.y;
+    renderer.render(scene,camera);dirty=false;
+  }
+  function loop(now) {
+    raf=requestAnimationFrame(loop);
+    if(activeWeb || document.hidden || !renderer)return;
+    now=now||0;
+    var delta=now-previousFrame;
+    if(delta<30 && !dirty)return;
+    previousFrame=now;
+    if(!dragging && spinOn && group){
+      group.rotation.y+=Math.max(0,Math.min(70,delta))*.00025;
+      dirty=true;
+    }
+    if(dirty)paint();
+  }
+  function clearModel(){
+    var resources=new Set();
+    group.traverse(function(m){
+      if(m.geometry)resources.add(m.geometry);
+      if(m.material)(Array.isArray(m.material)?m.material:[m.material]).forEach(function(t){resources.add(t);});
+      if(m.isInstancedMesh && m.dispose)resources.add(m);
+    });
+    while(group.children.length)group.remove(group.children[0]);
+    resources.forEach(function(t){t.dispose();});
+    geo=null;dirty=true;
   }
   function showGeometry(name, geometry) {
     if (!init3d()) return;
@@ -148,9 +186,7 @@
     geometry.translate(-s.center.x, -s.center.y, -s.center.z);
     var scale = 32 / (s.radius || 1);
     geometry.scale(scale, scale, scale);
-    if (geo) geo.dispose();
-    geo = geometry;
-    while (group.children.length) group.remove(group.children[0]);
+    clearModel();geo=geometry;fitDistance=114;updateCamera(1);
     group.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
       color: 0xd9dade, metalness: 0.25, roughness: 0.4 })));
     group.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
@@ -309,114 +345,179 @@
   }
   function showGroup(name, model, rotX) {
     if (!init3d()) return;
-    if (geo) { geo.dispose(); geo = null; }
-    while (group.children.length) group.remove(group.children[0]);
+    clearModel();
+    var bounds=new THREE.Box3().setFromObject(model);
+    var center=bounds.getCenter(new THREE.Vector3());model.position.sub(center);
+    fitDistance=Math.max(78,bounds.getSize(new THREE.Vector3()).length()*1.55);
+    updateCamera(1);
     group.add(model);
-    group.rotation.set(rotX == null ? -0.12 : rotX, 0.65, 0);
+    group.rotation.set(rotX == null ? 0.04 : rotX, -0.64, 0);
     $('modelName').textContent = name;
   }
-  function buildCar() {
-    var car = new THREE.Group();
-    var paint = mat(0xb80f2e, 0.85, 0.22);          // deep red metallic
-    var paintDark = mat(0x5c0716, 0.8, 0.3);
-    var glass = mat(0x0b1622, 0.9, 0.08);
-    var chrome = mat(0xd9dade, 1.0, 0.18);
-    var black = mat(0x111114, 0.4, 0.55);
-    var pinkGlow = mat(0xff2d55, 0.2, 0.3, 0xff2d55);
-    var lightGlow = mat(0xfff2cc, 0.1, 0.2, 0xffdf99);
-    // Sleek side profile, extruded across the width with bevelled edges
-    var prof = new THREE.Shape();
-    prof.moveTo(-34, -8);
-    prof.quadraticCurveTo(-36, -1, -31, 1);          // rear
-    prof.quadraticCurveTo(-24, 4, -15, 5);          // rear deck
-    prof.quadraticCurveTo(-8, 12, 2, 13);           // roof curve
-    prof.quadraticCurveTo(13, 12, 19, 6);           // windshield
-    prof.quadraticCurveTo(30, 3, 35, -1);           // long hood to nose
-    prof.quadraticCurveTo(37, -5, 34, -8);          // nose
-    prof.lineTo(-34, -8);
-    var bodyGeo = new THREE.ExtrudeGeometry(prof,
-      { depth: 19, bevelEnabled: true, bevelThickness: 2.4, bevelSize: 2.2, bevelSegments: 3, steps: 1 });
-    bodyGeo.translate(0, 0, -9.5);
-    addMesh(car, bodyGeo, paint, 0, 0, 0);
-    // Glass cabin
-    var cab = new THREE.Shape();
-    cab.moveTo(-14, 5);
-    cab.quadraticCurveTo(-7, 11.5, 2, 12.2);
-    cab.quadraticCurveTo(11, 11.5, 17, 6);
-    cab.lineTo(-14, 5);
-    var cabGeo = new THREE.ExtrudeGeometry(cab,
-      { depth: 15, bevelEnabled: true, bevelThickness: 1.6, bevelSize: 1.5, bevelSegments: 2 });
-    cabGeo.translate(0, 0, -7.5);
-    addMesh(car, cabGeo, glass, 0, 0.4, 0);
-    // Pink side stripe + skirts
-    [-11.2, 11.2].forEach(function (z) {
-      addMesh(car, new THREE.BoxGeometry(52, 1.1, 0.7), pinkGlow, 0, -3.4, z);
-      addMesh(car, new THREE.BoxGeometry(46, 2.2, 0.8), black, 0, -7.6, z);
-    });
-    // Wheels: tire torus + rim + spokes
-    [[-21, -10.6], [22, -10.6], [-21, 10.6], [22, 10.6]].forEach(function (w) {
-      var wheel = new THREE.Group();
-      addMesh(wheel, new THREE.TorusGeometry(6.4, 2.5, 14, 32), black, 0, 0, 0);
-      addMesh(wheel, new THREE.CylinderGeometry(5.6, 5.6, 2.2, 24), mat(0x1b1b20, 0.7, 0.35), 0, 0, 0, Math.PI / 2, 0, 0);
-      for (var i = 0; i < 5; i++) {
-        var spoke = addMesh(wheel, new THREE.BoxGeometry(1.5, 9.6, 2.6), chrome, 0, 0, 0);
-        spoke.rotation.z = i * Math.PI * 2 / 5;
+  // Sections are [lengthwise x, height of centre, vertical radius, half width].
+  // A superellipse gives the glass and sheet metal a shallow, rounded crown.
+  function shell(parent,sections,material,power){
+    var positions=[],indices=[],steps=32;
+    function shape(t){return Math.sign(t)*Math.pow(Math.abs(t),power||1);}
+    sections.forEach(function(s,k){
+      for(var i=0;i<steps;i++){
+        var a=i*Math.PI*2/steps;
+        positions.push(s[0],s[1]+s[2]*shape(Math.cos(a)),s[3]*shape(Math.sin(a)));
+        if(!k)continue;
+        var prev=(k-1)*steps,lo=prev+i,hi=prev+(i+1)%steps;
+        indices.push(lo,hi,lo+steps,hi,hi+steps,lo+steps);
       }
-      addMesh(wheel, new THREE.CylinderGeometry(1.7, 1.7, 3, 16), pinkGlow, 0, 0, 0, Math.PI / 2, 0, 0);
-      wheel.position.set(w[0], -9.5, w[1]);
-      car.add(wheel);
     });
-    // Headlights, taillight bar, grille
-    [-6.5, 6.5].forEach(function (z) {
-      var hl = addMesh(car, new THREE.SphereGeometry(2.1, 16, 12), lightGlow, 34.5, -1.5, z);
-      hl.scale.set(0.55, 0.8, 1.25);
+    var geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geo.setIndex(indices);geo.computeVertexNormals();return addMesh(parent,geo,material);
+  }
+  function trimLine(parent,points,radius,material){
+    var curve=new THREE.CatmullRomCurve3(points.map(function(p){return new THREE.Vector3(p[0],p[1],p[2]);}));
+    addMesh(parent,new THREE.TubeGeometry(curve,Math.max(5,points.length*4),radius,6,false),material);
+  }
+  function repeatAround(parent,count,geometry,material,radius,offset,skew){
+    var parts=new THREE.InstancedMesh(geometry,material,count),place=new THREE.Object3D();
+    for(var i=0;i<count;i++){
+      var a=i*2*Math.PI/count;
+      place.position.set(Math.sin(a)*radius,Math.cos(a)*radius,offset);
+      place.rotation.z=-a+(skew||0);place.updateMatrix();parts.setMatrixAt(i,place.matrix);
+    }
+    parts.instanceMatrix.needsUpdate=true;parent.add(parts);return parts;
+  }
+  function buildCar() {
+    var car=new THREE.Group(),paint=mat(0xc31838,.48,.25),trim=mat(0x242832,.36,.38);
+    var alloy=mat(0xcbd0da,.6,.26),glass=mat(0x183042,.42,.16),rubber=mat(0x16181c,.05,.74);
+    var dark=mat(0x090c11,.15,.5),led=mat(0xf8ffff,.12,.18,0xc7eaff),red=mat(0xff303e,.16,.2,0xfe131d);
+    var prof=new THREE.Shape();
+    prof.moveTo(-36,-9);prof.quadraticCurveTo(-38,2,-34,3.5);prof.quadraticCurveTo(-23,5,-13,4.8);
+    prof.lineTo(13,4.7);prof.quadraticCurveTo(27,5,35,.4);prof.quadraticCurveTo(38,-2,36,-9);
+    // Wheel arches are cut into the body, including clearance for the tyre shoulders.
+    [22,-22].forEach(function(x){
+      prof.lineTo(x+9,-9);prof.lineTo(x+9,-5.8);
+      prof.bezierCurveTo(x+9,6.45,x-9,6.45,x-9,-5.8);
+      prof.lineTo(x-9,-9);
     });
-    addMesh(car, new THREE.BoxGeometry(1.2, 1.6, 17), pinkGlow, -35.2, 0.5, 0);
-    addMesh(car, new THREE.BoxGeometry(1.4, 3.4, 13), black, 35.4, -5.4, 0);
-    // Spoiler
-    addMesh(car, new THREE.BoxGeometry(7, 0.9, 22), paintDark, -32, 8.6, 0, 0, 0, 0.16);
-    [-7, 7].forEach(function (z) {
-      addMesh(car, new THREE.BoxGeometry(1.1, 5.5, 1.1), black, -31, 5.4, z, 0, 0, 0.25);
+    prof.closePath();
+    var panel=new THREE.ExtrudeGeometry(prof,{depth:24,bevelEnabled:true,bevelThickness:1.18,bevelSize:.75,bevelSegments:4,curveSegments:18});
+    panel.translate(0,0,-12);
+    addMesh(car,panel,paint);
+    addMesh(car,new THREE.BoxGeometry(59,2,18.4),dark,0,-8.6,0);
+    shell(car,[[-28,4.4,.1,8],[-20,5.5,1.8,10.6],[-10,7.2,3.8,10.8],[-6,7.4,4.25,10.9],[2,7.2,4.2,10.8],[8,6.4,3.3,11.1],[18,4.65,.43,10.8]],glass,.64);
+    shell(car,[[-21,6.7,.1,8.4],[-12,10.5,.35,8.8],[-6,11.6,.37,8.8],[2,11.4,.32,8.8],[5,10.85,.09,8.5]],paint,.42);
+    [-1,1].forEach(function(side){
+      function rail(coords,width,m){trimLine(car,coords.map(function(v){return [v[0],v[1],v[2]*side];}),width,m);}
+      rail([[-25,4.8,10.5],[-10,10.9,9.1],[-4,11.45,9],[4,10.9,9],[16,5,11.2]],.48,paint);
+      rail([[-7,5.1,11],[-7.6,10.8,9.5]],.48,trim);
+      rail([[-19,5,11],[1,5.35,11.15],[16,5,11.5]],.2,alloy);
+      rail([[-9,4.6,12.8],[-10,-1,13.22],[-8,-7.8,13.2],[9,-7.8,13.2],[13,4.4,12.9]],.095,trim);
+      rail([[14,5.3,10.6],[13,6,13.6]],.33,trim);
+      var mirror=addMesh(car,new THREE.SphereGeometry(1,14,10),paint,12.8,6.4,14.3*side);mirror.scale.set(1.9,.72,1);
+      addMesh(car,new THREE.BoxGeometry(3.2,.4,.35),alloy,-6,2,side*13.25);
+      addMesh(car,new THREE.BoxGeometry(26,1,1.5),trim,0,-9.4,side*12.7);
+      // Light signatures, air ducts, rear exhausts and separate brake components.
+      rail([[31,2.3,12.2],[34,.99,10.7],[36.45,-.4,6.9]],.52,led);
+      rail([[-36.3,1,11.4],[-36.95,1,8],[-37,1,1]],.56,red);
+      rail([[17,5.1,6],[25,4.45,7],[31,2.8,8.2]],.18,paint);
+      addMesh(car,new THREE.BoxGeometry(1,2.4,4.2),dark,36.9,-6,side*10);
+      addMesh(car,new THREE.CylinderGeometry(1.1,1.1,3,24),alloy,-36,-8.1,side*8.4,0,0,Math.PI/2);
+      addMesh(car,new THREE.CircleGeometry(.85,24),dark,-37.55,-8.1,side*8.4,0,-Math.PI/2);
+      [-22,22].forEach(function(x){
+        var wheel=new THREE.Group();wheel.name='Wheel '+x+'/'+side;
+        wheel.position.set(x,-5.9,side*11.8);if(side<0)wheel.rotation.y=Math.PI;
+        var profile=[[5.1,-2.4],[6.4,-2.65],[7.2,-2.5],[7.65,-2.1],[7.8,-1.6],[7.8,1.6],[7.65,2.1],[7.2,2.5],[6.4,2.65],[5.1,2.4],[5.1,-2.4]];
+        var tyre=new THREE.LatheGeometry(profile.map(function(v){return new THREE.Vector2(v[0],v[1]);}),56);
+        addMesh(wheel,tyre,rubber,0,0,0,Math.PI/2);
+        repeatAround(wheel,54,new THREE.BoxGeometry(.13,.12,3.6),trim,7.78,0);
+        [-1,0,1].forEach(function(z){addMesh(wheel,new THREE.TorusGeometry(7.83,.062,6,56),dark,0,0,z);});
+        addMesh(wheel,new THREE.TorusGeometry(6.75,.058,6,56),trim,0,0,2.63);
+        addMesh(wheel,new THREE.CylinderGeometry(5.3,5.3,3,40),dark,0,0,0,Math.PI/2);
+        addMesh(wheel,new THREE.CylinderGeometry(4.27,4.27,.4,40),mat(0x858792,.45,.4),0,0,1.58,Math.PI/2);
+        repeatAround(wheel,20,new THREE.CircleGeometry(.14,7),dark,3.67,1.8);
+        addMesh(wheel,new THREE.BoxGeometry(1.36,3.6,.42),paint,3.48,0,1.95);
+        addMesh(wheel,new THREE.TorusGeometry(5.25,.35,10,50),alloy,0,0,2.25);
+        [-1,1].forEach(function(sign){repeatAround(wheel,5,new THREE.BoxGeometry(.42,4.7,.36),alloy,2.97,2.31,sign*.24);});
+        addMesh(wheel,new THREE.CylinderGeometry(1.35,1.35,.8,18),trim,0,0,2.35,Math.PI/2);
+        repeatAround(wheel,5,new THREE.CircleGeometry(.16,10),alloy,.91,2.8);
+        addMesh(wheel,new THREE.CircleGeometry(.58,20),paint,0,0,2.8);
+        car.add(wheel);
+      });
     });
-    // Mirrors
-    [-11.6, 11.6].forEach(function (z) {
-      addMesh(car, new THREE.BoxGeometry(4.4, 2, 1), paint, 15, 7.2, z);
-    });
-    car.position.y = 6;
+    addMesh(car,new THREE.BoxGeometry(1.42,4.6,13.8),dark,37,-5.75,0);
+    for(var y=-7.2;y<=-4.2;y+=.76)addMesh(car,new THREE.BoxGeometry(.35,.15,13.1),trim,37.85,y,0);
+    addMesh(car,new THREE.BoxGeometry(5,.65,26.5),trim,35,-9.68,0);
+    addMesh(car,new THREE.BoxGeometry(5,.75,26),trim,-34,-9.66,0);
+    addMesh(car,new THREE.BoxGeometry(4.4,.58,26.8),trim,-33.45,7.75,0,0,0,-.14);
+    [-7,7].forEach(function(z){addMesh(car,new THREE.BoxGeometry(.65,4.5,.62),trim,-32.9,5.68,z,0,0,.18);});
     return car;
   }
-
   function buildJet() {
-    var jet=new THREE.Group();
-    var body=mat(0x8f9bb0,0.9,0.25), dark=mat(0x14181f,0.7,0.35),
-        glass=mat(0x0b2a44,0.95,0.06), glow=mat(0xff2d55,0.2,0.3,0xff2d55),
-        fire=mat(0xffa028,0.1,0.2,0xff7a00), white=mat(0xe8ecf4,0.6,0.3);
-    var fus=addMesh(jet,new THREE.CylinderGeometry(6.5,8.5,62,24),body,0,0,0,0,0,Math.PI/2);
-    var nose=addMesh(jet,new THREE.ConeGeometry(6.5,26,24),body,44,0,0,0,0,-Math.PI/2);
-    addMesh(jet,new THREE.CylinderGeometry(1.2,3.2,10,12),dark,60,0,0,0,0,-Math.PI/2);
-    var can=addMesh(jet,new THREE.SphereGeometry(7,24,16),glass,24,4.5,0); can.scale.set(1.9,0.62,0.78);
-    // swept wings (extruded shape, both sides)
-    [-1,1].forEach(function(side){
-      var sh=new THREE.Shape(); sh.moveTo(8,0); sh.lineTo(-16,34*side); sh.lineTo(-24,34*side); sh.lineTo(-14,0); sh.closePath();
-      var wg=new THREE.ExtrudeGeometry(sh,{depth:1.6,bevelEnabled:true,bevelThickness:0.5,bevelSize:0.5,bevelSegments:1});
-      var w=addMesh(jet,wg,body,0,-2.5,-0.8); w.rotation.x=side>0?0:0;
-      addMesh(jet,new THREE.BoxGeometry(10,1.2,2.2),glow,-19,-1.4,32*side,0,side*0.35,0); // wingtip light
-      // tail fin + stabilizer
-      var tf=new THREE.Shape(); tf.moveTo(-24,0); tf.lineTo(-36,17); tf.lineTo(-42,17); tf.lineTo(-38,0); tf.closePath();
-      if(side===1){ var tg=new THREE.ExtrudeGeometry(tf,{depth:1.4,bevelEnabled:false}); addMesh(jet,tg,dark,0,4,-0.7);
-        addMesh(jet,new THREE.BoxGeometry(8,6,1.8),glow,-38,14,0,0,0,0.2); }
-      var st=new THREE.Shape(); st.moveTo(-30,0); st.lineTo(-42,16*side); st.lineTo(-47,16*side); st.lineTo(-40,0); st.closePath();
-      addMesh(jet,new THREE.ExtrudeGeometry(st,{depth:1.2,bevelEnabled:false}),body,0,1,-0.6);
-      // engine intake + exhaust flame
-      addMesh(jet,new THREE.CylinderGeometry(4.2,4.8,20,18),dark,-8,-5.5,8.5*side,0,0,Math.PI/2);
-      addMesh(jet,new THREE.CircleGeometry(3.6,18),mat(0x05070a,0.4,0.6),2.2,-5.5,8.5*side,0,Math.PI/2,0);
-      var fl=addMesh(jet,new THREE.ConeGeometry(3.4,16,16),fire,-26,-5.5,8.5*side,0,0,Math.PI/2); fl.scale.set(1,1,0.8);
-      // missiles under wing
-      [18,26].forEach(function(z){ addMesh(jet,new THREE.CylinderGeometry(1.3,1.3,15,10),white,-8,-5,z*side,0,0,Math.PI/2);
-        addMesh(jet,new THREE.ConeGeometry(1.3,4,10),glow,1.5,-5,z*side,0,0,-Math.PI/2); });
+    var jet=new THREE.Group(),body=mat(0x98a5b6,.42,.34),leading=mat(0x667788,.42,.37);
+    var dark=mat(0x202835,.42,.39),nozzle=mat(0x3c414d,.6,.28),glass=mat(0x21405a,.5,.17);
+    var seam=mat(0x45515d,.22,.49),mark=mat(0xe6e9e9,.24,.34),red=mat(0xff472c,.12,.3,0xe83725);
+    var green=mat(0x13ef94,.15,.2,0x17ee82);
+    shell(jet,[[-39,0,.2,2],[-37,.3,2.5,5.7],[-30,.4,4.1,8.8],[-21,.4,4.7,10.4],
+      [-8,.2,5.4,10.8],[3,.15,5.9,9.8],[13,.5,5.6,6.4],[19,.4,5,5.25],[26,.28,4.25,4.45],
+      [34,-.05,3.55,3.6],[45,-1.1,.2,.2]],body,.79);
+    shell(jet,[[34,0,3.64,3.7],[38,-.26,2.9,2.92],[43,-.8,1.21,1.3],[45.4,-1.12,.08,.08]],leading,.98);
+    // Raised canopy, gasket and structural frames.
+    var canopy=addMesh(jet,new THREE.SphereGeometry(1,32,20),glass,14.6,5.1,0);
+    canopy.scale.set(12.4,4.3,3.84);canopy.rotation.z=-.09;
+    [8.9,19.4].forEach(function(x){
+      var r=Math.sqrt(1-Math.pow((x-14.6)/12.4,2)),points=[];
+      for(var j=0;j<=16;j++){
+        var a=j*Math.PI/16;
+        points.push([x,5.1-.09*(x-14.6)+4.36*r*Math.sin(a),3.9*r*Math.cos(a)]);
+      }
+      trimLine(jet,points,.17,leading);
     });
-    addMesh(jet,new THREE.BoxGeometry(46,1,13.6),glow,2,5.8,0); // spine stripe
-    jet.position.y=4; return jet;
+    function plate(points,depth,matl,y,angle,z){
+      var sh=new THREE.Shape();
+      points.forEach(function(p,i){if(i===0)sh.moveTo(p[0],p[1]);else sh.lineTo(p[0],p[1]);});
+      sh.closePath();
+      var plateGeo=new THREE.ExtrudeGeometry(sh,{depth:depth,bevelEnabled:true,bevelSize:.18,bevelThickness:.16,bevelSegments:2});
+      plateGeo.translate(0,0,-depth/2);
+      return addMesh(jet,plateGeo,matl,0,y,z||0,angle);
+    }
+    [-1,1].forEach(function(s){
+      function sideLine(arr,width,m){
+        trimLine(jet,arr.map(function(p){return [p[0],p[1],p[2]*s];}),width,m);
+      }
+      // Shape coordinates are in the X/Z plane. The vertical fins alone
+      // stay upright. Both horizontal stabilizers and wings sweep back.
+      plate([[14,4*s],[3,12*s],[-16,32*s],[-23,32*s],[-21,17*s],[-19,5*s]],1.32,body,.35,Math.PI/2);
+      plate([[-20,5*s],[-34,18*s],[-41,18*s],[-37,7*s],[-33,4*s]],.98,body,.66,Math.PI/2);
+      plate([[-15,0],[-29,14.3],[-35,14.3],[-34,4],[-38,0]],1.05,leading,2.6,s*.27,6.25*s);
+      sideLine([[-16,1.18,31.8],[-8,1.18,23.2],[1,1.18,13.85]],.19,leading);
+      sideLine([[-20,1.19,30],[-18,1.19,17],[-16.8,1.19,12]],.087,seam);
+      sideLine([[-21.5,1.19,24.5],[-19,1.19,24.5],[-9.8,1.19,24.5]],.07,seam);
+      sideLine([[-37.4,1.33,16],[-35.6,1.33,10]],.09,seam);
+      sideLine([[-28.7,15.6,10.45],[-34.3,15.6,10.45]],.36,red);
+      sideLine([[6,5.6,3.27],[14.8,5.25,3.86],[22,4.69,3.1],[26.5,4.08,1.22]],.15,dark);
+      addMesh(jet,new THREE.CylinderGeometry(.48,.52,9.4,14),leading,-19,.4,s*31.9,0,0,Math.PI/2);
+      addMesh(jet,new THREE.SphereGeometry(.61,10,8),s>0?green:red,-14.35,.45,s*31.9);
+      // Separate engine nacelles, intake lips and exhaust nozzles.
+      var engine=shell(jet,[[-37,-1.28,3.69,3.45],[-31,-1.1,4.1,4.5],[-18,-1.4,4.34,4.4],
+        [-3,-2.1,4,4.1],[6,-2.48,3.67,3.85],[9,-2.22,3.54,3.75]],body,.8);
+      engine.position.z=6.7*s;
+      var inlet=addMesh(jet,new THREE.CircleGeometry(3.46,32),dark,9.05,-2.22,6.7*s,0,Math.PI/2);
+      inlet.scale.x=1.05;
+      var lip=addMesh(jet,new THREE.TorusGeometry(3.57,.28,8,36),leading,9.05,-2.22,6.7*s,0,Math.PI/2);
+      lip.scale.x=1.07;
+      addMesh(jet,new THREE.CylinderGeometry(3.15,3.73,5.5,24),nozzle,-38.5,-1.25,6.7*s,0,0,Math.PI/2);
+      addMesh(jet,new THREE.CircleGeometry(3.12,26),dark,-41.32,-1.25,6.7*s,0,-Math.PI/2);
+      [3.16,2.58,1.67].forEach(function(r){addMesh(jet,new THREE.TorusGeometry(r,.11,8,32),nozzle,-41.39,-1.25,6.7*s,0,-Math.PI/2);});
+      for(var k=0;k<16;k++){
+        var a=k*Math.PI/8,c=Math.cos(a),v=Math.sin(a);
+        sideLine([[-40.9,-1.25+c*3.26,6.7+3.26*v],[-36.4,-1.25+c*3.77,6.7+3.77*v]],.082,leading);
+      }
+      addMesh(jet,new THREE.BoxGeometry(1.2,.14,5.8),mark,-12,1.22,s*20);
+      addMesh(jet,new THREE.BoxGeometry(4.8,.15,1.1),mark,-12,1.22,s*20);
+    });
+    for(var k=0;k<7;k++){
+      addMesh(jet,new THREE.BoxGeometry(.5,.18,4.9),dark,-9-k*1.13,5.55-.05*k,0);
+    }
+    return jet;
   }
   function buildRobot() {
     var bot = new THREE.Group();
@@ -454,7 +555,7 @@
   function sample(name) {
     if (typeof THREE === 'undefined') return;
     if (name === 'car') { showGroup('Sports Car', buildCar()); return; }
-    if (name === 'jet' || name === 'plane' || name === 'airplane') { showGroup('Fighter Jet', buildJet(), -0.18); return; }
+    if (name === 'jet' || name === 'plane' || name === 'airplane') { showGroup('Fighter Jet', buildJet(), 0.19); return; }
     if (name === 'robot') { showGroup('Robot', buildRobot(), -0.05); return; }
     if (name === 'house') {
       var house = new THREE.Group();
@@ -477,30 +578,95 @@
     addMesh(heart, heartGeo, mat(0xd8113a, 0.65, 0.25, 0x550011), 0, 2, 0);
     showGroup('Heart', heart, -0.05);
   }
-  sample('car'); // v2.5.3 professional default, not the boxy robot
-
-  if (API && API.onSecondModel) {
-    API.onSecondModel(function (payload) {
-      if (!payload) return;
-      var confirm = function (name) { if (payload.id && API.secondConfirm) API.secondConfirm({ id: payload.id, name: name }); };
-      if (payload.action) {
-        init3d();
-        if (payload.action === 'zoomIn' && camera) camera.position.z = Math.max(40, camera.position.z - 28);
-        if (payload.action === 'zoomOut' && camera) camera.position.z = Math.min(360, camera.position.z + 28);
-        if (payload.action === 'stopSpin') spinOn = false;
-        if (payload.action === 'startSpin') spinOn = true;
-        confirm(payload.action === 'stopSpin' ? 'Spinning stopped' : payload.action === 'startSpin' ? 'Spinning' : 'Zoom');
-        return;
-      }
-      if (payload.sample) { sample(payload.sample); confirm(payload.sample); return; }
-      if (payload.text) { $('modelName').textContent=payload.title||'Jarvis'; $('statusLine').textContent=payload.text; confirm(payload.text); return; }
-      if (payload.base64) {
-        var binStr = atob(payload.base64), bytes = new Uint8Array(binStr.length);
-        for (var i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        loadBuffer(payload.name || 'model', bytes.buffer); confirm(payload.name || 'Model');
-      }
-    });
+  // One confirmed view at a time. Loading a new model releases the old
+  // scene; a failed web navigation restores the last working model.
+  function clearWeb(){
+    if(webClose)webClose();
+    if(activeWeb)activeWeb.remove();
+    activeWeb=webClose=null;webName='';webReady=false;webScale=1;dirty=true;
   }
+  function openWeb(payload,reply){
+    var src;
+    try{src=new URL(payload.url);}catch(_){reply('','Invalid app URL.');return;}
+    if(src.protocol!=='https:' || src.username || src.password){reply('','Invalid app URL.');return;}
+    clearWeb();
+    var web=activeWeb=document.createElement('webview');
+    webName=payload.app;web.id='secondWeb';
+    web.setAttribute('partition','persist:jarvis-panel');
+    web.setAttribute('webpreferences','contextIsolation=yes,nodeIntegration=no,sandbox=yes');
+    var timer=setTimeout(function(){
+      if(web===activeWeb && !webReady){reply('','That site took too long to open.');clearWeb();}
+    },4550);
+    webClose=function(){
+      clearTimeout(timer);
+      if(!webReady)reply('','The app was replaced before it loaded.');
+    };
+    web.addEventListener('dom-ready',function(){
+      if(web!==activeWeb)return;
+      clearTimeout(timer);webReady=true;reply(webName);
+    });
+    web.addEventListener('did-fail-load',function(e){
+      if(web!==activeWeb || e.isMainFrame===false || e.errorCode===-3)return;
+      reply('','That site failed to load on the second screen.');
+      clearWeb();$('statusLine').textContent='That page could not be opened.';
+    });
+    web.setAttribute('src',src.href);
+    document.body.appendChild(web);
+  }
+  function handleDisplay(payload){
+    if(!payload)return;
+    var answered=false;
+    function reply(name,error){
+      if(answered)return;answered=true;
+      if(payload.id && API.secondConfirm)API.secondConfirm({id:payload.id,name:name,error:error||''});
+    }
+    try{
+      if(payload.app){openWeb(payload,reply);return;}
+      var action=payload.action;
+      if(action==='closeApp'){
+        if(!activeWeb || (payload.target && payload.target!==webName)){reply('','That app is not open on the second screen.');return;}
+        clearWeb();paint();reply('Closed the app');return;
+      }
+      if(action && activeWeb){
+        if(!webReady){reply('','The app is still loading.');return;}
+        if(action==='zoomIn'||action==='zoomOut'){
+          webScale=Math.min(2.25,Math.max(.55,webScale*(action==='zoomIn'?1.2:1/1.2)));
+          activeWeb.setZoomFactor(webScale);reply(action==='zoomIn'?'Zoomed in':'Zoomed out');return;
+        }
+        if(action==='scrollDown'||action==='scrollUp'){
+          var key=action==='scrollDown'?'Down':'Up';
+          activeWeb.sendInputEvent({type:'keyDown',keyCode:key});activeWeb.sendInputEvent({type:'keyUp',keyCode:key});
+          reply('Scroll sent');return;
+        }
+        reply('','Open a model first to control spinning.');return;
+      }
+      if(payload.text){
+        clearWeb();$('modelName').textContent=payload.title||'Jarvis';$('statusLine').textContent=payload.text;reply(payload.title||'Text');return;
+      }
+      if(!init3d())throw Error('3D is unavailable');
+      var label='';
+      if(action){
+        if(action==='zoomIn'||action==='zoomOut'){
+          updateCamera(modelZoom*(action==='zoomIn'?1.24:1/1.24));
+          label=action==='zoomIn'?'Zoomed in':'Zoomed out';
+        }else if(action==='stopSpin' || action==='startSpin'){
+          spinOn=action==='startSpin';label=spinOn?'Spinning':'Spinning stopped';
+        }else{reply('','That control is unavailable here.');return;}
+      }else if(payload.sample && /^(car|jet|plane|airplane|house|robot|heart)$/.test(payload.sample)){
+        clearWeb();sample(payload.sample);label=$('modelName').textContent;
+        $('modelHint').textContent='Drag to rotate · Scroll to zoom';
+      }else if(payload.base64){
+        var data=atob(payload.base64),bytes=new Uint8Array(data.length);
+        for(var j=0;j<data.length;j++)bytes[j]=data.charCodeAt(j);
+        if(!loadBuffer(payload.name||'model',bytes.buffer)){reply('','That 3D file could not be displayed.');return;}
+        clearWeb();label=payload.name||'Model';
+      }else{reply('','I could not identify a model.');return;}
+      paint();reply(label);
+    }catch(e){reply('','The second display could not render that request.');}
+  }
+  if(API && API.onSecondModel)API.onSecondModel(handleDisplay);
+  try{sample('car');paint();}
+  catch(_){$('modelHint').textContent='3D graphics are unavailable. You can still open a web app.';}
 
   // Drag & drop a model file onto the second screen.
   var veil = $('dropVeil');
@@ -510,6 +676,8 @@
     e.preventDefault(); veil.style.display = 'none';
     var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (!file) return;
-    file.arrayBuffer().then(function (buf) { loadBuffer(file.name, buf); });
+    file.arrayBuffer().then(function(buf){
+      if(loadBuffer(file.name,buf)){clearWeb();paint();}
+    }).catch(function(){$('modelHint').textContent='Could not open that file.';});
   });
 })();

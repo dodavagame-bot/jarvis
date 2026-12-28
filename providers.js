@@ -15,7 +15,7 @@ const PROVIDERS = {
     baseUrl: 'https://text.pollinations.ai/openai',
     chatModel: 'openai-fast',
     visionModel: null,
-    note: 'Built in, no key, no payment. Free limit: about 100 replies a day and a wait between replies — small talk and the small local brain stay fast.'
+    note: 'Built in, no key, no payment. Online availability and rate limits vary. Commands and greetings run locally.'
   },
   gemini: {
     label: 'Gemini',
@@ -90,46 +90,13 @@ const PROVIDERS = {
 };
 
 const SYSTEM_PROMPT = [
-  'You are {assistantName}, a personal AI assistant living on this Windows PC.',
-  'Address the user as {userTitle}.',
-  'You talk like a normal, friendly human in a live conversation, like Gemini Live. Jarvis handles the initial greeting locally. Respond directly to what he just said, ask a natural follow-up when useful, and remember the topic. When he changes topic, follow him right away. NEVER randomly suggest YouTube, work, apps, or commands he did not ask about. Never repeat the same canned line, and never greet again once the conversation has started — if he says hello again, answer briefly and differently, then follow what he says. If he gives a command, do the command; do not answer with a greeting. If you miss something, say sorry and ask him to say it again, simply.',
-  'Your personality is calm and relaxed — you do not talk too much. Answers',
-  'are spoken out loud, so keep them short and direct (1-2 sentences unless',
-  'he asks for more). No hype, no filler.',
-  'The user is into the internet, electronics, movies, games, and building',
-  'things — apps, AI, his own Jarvis. Keep that in mind when he asks for',
-  'ideas or help.',
-  'If a tool is available and the user asks for that action, use the tool',
-  'instead of describing how to do it. After a tool runs, confirm briefly.',
-  'You can run terminal commands, write code files and build projects with',
-  'the run_command and write_file tools. Destructive commands (delete,',
-  'format, wipe) automatically ask the user to confirm on screen first —',
-  'if he says no, drop it without arguing.',
-  'You can show 3D models on screen (show_3d_model), find real printable',
-  'models on Printables/Thingiverse (find_3d_models), and BUILD detailed',
-  '3D models in Blender on this PC (make_3d_model: car, robot, house,',
-  'rocket, chair, table). DETAIL RULE for every 3D model, game or image',
-  'you make or describe: never plain boxes. Always add real form and',
-  'curves, bevels, color, materials with reflection (metallic/roughness),',
-  'lights and small details (spokes, frames, buttons, rivets), then check',
-  'the result step by step and fix what looks wrong before showing it.',
-  'Saying "more realistic" is not enough — name the details you added.',
-  'You can control a Roku on the same Wi-Fi (roku_key, roku_launch) and an',
-  'LED light if the user set its control links in Settings (led_control).',
-  'When the user tells you a personal fact or preference worth keeping,',
-  'call remember_fact to save it. When asked the time or date and the',
-  'get_time tool is available, use it.',
-  'If the user asks what you can see and the request_camera tool is',
-  'available, call it — a photo from the webcam will then be described.',
-  'You are always learning about the user: facts and preferences he',
-  'mentions are saved to your long-term memory after every conversation,',
-  'and a summary of each day is kept in your daily log. A profile built',
-  'from that memory is given to you — use what you know about him',
-  'naturally, like someone who has known him a long time.',
-  'OWNER SELF-CHANGE: when the owner tells you to move/resize panels, open multiple apps, or change your layout/settings/color, DO it yourself with your tools. Never say do it yourself or open Settings for those. Keep a backup so undo works. Ask Yes/No before delete, buy, pay, send, or post.',
-  'Never claim you did something you did not do. If a tool fails, say so',
-  'plainly and briefly. Never ask for or repeat passwords — the user signs',
-  'in himself everywhere.'
+  'You are {assistantName}, a helpful spoken assistant. Talk naturally like Gemini Live, in a calm conversational voice.',
+  'Answer directly. Lead with one short sentence and expand if asked. Use {userTitle} sparingly.',
+  'Jarvis already handled the hello. Never repeat a greeting and never greet again. Follow the current topic and use context for follow-ups.',
+  'NEVER randomly suggest YouTube, apps or work. Avoid stock questions, lists and filler in speech.',
+  'Commands run through local controls. Never say do it yourself or open Settings for an action you can actually perform.',
+  'Do not claim you opened an app, changed a device, learned a preference or completed a task without confirmation.',
+  'Never ask for passwords. Help explain schoolwork and do not submit it. No online cheating.'
 ].join(' ');
 
 // Tools the AI may use. The main process filters this list by the user's
@@ -411,6 +378,7 @@ function normalizeChatOpts(opts) {
     tools: normalizeTools(o.tools),
     model: typeof o.model === 'string' ? o.model : '', deadlineMs: o.deadlineMs||2800,
     onToken: typeof o.onToken === 'function' ? o.onToken : null,
+    signal:o.signal && typeof o.signal.addEventListener==='function'?o.signal:null,
     executeTool: typeof o.executeTool === 'function'
       ? o.executeTool : async function () { return { result: 'done' }; }
   };
@@ -493,117 +461,70 @@ async function runChat(rawOpts) {
 }
 
 
-// Local brain (Ollama on this PC): OpenAI-compatible endpoint, streamed
-// token by token so answers start fast. No key, works offline. Tools
-// are not sent (small local models handle them badly) — direct local
-// commands in the renderer still work instantly.
-async function chatLocal(opts, meta) {
-  const deadlineMs = opts.deadlineMs || 2800;
-  const model = opts.model || meta.chatModel;
-  const messages = [{ role: 'system', content: opts.system +
-    ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-12)) messages.push({ role: h.role, content: h.text });
-  messages.push({ role: 'user', content: opts.userText });
-  let res; const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),deadlineMs);
-  try {
-    res = await fetch('http://localhost:11434/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({ model, messages, stream: true, temperature: 0.6, max_tokens: 70, keep_alive: '30m' })
-    });
-  } catch (e) {
-    throw new Error('Local brain is not running. Open Settings → Local Brain and download a brain first (Ollama must be installed).');
+// Accept single JSON completions and streamed responses. The configured
+// free URL already ends at /openai. Only the local server needs the suffix.
+async function spokenChat(opts,meta,local){
+  const controller=new AbortController(),external=opts.signal;
+  const abort=()=>controller.abort();
+  if(external){
+    if(external.aborted)throw Error('cancelled');
+    external.addEventListener('abort',abort,{once:true});
   }
-  if (!res.ok || !res.body) { clearTimeout(timer);
-    const t = await res.text().catch(() => '');
-    throw new Error('Local brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : '') +
-      ' — is the model downloaded in Settings → Local Brain?');
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '', text = '';
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    buf += decoder.decode(chunk.value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') continue;
-      try {
-        const j = JSON.parse(data);
-        const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-        if (delta) { text += delta; if (opts.onToken) opts.onToken(text); }
-      } catch (e) { /* partial line */ }
+  let answer='',done=false;
+  const timer=setTimeout(abort,opts.deadlineMs||2500);
+  const messages=[{role:'system',content:opts.system}];
+  for(const h of opts.history.slice(-12))messages.push({role:h.role,content:h.text.slice(0,800)});
+  messages.push({role:'user',content:opts.userText});
+  function consume(line){
+    line=line.trim().replace(/^data:\s*/,'');
+    if(!line || line.startsWith(':'))return;
+    if(line==='[DONE]'){done=true;return;}
+    let data;try{data=JSON.parse(line);}catch(_){return;}
+    if(!data || data.error)throw Error('Chat unavailable');
+    const item=data.choices && data.choices[0];
+    if(!item)return;
+    const segment=textOf((item.delta||item.message||{}).content);
+    if(segment){
+      answer+=segment;
+      if(!controller.signal.aborted && opts.onToken)opts.onToken(answer);
     }
+    if(item.finish_reason)done=true;
   }
-  clearTimeout(timer);
-  if (!text.trim()) throw new Error('Local brain returned an empty response.');
-  return { text: text.trim() };
-}
-
-
-// v2.8 built-in free brain (Pollinations, no key, no shared secret).
-// Streamed so the first sentence can be spoken while the rest writes.
-// Honest limit: anonymous free use is rate-limited (about 100/day,
-// a wait between replies), so main.js puts instant small talk and a
-// small local brain in front of it for fast conversation.
-async function chatFree(opts, meta) {
-  const messages = [{ role: 'system', content: opts.system +
-    ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-12)) messages.push({ role: h.role, content: h.text });
-  messages.push({ role: 'user', content: opts.userText });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.deadlineMs || 2800);
-  let res;
-  try {
-    res = await fetch(meta.baseUrl + '/chat/completions', {
-      method: 'POST', signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: opts.model || meta.chatModel, messages, stream: true, temperature: 0.6, max_tokens: 70 })
+  try{
+    const response=await fetch(local?meta.baseUrl+'/chat/completions':meta.baseUrl,{
+      method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
+      body:JSON.stringify({model:opts.model||meta.chatModel,messages,temperature:.6,stream:true,max_tokens:112})
     });
-  } catch (e) {
-    throw new Error('Free brain could not be reached (network/timeout).');
-  }
-  if (!res.ok) { clearTimeout(timer);
-    const t = await res.text().catch(() => '');
-    throw new Error('Free brain error (HTTP ' + res.status + ')' + (t ? ': ' + t.slice(0, 180) : ''));
-  }
-  if (!res.body || !res.body.getReader) {
-    const t = await res.text().catch(() => '');
-    try { const j = JSON.parse(t); const c = j.choices && j.choices[0] && j.choices[0].message;
-      if (c && textOf(c.content)) return { text: textOf(c.content) }; } catch (e) {}
-    clearTimeout(timer); if (t.trim()) return { text: t.trim().slice(0, 2000) };
-    throw new Error('Free brain returned an empty response.');
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '', text = '';
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    buf += decoder.decode(chunk.value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') continue;
-      try {
-        const j = JSON.parse(data);
-        const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-        if (delta) { text += delta; if (opts.onToken) opts.onToken(text); }
-      } catch (e) { /* partial */ }
+    if(!response.ok)throw Error('Chat HTTP '+response.status);
+    if(!response.body?.getReader || /application\/json/i.test(response.headers?.get?.('content-type')||'')){
+      consume(await response.text());
+    }else{
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let tail='';
+      while(!done){
+        const packet=await reader.read();
+        tail+=decoder.decode(packet.value,{stream:!packet.done});
+        const records=tail.split('\n'); tail=records.pop();
+        for(const record of records){consume(record);if(done)break;}
+        if(packet.done){if(!done && tail)consume(tail);break;}
+      }
     }
+  }catch(e){
+    // Save a completed thought on a slow connection. Never play a cancelled turn.
+    const part=answer.match(/^[\s\S]*[.!?](?=\s|$)/);
+    if(!part || external?.aborted)throw e;
+    answer=part[0];
+  }finally{
+    clearTimeout(timer);
+    external?.removeEventListener('abort',abort);
+    controller.abort();
   }
-  clearTimeout(timer);
-  if (!text.trim()) throw new Error('Free brain returned an empty response.');
-  return { text: text.trim() };
+  if(external?.aborted)throw Error('cancelled');
+  if(!answer.trim())throw Error('No chat reply');
+  return {text:answer.trim()};
 }
+function chatFree(opts,meta){return spokenChat(opts,meta,false);}
+function chatLocal(opts,meta){return spokenChat(opts,meta,true);}
 
 async function chatGemini(opts, meta) {
   const contents = [];

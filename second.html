@@ -48,6 +48,16 @@
   #dropVeil { position: fixed; inset: 0; display: none; align-items: center;
     justify-content: center; background: rgba(0,0,0,.78); z-index: 9;
     font-size: 30px; color: #ffd7de; border: 3px dashed #ff2d55; }
+  #secondWeb { position:fixed; inset:0; width:100vw; height:100vh; display:flex; background:#0b0b0e; z-index:8 }
+  #right { min-width:0; min-height:0 }
+  #modelCanvas {overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#282932 0%,rgba(10,10,14,.4) 62%,transparent 84%)}
+  @media(max-aspect-ratio:1/1) {
+    #wrap { grid-template-columns:1fr; grid-template-rows:auto 1fr }
+    #left {padding:12px 20px;flex-direction:row;align-items:center;justify-content:space-between}
+    #left .card,#dateLine,#statusLine {display:none}
+    #ring {width:56px;height:56px;font-size:14px}
+    #clock {font-size:32px}
+  }
 </style>
 </head>
 <body>

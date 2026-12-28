@@ -23,7 +23,7 @@ ok('games gta war thunder', rend.includes('Grand Theft Auto V') && rend.includes
 ok('school canvas no password', rend.includes('never see or save your password') && rend.includes('not submit graded'));
 ok('devices scan', rend.includes('Scanning your house devices'));
 ok('voice section removed', !idx.includes('kokoroVoiceSelect'));
-ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.23.0');
+ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.24.0');
 ok('family in build files', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).build.files.includes('family.js'));
 
 function post(port, body) {
@@ -40,6 +40,12 @@ function post(port, body) {
   const info = await fam.info();
   const port=Number(new URL(info.url).port);
   ok('family url+qr', /\/pair\?t=/.test(info.url) && info.qr.length >= 25);
+  // Simulate another local process already holding the default pairing port.
+  const busy=createFamily(fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-busy-')),true,port);
+  const [first,second]=await Promise.all([busy.info(),busy.info()]);
+  ok('busy port falls back and concurrent refreshes share one listener',
+    !!first.url && new URL(first.url).port!==String(port) && second.url===first.url && first.qr.length>20);
+  busy.close();
   const token = info.url.split('t=')[1];
   const bad = await post(port, { agree:true, token: 'wrong', name: 'Mom', lat: 1, lon: 2 });
   ok('wrong token refused', bad.status === 403 && fam.list().length === 0);
@@ -56,7 +62,13 @@ function post(port, body) {
   const clear=await post(port,{deviceId:good.body.deviceId,secret:good.body.secret,clear:true});
   ok('stop sharing clears GPS without unpairing',clear.status===200&&fam.list()[0].lat==null);
   const info2 = await fam.newToken();
-  ok('new QR token differs', info2.url !== info.url);
+  ok('new QR token differs',info2.url!==info.url && info2.qr.join('')!==info.qr.join(''));
+  const stale=await fetch(info.url);
+  ok('old QR refused after rotation',stale.status===403);
+  const fresh=await fetch(info2.url);
+  ok('new QR opens the consent page',fresh.status===200 && (await fresh.text()).includes('I agree'));
+  ok('saved phone survives QR rotation',fam.list().length===1 && fam.list()[0].name==='Mom');
+  fam.close();saved.close();
   ok('separate install data', createFamily(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fam2-'))).list().length === 0);
   console.log(pass + '/' + (pass + fail) + ' pass');
   process.exit(fail ? 1 : 0);

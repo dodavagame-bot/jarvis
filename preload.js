@@ -8,6 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('jarvis', {
   getState: () => ipcRenderer.invoke('jarvis:get-state'),
+  kokoro: request => ipcRenderer.invoke('jarvis:kokoro', request),
   saveVoice: voice => ipcRenderer.invoke('jarvis:save-voice', voice),
   savePerms: perms => ipcRenderer.invoke('jarvis:save-perms', perms),
   setCity: city => ipcRenderer.invoke('jarvis:set-city', city),

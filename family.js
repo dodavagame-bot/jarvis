@@ -93,19 +93,21 @@ function qrMatrix(text) {
 /* ---------------- family pairing server ------------------------------ */
 function lanIp() {
   const choices=[];
-  for(const [name,entries] of Object.entries(os.networkInterfaces()))for(const a of entries||[]){
-    if(a.internal || !(a.family==='IPv4'||a.family===4) || a.address.startsWith('169.254.'))continue;
-    const score=(/wi-?fi|wlan|wireless/i.test(name)?6:0)+(/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(a.address)?3:0)
-      -(/virtual|loopback|hyper-v|vethernet|vmware|docker/i.test(name)?12:0);
-    choices.push({ip:a.address,score});
+  for(const [name,entries] of Object.entries(os.networkInterfaces())) for(const a of entries||[]){
+    if(a.internal || !(a.family==='IPv4'||a.family===4))continue;
+    if(!/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(a.address))continue;
+    if(/virtual|loopback|hyper-v|vethernet|vmware|docker|wsl|tailscale|vpn|zerotier/i.test(name))continue;
+    choices.push({ip:a.address,score:/wi-?fi|wlan|wireless/i.test(name)?2:1});
   }
-  choices.sort((a,b)=>b.score-a.score);
-  return choices[0]?.ip||'127.0.0.1';
+  return choices.sort((a,b)=>b.score-a.score)[0]?.ip||'';
 }
-function createFamily(userDataDir,loopback=false) {
+function createFamily(userDataDir,loopback=false,testPort=0) {
   const file = path.join(userDataDir, 'family.json');
   let store = { installId: crypto.randomBytes(8).toString('hex'), devices: [] };
   try { const raw = JSON.parse(fs.readFileSync(file, 'utf8')); if (raw && raw.installId) store = raw; } catch (e) {}
+  // Keep valid pairings even after an upgrade from a partial data file.
+  store.devices=(Array.isArray(store.devices)?store.devices:[]).filter(d=>d && typeof d.name==='string' &&
+    typeof d.id==='string' && d.id && typeof d.secret==='string' && d.secret);
   const save = () => { try { fs.mkdirSync(userDataDir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(store, null, 2)); } catch (e) {} };
   save();
   let pairToken = crypto.randomBytes(9).toString('hex'); // NEW every launch
@@ -162,10 +164,19 @@ function stopSharing(){endWatch();document.getElementById('ok').checked=false;if
 document.getElementById('leave').onclick=stopSharing;
 document.getElementById('ok').onchange=function(){if(!this.checked)stopSharing();};
 </script></body>`;
-  function start() {
-    if (server) return port ? Promise.resolve(port) : new Promise(resolve=>{server.once('listening',()=>resolve(port));server.once('error',()=>resolve(0));});
-    return new Promise(resolve => {
-      server = http.createServer((req, res) => {
+  let boundHost='', pending=null, lastError='';
+  function stopServer(){
+    const old=server;server=null;port=0;boundHost='';
+    if(old){try{old.close();old.closeAllConnections?.();}catch(_){}}
+  }
+  function start(host){
+    if(pending)return pending.then(()=>start(host));
+    if(server && port && host===boundHost && server.listening)return Promise.resolve(port);
+    stopServer();
+    if(!host)return Promise.resolve(0);
+    const preferred=loopback?testPort:(Number.isInteger(store.port)&&store.port>=1024&&store.port<=65535?store.port:8791);
+    pending = new Promise(resolve => {
+      const instance=server=http.createServer((req, res) => {
         res.setHeader('Cache-Control','no-store');
         res.setHeader('Referrer-Policy','no-referrer');
         if (req.method === 'GET' && req.url.startsWith('/pair')) {
@@ -222,18 +233,45 @@ document.getElementById('ok').onchange=function(){if(!this.checked)stopSharing()
         }
         res.writeHead(404); res.end('Jarvis Family');
       });
-      server.on('error',()=>{server=null;port=0;resolve(0);});
-      server.listen(loopback?0:8791, loopback?'127.0.0.1':'0.0.0.0', () => { port = server.address().port; resolve(port); });
-    });
+      let selected=preferred;
+      function bind(){
+        try{instance.listen(selected,host);}
+        catch(e){onError(e);}
+      }
+      function onError(e){
+        if(instance!==server)return;
+        if(!port && selected && (e.code==='EADDRINUSE'||e.code==='EACCES')){
+          selected=0;bind();return;
+        }
+        lastError=e.code==='EACCES'?'Network access was denied. Allow Jarvis on your private network, then refresh.':
+          'Pairing could not start. Reconnect to home Wi-Fi and refresh.';
+        stopServer();resolve(0);
+      }
+      instance.on('error',onError);
+      instance.once('listening',()=>{
+        if(instance!==server){resolve(0);return;}
+        port=instance.address().port;boundHost=host;lastError='';
+        // A stable origin keeps the phone browser's saved pairing across restarts.
+        if(!loopback && store.port!==port){store.port=port;save();}
+        resolve(port);
+      });
+      bind();
+    }).finally(()=>{pending=null;});
+    return pending;
   }
   return {
     async info() {
-      const listening=await start();
-      if(!listening)return {url:'',qr:[],devices:this.list(),message:'Family pairing port is busy. Close the other Jarvis window and retry.'};
-      const url='http://'+(loopback?'127.0.0.1':lanIp())+':'+port+'/pair?t='+pairToken;
-      let qr = []; try { qr = qrMatrix(url); } catch (e) {}
-      return { url, qr, installId: store.installId, devices: this.list() };
+      const host=loopback?'127.0.0.1':lanIp();
+      const listening=await start(host);
+      const result={url:'',qr:[],installId:store.installId,devices:this.list()};
+      if(!host)return {...result,message:'Connect this computer to your home Wi-Fi or Ethernet and press Refresh.'};
+      if(!listening)return {...result,message:lastError||'Pairing could not start. Press Refresh to retry.'};
+      result.url='http://'+host+':'+listening+'/pair?t='+pairToken;
+      try{result.qr=qrMatrix(result.url);}
+      catch(_){result.message='Open the pairing link below on your phone or try New QR.';}
+      return result;
     },
+    close:stopServer,
     newToken() { pairToken = crypto.randomBytes(9).toString('hex'); return this.info(); },
     list(){return store.devices.map(d=>({id:d.id,name:d.name,lat:d.lat,lon:d.lon,acc:d.acc,fixAt:d.fixAt||null,moving:d.moving??null,lastSeen:d.lastSeen||null,checkinAt:d.checkinAt||null}));},
     ring(who) { const w = String(who || '').toLowerCase();

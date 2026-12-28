@@ -4,22 +4,64 @@ const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.23.0','version');
+ok(pkg.version==='2.24.0','version');
 ok(!h.includes('kokoroVoiceSelect')&&r.includes('am_michael'),'voice automatic Michael no picker');
 ok(h.includes('vibSelect'),'vibration stays');
 ok(!h.includes('piperVoiceSelect'),'voice controls removed');
 ok(r.includes("voice:d.voice||'am_michael'")&&r.includes('voice:kv,speed:ks'),'chosen voice reaches Kokoro worker');
-ok(r.includes('kokoroVoice: kvSel ? kvSel.value'),'choice saved from Settings');
+ok(r.includes('API.saveVoice(v)') && r.includes('s.voice && s.voice.kokoroVoice'),'saved voice survives a Settings reload');
 ok(m.includes('kokoroVoice:')&&m.includes("'am_michael'"),'choice persisted+whitelisted in main');
 ok(!r.includes("rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95"),'absent controls cannot wipe rate');
 ok(r.includes('tried.kokoro = true')&&r.includes('tried.piper = true'),'each voice tried once, no silent loop');
 ok(r.includes('silentFor > 450')&&m.includes("runOne('free','openai-fast',2100)"),'3-4s speed budget');
-ok(r.includes('rate: 1.0')&&r.includes('speed:ks'),'speaks a little faster');
-ok(h.includes('id="btnUpdate"')&&h.includes('Update Jarvis')&&h.includes('id="updateVersion"')&&h.includes('id="updateStatus"'),'big Update button top of Settings');
-ok(h.indexOf('id="btnUpdate"')<h.indexOf('<h2>Circle</h2>'),'Update button before Voice, seen at once');
+ok(r.includes('rate: 1.06')&&r.includes('speed:ks'),'slightly faster default without pitch shifting');
+ok(h.includes('id="btnUpdate"')&&h.includes('id="updateVersion"')&&h.includes('id="updateStatus"'),'update action and status');
+ok(h.indexOf('id="btnUpdate"')<h.indexOf('id="vibSelect"'),'update stays in header');
 ok(r.includes('API.checkUpdate')&&m.includes("ipcMain.handle('jarvis:check-update'")&&m.includes('quitAndInstall'),'button checks/downloads/installs');
 ok(m.includes('autoInstallOnAppQuit = true')&&m.includes('checkUpdatesQuiet'),'auto-update kept');
-ok(r.includes('Loading the best man voice')&&r.includes('previewToken'),'test voice waits for best man voice, latest pick only');
-ok(r.includes("(pv && pv.value) ? pv.value")&&m.includes("typeof v.name==='string'&&v.name"),'empty controls cannot wipe saved voice');
+ok(r.includes('signalVoice(true)')&&r.includes('withinSpeechBudget(wait,')&&r.includes('my===speakToken'),'first voice load respects interruptions');
+ok(!r.includes('voiceSpeedSelect')&&m.includes("typeof v.name==='string'&&v.name"),'empty controls cannot wipe a saved voice');
 ok(r.includes('close it'),'Rise close kept');
-console.log(n+'/'+n+' voice regression checks pass');
+const vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const ids=vm.runInNewContext(r.match(/var maleVoiceIds=(\[[^\]]+\])/)[1]);
+const allowed=vm.runInNewContext(m.match(/const MALE_VOICES=(\[[^\]]+\])/)[1]);
+ok(ids.length===12&&new Set(ids).size===12&&ids.every(id=>allowed.includes(id)),'12 recognized voices, one active speaker');
+const code=r.slice(r.indexOf('  function sanitizeForSpeech'),r.indexOf('  function speechFinished'))+
+ 'function speechFinished(){};'+r.slice(r.indexOf('  var kokoroTTS='),r.indexOf('  var actionTimer ='));
+const tick=()=>new Promise(res=>setImmediate(res));
+(async()=>{
+  const events=[],calls=[],noop=()=>{};
+  let audioCount=0,played=0,piperCalls=0,boot;
+  // Exercise the actual utility-process conversion using generated test samples.
+  const speech=fs.readFileSync(path.join(__dirname,'piper.js'),'utf8');
+  const encode=vm.runInNewContext(speech.slice(speech.indexOf('function speechWav('),speech.indexOf('function startSpeechEngine'))+';speechWav',{Buffer});
+  const base64=encode(new Float32Array([0,.12,-.31,.22,0]),24000);
+  const bytes=Buffer.from(base64,'base64');
+  ok(bytes.toString('ascii',0,4)==='RIFF' && bytes.readUInt32LE(24)===24000 && bytes.length===54,'local 24 kHz PCM output');
+  assert.throws(()=>encode(new Float32Array(20),24000),/Silent/);
+  const c={Blob,atob,speaking:false,busy:false,window:{jarvisState:{set:s=>events.push(s)}},setTimeout:noop,clearTimeout:noop,
+    voiceCfg:{kokoroVoice:'am_michael',rate:1.06},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL:noop},
+    API:{kokoro:async task=>{if(task.type==='load')return new Promise(r=>boot=r);calls.push(task);return{ok:true,base64};},
+      ttsPiper:async()=>{piperCalls++;return {ok:true,base64};}},
+    Audio:class{pause(){} async play(){audioCount++;this.onplay();queueMicrotask(()=>this.onended?.());}}};
+  vm.runInNewContext(code,c);
+  c.loadKokoro();c.speak('How is your day?',()=>played++);await tick();
+  ok(audioCount===0 && piperCalls===0,'no backup playback during neural warm-up');
+  boot({ok:true});await tick();
+  ok(calls.length===1 && calls[0].voice==='am_michael' && calls[0].speed===1.06 && played===1,'Michael reaches the speech process');
+  c.speak('How is your day?');await tick();
+  ok(calls.length===1 && audioCount===2,'cached speech starts without repeated generation');
+  for(const id of ids){
+    c.voiceCfg.kokoroVoice=id;c.voiceCfg.rate=1.12;
+    c.speak('Testing pace.');await tick();
+    assert.equal(calls.at(-1).voice,id);assert.equal(calls.at(-1).speed,1.12);
+  }
+  const long='This is my first sentence. There is a second sentence, and it should be prepared while the first is speaking. Here is the end.';
+  const pos=calls.length;c.speak(long,()=>played++);await tick();
+  ok(calls.slice(pos).map(v=>v.text).join(' ')===long && played===2,'no missing, reordered or duplicated text');
+  let release;c.API.kokoro=()=>new Promise(resolve=>release=resolve);
+  const count=audioCount;c.speak('Discard this phrase on interruption.');c.speakToken++;
+  release({ok:true,base64});await tick();
+  ok(audioCount===count,'cancelled speech cannot play');
+  console.log(n+'/'+n+' voice regression checks pass');
+})().catch(e=>{console.error(e);process.exitCode=1;});

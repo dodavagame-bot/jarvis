@@ -73,7 +73,7 @@ const MALE_VOICES=['am_michael','am_adam','am_echo','am_eric','am_liam','am_puck
 const DEFAULT_CONFIG = {
   provider: 'free',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
-  voice: { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false },
+  voice: { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false },
   // v2.1: Dodava's direct instruction — "I give him permission for
   // everything." All toggles start ON (still switchable in Settings).
   perms: { control: true, camera: true, apps: true, system: true, devices: true },
@@ -167,7 +167,7 @@ function loadConfig() {
   };
   // A release must never migrate a saved voice or speed just because it matches an older default.
   if (!MALE_VOICES.includes(out.voice.kokoroVoice)) out.voice.kokoroVoice='am_michael';
-  out.voice.provider='piper';
+  out.voice.provider='kokoro';
   out.voice.piperVoice = piper.voiceById(out.voice.piperVoice).id;
   out.voice.piperDeclined = false; // v2.7: voice auto-downloads, old No is cleared
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
@@ -632,12 +632,67 @@ ipcMain.handle('jarvis:save-voice', (_e, voice) => {
   if(Number.isFinite(v.pitch))cfg.voice.pitch=Math.min(1.4,Math.max(0.5,v.pitch));
   if(typeof v.name==='string'&&v.name)cfg.voice.name=v.name.slice(0,180);
   if(v.piperVoice)cfg.voice.piperVoice=piper.voiceById(v.piperVoice).id;
-  cfg.voice.provider='piper';
+  cfg.voice.provider='kokoro';
   saveConfig(cfg);
   return publicState();
 });
 
 // Offline fallback for the Kokoro worker. No credential or paid voice path.
+// One persistent utility process owns the local neural model. Keep all
+// downloads, inference and audio conversion out of the Electron event loop.
+let voiceProcess=null,voiceBoot=null,voiceJobId=0;
+const voiceJobs=new Map();
+function finishVoiceJob(id,result){
+  const job=voiceJobs.get(id);if(!job)return;
+  clearTimeout(job.timer);voiceJobs.delete(id);job.resolve(result);
+}
+function closeVoiceProcess(child){
+  if(!child || child!==voiceProcess)return;
+  voiceProcess=null;voiceBoot=null;
+  for(const id of voiceJobs.keys())finishVoiceJob(id,{ok:false});
+  try{child.kill();}catch(_){}
+}
+function voiceJob(payload,timeout){
+  const child=voiceProcess;
+  if(!child || voiceJobs.size>=4)return Promise.resolve({ok:false});
+  return new Promise(resolve=>{
+    const id=++voiceJobId;
+    const timer=setTimeout(()=>{
+      finishVoiceJob(id,{ok:false});
+      if(payload.type==='load')closeVoiceProcess(child);
+    },timeout);
+    voiceJobs.set(id,{timer,resolve});
+    try{child.postMessage({...payload,id,expires:Date.now()+timeout});}
+    catch(_){finishVoiceJob(id,{ok:false});}
+  });
+}
+function prepareVoice(){
+  if(voiceBoot)return voiceBoot;
+  try{
+    require.resolve('kokoro-js');
+    const child=voiceProcess=require('electron').utilityProcess.fork(path.join(__dirname,'piper.js'),[],{serviceName:'Jarvis speech'});
+    child.on('message',result=>{
+      if(child===voiceProcess && result)finishVoiceJob(result.id,result);
+    });
+    child.once('exit',()=>closeVoiceProcess(child));
+    child.once('error',()=>closeVoiceProcess(child));
+    voiceBoot=voiceJob({type:'load',cache:path.join(app.getPath('userData'),'kokoro')},150000).then(result=>{
+      if(!result.ok)closeVoiceProcess(child);
+      return result.ok;
+    });
+    return voiceBoot;
+  }catch(_){closeVoiceProcess(voiceProcess);return Promise.resolve(false);}
+}
+ipcMain.handle('jarvis:kokoro',async(event,request)=>{
+  if(!win || event.sender!==win.webContents || !request)return {ok:false};
+  if(request.type==='load')return {ok:await prepareVoice()};
+  if(request.type!=='say' || !MALE_VOICES.includes(request.voice) ||
+      typeof request.text!=='string' || !request.text.trim() || request.text.length>480)return {ok:false};
+  if(!await prepareVoice())return {ok:false};
+  const speed=Math.max(.90,Math.min(1.2,Number(request.speed)||1.06));
+  return voiceJob({type:'say',text:request.text,voice:request.voice,speed},6500);
+});
+
 function piperProgress(text) { notifyAction(text); }
 let piperSetupPromise = null;
 async function ensurePiper(forceAsk) {
@@ -666,7 +721,7 @@ ipcMain.handle('jarvis:piper-install', async (_e, voiceId) => {
   if (voiceId) {
     const cfg = loadConfig();
     cfg.voice.piperVoice = piper.voiceById(voiceId).id;
-    cfg.voice.provider = 'piper';
+    cfg.voice.provider = 'kokoro';
     cfg.voice.piperDeclined = false;
     saveConfig(cfg);
   }
@@ -1851,7 +1906,7 @@ async function ensureWhisper() {
 ipcMain.handle('jarvis:whisper-install', async () => ensureWhisper());
 ipcMain.handle('jarvis:transcribe', async (_e, wavBase64) => {
   try { return await whisper.transcribe(app.getPath('userData'), wavBase64); }
-  catch (e) { return { ok: false, message: 'Jarvis ears hit a problem. Type instead, or test the mic in Settings, Voice.' }; }
+  catch (e) { return { ok: false, message: 'Speech recognition could not start. Test the microphone in Settings.' }; }
 });
 ipcMain.handle('jarvis:save-friends', (_e, f) => {
   const cfg = loadConfig();
@@ -1919,10 +1974,11 @@ function setupUpdater() {
 }
 function checkUpdatesQuiet() {
   if (!autoUpdater || !app.isPackaged || updateReady) return;
-  if (updateState.phase === 'checking' || updateState.phase === 'downloading') return;
+  if (['checking','downloading','available','installing'].includes(updateState.phase))return;
   try { const p = autoUpdater.checkForUpdates(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
 async function checkForUpdatesManual() {
+  if(updateState.phase==='installing')return publicUpdateState();
   // Already downloaded: this tap installs it and restarts Jarvis.
   if (updateReady && autoUpdater) {
     setUpdateState({ phase: 'installing', percent: 100,
@@ -1930,6 +1986,7 @@ async function checkForUpdatesManual() {
     setTimeout(() => {
       try { quitting = true; autoUpdater.quitAndInstall(false, true); }
       catch (e) {
+        quitting=false;
         setUpdateState({ phase: 'downloaded',
           message: 'New Jarvis is downloaded. Close Jarvis fully and reopen him to install it.' });
       }
@@ -2071,9 +2128,8 @@ function sendSecondStatus(text) {
 ipcMain.handle('jarvis:get-displays', async (_e, openIt) => {
   const list = await displaysInfo();
   const cfg = loadConfig();
-  // Refresh monitors is an explicit ask: pop second screen if there is one.
-  let opened=false;
-  if (openIt && list.length >= 2 && cfg.secondMonitor !== false) opened = !!applySecondMonitor(true).open;
+  // Detection and permission changes never create a second window.
+  const opened=false;
   return { displays: list, secondMonitor: cfg.secondMonitor !== false, opened,
     secondOpen: !!(secondWin && !secondWin.isDestroyed()) };
 });
@@ -2082,7 +2138,7 @@ ipcMain.handle('jarvis:save-second-monitor', (_e, on) => {
   cfg.secondMonitor = !!on;
   saveConfig(cfg);
   if (!on) secondWanted = false; // off = close it now
-  const r = applySecondMonitor(!!on); // turning ON is an explicit ask: pop it
+  const r = applySecondMonitor(false);
   return Object.assign(publicState(), { secondResult: r });
 });
 ipcMain.handle('jarvis:open-second', () => {
@@ -2112,7 +2168,15 @@ ipcMain.on('jarvis:second-confirm', (_e, info) => {
 ipcMain.handle('jarvis:second-model', async (_e, payload) => {
   if(!win||_e.sender!==win.webContents||!payload)return {ok:false,message:'Use the main window.'};
   if(payload.app && !loadConfig().perms.apps)return {ok:false,message:'Opening apps is disabled.'};
-  if(!payload.explicit && (!secondWin||secondWin.isDestroyed()))
+  if(payload.app){
+    const sites={tiktok:'https://www.tiktok.com',youtube:'https://www.youtube.com',instagram:'https://www.instagram.com',google:'https://www.google.com',
+      gmail:'https://mail.google.com',spotify:'https://open.spotify.com',twitch:'https://www.twitch.tv',discord:'https://discord.com/app',
+      whatsapp:'https://web.whatsapp.com',telegram:'https://web.telegram.org',github:'https://github.com',shopify:'https://admin.shopify.com',
+      facebook:'https://www.facebook.com',x:'https://x.com',twitter:'https://x.com',netflix:'https://www.netflix.com'};
+    if(!Object.hasOwn(sites,payload.app))return {ok:false,message:'That app is unavailable on the second screen.'};
+    payload={app:payload.app,url:sites[payload.app],explicit:payload.explicit===true};
+  }
+  if((!payload.explicit || payload.action==='closeApp') && (!secondWin||secondWin.isDestroyed()))
     return {ok:false,message:'Say open second screen first.'};
   const r = applySecondMonitor(payload.explicit===true);
   const targetWindow=secondWin;
@@ -2556,7 +2620,7 @@ function createWindow() {
       setTimeout(() => ensureWhisper().catch(() => {}), 1500);
       setTimeout(refreshLocalCache, 3200);
       setTimeout(() => {
-        if (loadConfig().voice.provider === 'piper') ensurePiper(false).catch(() => {});
+        if (!voiceProcess) ensurePiper(false).catch(() => {});
       }, 5500);
     });
     startDeviceWatcher();
@@ -2691,7 +2755,7 @@ process.on('unhandledRejection', err => {
   console.error('Jarvis promise error (kept running): ' + (err && err.message));
 });
 
-app.on('before-quit',()=>{quitting=true;});
+app.on('before-quit',()=>{quitting=true;closeVoiceProcess(voiceProcess);if(familySvc)familySvc.close();});
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {

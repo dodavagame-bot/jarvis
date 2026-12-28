@@ -69,6 +69,6 @@ ok('distinct jet outline',points('jet').length>800 && points('car').length>500);
 ok('brain no re-greet',P.includes('never greet again'));
 ok('family ring is wired to Electron',M.includes("ipcMain.handle('jarvis:family-ring'") &&
   read('preload.js').includes("ipcRenderer.invoke('jarvis:family-ring'"));
-ok('version 2.23.0',JSON.parse(read('package.json')).version==='2.23.0');
+ok('version 2.24.0',JSON.parse(read('package.json')).version==='2.24.0');
 console.log(pass+'/'+(pass+fail)+' routing checks');
 if(fail)process.exitCode=1;

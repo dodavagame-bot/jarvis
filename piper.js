@@ -1,19 +1,8 @@
 'use strict';
 /*
- * piper.js — Jarvis's own human voice. Free forever, NO API key,
- * NO payment, no account. Piper is free open-source text-to-speech
- * that runs ON this PC (offline after one download).
- *
- * One-time download (only after the user taps Yes):
- *   - Piper program ~22 MB from the official GitHub release
- *     (github.com/rhasspy/piper, release 2023.11.14-2)
- *   - Ryan voice (deep American man) ~61 MB from Hugging Face
- *     rhasspy/piper-voices, PINNED to tag v1.0.0 — the current
- *     "main" voice files were retrained and crash this Piper
- *     program ("Phonemes must be one codepoint", tested live
- *     2026-12-27); the v1.0.0 files synthesize correctly.
- * Total about 86 MB, stored in Electron userData/piper so app
- * updates never erase it. Each PC downloads its own copy.
+ * Local speech. Electron starts the Kokoro engine in its own process.
+ * The separate Piper download is the offline backup. Model files live
+ * in the app profile, outside the installation directory.
  */
 const fs = require('fs');
 const path = require('path');
@@ -177,7 +166,7 @@ async function install(userDataDir, onProgress, voiceId) {
       }
       try { fs.unlinkSync(archive); } catch (e) {}
       if (!r.ok || !fileOk(p.exe, 100000)) {
-        return { ok: false, message: 'The voice program downloaded but would not open. Check the internet and try again in Settings, Voice.' };
+        return { ok: false, message: 'The backup speech program could not start. Check the download and reopen Jarvis.' };
       }
       if (process.platform !== 'win32') { try { fs.chmodSync(p.exe, 0o755); } catch (e) {} }
     }
@@ -196,7 +185,7 @@ async function install(userDataDir, onProgress, voiceId) {
     say('Human voice ready.');
     return { ok: true, message: p.voice.name + ' voice is ready. Free forever, no key. Jarvis will sound human now.' };
   } catch (e) {
-    return { ok: false, message: 'The voice download failed: ' + e.message + ' Check the internet and try again in Settings, Voice.' };
+    return { ok: false, message: 'The voice download failed: ' + e.message + ' Check your internet connection and reopen Jarvis.' };
   } finally {
     installing = false;
   }
@@ -229,5 +218,53 @@ async function synthesize(userDataDir, text, rate, voiceId) {
     await fs.promises.unlink(wav).catch(()=>{});
   }
 }
+
+// Generate a mono WAV off the UI thread. Keep a little air around words,
+// but trim long leading / trailing padding between streamed sentences.
+function speechWav(samples, sampleRate){
+  if(!samples || !samples.length || samples.length>sampleRate*45)throw Error('No usable speech');
+  let a=0,b=samples.length;
+  while(a<b && Math.abs(samples[a])<.001)a++;
+  while(b>a && Math.abs(samples[b-1])<.001)b--;
+  if(a===b)throw Error('Silent speech');
+  a=Math.max(0,a-Math.round(sampleRate*.025));
+  b=Math.min(samples.length,b+Math.round(sampleRate*.095));
+  const n=b-a, wav=Buffer.alloc(44+n*2);
+  wav.write('RIFF',0);wav.writeUInt32LE(36+n*2,4);wav.write('WAVEfmt ',8);
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(sampleRate,24);wav.writeUInt32LE(2*sampleRate,28);
+  wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(n*2,40);
+  for(let i=0;i<n;i++){
+    const value=Math.min(1,Math.max(-1,samples[a+i]));
+    wav.writeInt16LE(Math.round(value*(value<0?32768:32767)),44+i*2);
+  }
+  return wav.toString('base64');
+}
+function startSpeechEngine(port){
+  let model,queue=Promise.resolve();
+  async function runJob(task){
+    if(task.type==='load'){
+      const runtime=require('@huggingface/transformers');
+      const {KokoroTTS}=require('kokoro-js');
+      await fs.promises.mkdir(task.cache,{recursive:true});
+      runtime.env.cacheDir=task.cache;
+      runtime.env.allowLocalModels=false;
+      runtime.env.useFSCache=true;
+      model=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{
+        dtype:'q8',device:'cpu',cache_dir:task.cache
+      });
+      port.postMessage({id:task.id,ok:true});return;
+    }
+    if(!model || task.expires<Date.now())throw Error('Expired voice request');
+    const speech=await model.generate(task.text,{voice:task.voice,speed:task.speed});
+    const base64=speechWav(speech.audio,speech.sampling_rate||24000);
+    port.postMessage({id:task.id,ok:true,base64});
+  }
+  port.on('message',event=>{
+    const task=event.data;
+    queue=queue.then(()=>runJob(task)).catch(()=>port.postMessage({id:task.id,ok:false}));
+  });
+}
+if(process.parentPort)startSpeechEngine(process.parentPort);
 
 module.exports = { status, install, synthesize, paths, assetFor, voiceById, VOICES, DOWNLOAD_MB };

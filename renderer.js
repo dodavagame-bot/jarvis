@@ -76,7 +76,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 1.0, pitch: 1.0, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
+  var voiceCfg = { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -620,12 +620,8 @@
   requestAnimationFrame(frame);
 
   // ------------------------------------------------------------ mic ----
-  // v2.6.3: headphones mic connected, Windows permission OK, but saying
-  // hello did nothing — Electron speech recognition fails silently and
-  // mic errors were swallowed. Now: chosen mic with fallback, plain
-  // errors, "Listening..." / "I heard: ..." on the main screen, and
-  // free local Whisper ears (whisper.js) as the real listener.
-  // Recognition stays only as a fallback until listening downloads.
+  // Keep a single live stream. A test may borrow it, including when auto listen is off.
+  var micSource=null, micGeneration=0, rejectedMicId='', micRequestId='', micStarting=null;
   var audioCtx = null, analyser = null, micData = null, micOn = false;
   var micStream = null, selectedMicId = '', micWorks = false;
   var micError = '', whisperReady = false, micTestMode = false;
@@ -635,81 +631,123 @@
     if (el) { el.textContent=''; el.classList.remove('show'); }
   }
   function micPlainError(e) {
-    var name = (e && e.name) || '';
-    if (name === 'NotAllowedError' || name === 'SecurityError') {
-      return 'Windows is blocking the microphone. Open Windows Settings → Privacy & security → Microphone, turn ON Microphone access and Let desktop apps access your microphone, then tap Test mic again.';
+    switch(e && e.name){
+      case 'NotAllowedError':case 'SecurityError':
+        return 'Microphone blocked. Allow microphone access for desktop apps in your system privacy settings, then retry.';
+      case 'NotFoundError':case 'OverconstrainedError':
+        return 'No microphone found. Plug in a headset and try again.';
+      case 'NotReadableError':case 'AbortError':
+        return 'Cannot open the microphone. Check the connection and close other apps using it.';
+      default:return 'Microphone could not start. Check your audio input and try again.';
     }
-    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-      return 'That microphone was not found. Plug in your headphones, tap Refresh mic list, pick the headphone mic, then Test mic.';
-    }
-    if (name === 'NotReadableError' || name === 'AbortError') {
-      return 'The microphone is busy or Windows could not open it. Close other apps using the mic, unplug and plug the headphones back in, then Test mic.';
-    }
-    return 'The microphone could not start (' + (name || 'unknown') + '). Check the headphone plug, then tap Test mic again.';
   }
-  function getMicStream() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return Promise.reject(new Error('no-media-devices'));
-    }
-    var exact = selectedMicId
-      ? { audio: { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
-      : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
-    var withTimeout = function (p) { // v2.15: mic open can never hang forever
-      return Promise.race([p, new Promise(function (_, rej) {
-        setTimeout(function () { var e = new Error('mic timeout'); e.name = 'NotReadableError'; rej(e); }, 6000);
-      })]);
-    };
-    return withTimeout(navigator.mediaDevices.getUserMedia(exact)).catch(function (e) {
-      // Chosen/headphone mic vanished or busy: forget it, use default.
-      if (selectedMicId) {
-        selectedMicId = '';
-        return withTimeout(navigator.mediaDevices.getUserMedia({ audio: true }));
-      }
-      throw e;
-    });
+  function releaseMic(stream){
+    if(!stream)return;
+    stream.getTracks().forEach(function(t){t.onended=t.onmute=null;t.stop();});
   }
   function stopMicStream() {
-    if (vadRecorder || vadBusy || vadCarry) vadStopSegment(true);
-    if (micStream) micStream.getTracks().forEach(function (t) { t.stop(); });
-    micStream = null; micOn = false; analyser = null;
+    ++micGeneration; micStarting=null;
+    vadStopSegment(true);
+    if(micSource)try{micSource.disconnect();}catch(_){}
+    micSource=null;
+    releaseMic(micStream);
+    micRequestId='';micStream=null;micOn=micWorks=false;analyser=null;
   }
-  var micStarting = null;
+  function refreshMicList() {
+    var media=navigator.mediaDevices;
+    if(!media || !media.enumerateDevices)return Promise.resolve([]);
+    return media.enumerateDevices().then(function(devs){
+      var mics=devs.filter(function(d){return d.kind==='audioinput';});
+      var head=mics.find(function(d){
+        return d.deviceId && d.deviceId!==rejectedMicId && !/^(default|communications)$/.test(d.deviceId) &&
+          /headset|headphone|hands.free|earbuds?|airpods|bluetooth|wireless ear/i.test(d.label||'');
+      });
+      selectedMicId=head?head.deviceId:'';
+      return mics;
+    }).catch(function(){return [];});
+  }
+  function acquireMic(id){
+    return new Promise(function(resolve,reject){
+      var media=navigator.mediaDevices;
+      if(!media || !media.getUserMedia){reject(Error('no media'));return;}
+      var audio={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
+      if(id)audio.deviceId={exact:id};
+      var expired=false;
+      var timer=setTimeout(function(){
+        expired=true;var e=Error('mic timeout');e.name='NotReadableError';reject(e);
+      },4200);
+      media.getUserMedia({audio:audio}).then(function(stream){
+        clearTimeout(timer);
+        if(expired){releaseMic(stream);return;}
+        resolve(stream);
+      },function(e){clearTimeout(timer);reject(e);});
+    });
+  }
+  function wakeMicContext(){
+    if(audioCtx && audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
+  }
   function startMicAnalyser() {
-    if (micOn && micStream && micStream.getAudioTracks()[0] &&
-        micStream.getAudioTracks()[0].readyState === 'live') return Promise.resolve(true);
-    if (micStarting) return micStarting;
-    micStarting = getMicStream().then(function (stream) {
-      micStream = stream;
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) throw new Error('no-audio-context');
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var src = audioCtx.createMediaStreamSource(stream);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 512;
-      micData = new Uint8Array(analyser.frequencyBinCount);
-      src.connect(analyser);
-      micOn = true; micWorks = true; micError = '';
-      var track = stream.getAudioTracks()[0];
-      if (track) {
-        track.onended = function () {
-          if (stream !== micStream) return;
-          vadStopSegment(true);
-          micOn = false; micWorks = false; micStream = null; selectedMicId = '';
-          if (autoListenWanted) setTimeout(startAutoListen, 700); // headphone replug: auto re-detect
-        };
-        track.onmute = function () { if (autoListenWanted) setTimeout(startAutoListen, 1200); };
+    if(micStarting)return micStarting;
+    var live=micStream && micStream.getAudioTracks()[0];
+    if(micOn && live && live.readyState==='live' && !live.muted && selectedMicId===micRequestId){
+      wakeMicContext();return Promise.resolve(true);
+    }
+    if(micStream)stopMicStream();
+    var generation=micGeneration, id=selectedMicId;
+    micStarting=acquireMic(id).catch(function(e){
+      if(id && generation===micGeneration && !/NotAllowed|Security/.test(e.name)){
+        rejectedMicId=id;id=selectedMicId='';return acquireMic('');
       }
+      throw e;
+    }).then(function(stream){
+      if(generation!==micGeneration || (!autoListenWanted && !micTestMode)){releaseMic(stream);return false;}
+      micStream=stream;
+      var track=stream.getAudioTracks()[0];
+      if(!track || track.readyState==='ended')throw Error('no input');
+      var AC=window.AudioContext || window.webkitAudioContext;
+      if(!audioCtx || audioCtx.state==='closed')audioCtx=new AC();
+      wakeMicContext();
+      micSource=audioCtx.createMediaStreamSource(stream);
+      analyser=audioCtx.createAnalyser();
+      analyser.fftSize=1024;
+      micData=new Uint8Array(analyser.fftSize);
+      micSource.connect(analyser);
+      micRequestId=id;micOn=micWorks=true;micError='';
+      track.onended=function(){
+        if(micStream!==stream)return;
+        stopMicStream();selectedMicId=rejectedMicId='';
+        if(micTestMode)finishMicTest('Microphone disconnected. Reconnect it and try again.','bad');
+        else if(autoListenWanted)setTimeout(startAutoListen,450);
+      };
+      track.onmute=function(){
+        setTimeout(function(){
+          if(micStream===stream && track.muted && autoListenWanted && !micTestMode)startAutoListen();
+        },1000);
+      };
       return true;
-    }).catch(function (e) {
-      micOn = false; micWorks = false;
-      micError = micPlainError(e);
-      showListen('Microphone problem — Settings → Voice → Test mic', 8000);
-      var r = document.getElementById('micResult');
-      if (r) { r.textContent = micError; r.className = 'miniResult bad'; }
-      return false;
-    }).then(function (ok) { micStarting = null; return ok; });
+    }).catch(function(e){
+      if(generation!==micGeneration)return false;
+      releaseMic(micStream);micStream=null;micOn=micWorks=false;micError=micPlainError(e);
+      micNotice(micError,'bad');return false;
+    }).finally(function(){if(generation===micGeneration)micStarting=null;});
     return micStarting;
+  }
+  async function prepareMic(){
+    await refreshMicList();
+    if(!autoListenWanted && !micTestMode)return false;
+    if(!await startMicAnalyser())return false;
+    // Device labels are often hidden until the first permission grant.
+    if(!selectedMicId){
+      var prior=micStream;
+      await refreshMicList();
+      if(micStream!==prior || (!autoListenWanted && !micTestMode))return false;
+      if(selectedMicId){
+        var track=micStream.getAudioTracks()[0];
+        if(track && track.getSettings && track.getSettings().deviceId===selectedMicId)micRequestId=selectedMicId;
+        else return startMicAnalyser();
+      }
+    }
+    return !!micStream;
   }
   function readMic() {
     if (!micOn || !analyser) return 0;
@@ -720,53 +758,6 @@
       sum += v * v;
     }
     return Math.min(1, Math.sqrt(sum / micData.length) * 3.2);
-  }
-  function refreshMicList(askPermission) {
-    var sel = document.getElementById('micSelect');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
-    // The simple Settings screen has no picker. Enumeration still needs to run.
-    sel = sel || document.createElement('select');
-    var list = function () {
-      return navigator.mediaDevices.enumerateDevices().then(function (devs) {
-        var mics = devs.filter(function (d) { return d.kind === 'audioinput'; });
-        var keep = selectedMicId || '';
-        sel.innerHTML = '';
-        var def = document.createElement('option');
-        def.value = ''; def.textContent = 'Default microphone';
-        sel.appendChild(def);
-        mics.forEach(function (m, i) {
-          var o = document.createElement('option');
-          o.value = m.deviceId;
-          o.textContent = m.label || ('Microphone ' + (i + 1) + ' (tap Test mic to see names)');
-          sel.appendChild(o);
-        });
-        var ids = mics.map(function (m) { return m.deviceId; });
-        if (keep && ids.indexOf(keep) >= 0) sel.value = keep;
-        else {
-          selectedMicId='';
-          // First time: prefer a headset/headphone mic automatically.
-          var head = mics.filter(function (m) {
-            return /headset|headphone|hands.free|earbuds|airpods|bluetooth/i.test(m.label || '') && !/^(default|communications)$/.test(m.deviceId);
-          })[0];
-          if (head) {
-            sel.value = head.deviceId;
-            var curLabel = (micStream && micStream.getAudioTracks()[0] &&
-              micStream.getAudioTracks()[0].label) || '';
-            if (selectedMicId !== head.deviceId && !/headset|headphone|hands.free|earbuds|airpods|bluetooth/i.test(curLabel) &&
-                !window._micAutoSwitched) {
-              window._micAutoSwitched = true; selectedMicId = head.deviceId;
-              stopMicStream(); micWorks = false;
-              if (autoListenWanted) setTimeout(startAutoListen, 300);
-            } else selectedMicId = head.deviceId;
-          }
-        }
-        return mics;
-      }).catch(function () { return []; });
-    };
-    if (askPermission) {
-      return startMicAnalyser().then(function () { return list(); });
-    }
-    return list();
   }
   // --- free local ears: record one sentence, Whisper turns it to words
   var vadRecorder = null, vadChunks = [], vadTimer = null;
@@ -855,10 +846,11 @@
     if (discard || !heardSpeech) {
       vadParts = [];
       if(!discard && !micTestMode && autoListenWanted && micWorks && whisperReady){vadStartSegment();return;}
-      if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 120);
+      if (!discard && !micTestMode && autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment,120);
       return;
     }
     vadBusy=true;
+    if(micTestMode)micTestDecoding=true;
     stopped.then(function () { setTimeout(function () {
       if(epoch!==vadEpoch)return;
       var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
@@ -909,7 +901,7 @@
           if (!vadBargeAt) vadBargeAt = now;
           else if (now - vadBargeAt > 280) { vadBargeAt = 0; stopSpeakingNow(); }
         } else vadBargeAt = 0;
-        if (!speaking && lvl > 0.075) { vadSpeechAt=now; vadFreshSpeech=true; }
+        if (!speaking && lvl > (micTestMode?0.032:0.063)) { vadSpeechAt=now; vadFreshSpeech=true; }
         if(!speaking && busy && lvl>.13 && vadFreshSpeech){
           if(!vadThinkAt)vadThinkAt=now;
           else if(now-vadThinkAt>180)stopSpeakingNow();
@@ -917,25 +909,14 @@
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
         if (vadSpeechAt && silentFor > 450 && !speaking) vadStopSegment(false, false);
         else if (vadSpeechAt && now - vadSegStart > 6000 && !micTestMode) vadStopSegment(false, true); // chunk while he talks
-        else if (!vadSpeechAt && now - vadStartedAt > 3500 && !vadParts.length) vadStopSegment(false, false);
+        else if (!micTestMode && !vadSpeechAt && now - vadStartedAt > 3500 && !vadParts.length) vadStopSegment(false, false);
       }, 80);
     } catch (e) { vadRecorder = null; }
   }
-  function micTestHeard(text, r) {
-    micTestMode = false;
-    var el = document.getElementById('micResult');
-    if (text) {
-      if (el) {
-        el.textContent = 'Mic works ✓ I heard: “' + text + '” — close Settings and just talk.';
-        el.className = 'miniResult ok';
-      }
-      showListen('I heard: ' + text, 5000);
-    } else if (el) {
-      el.textContent = (r && r.message) ||
-        'Mic level moved but no words heard. Speak closer to the headphone mic and tap Test mic again.';
-      el.className = 'miniResult bad';
-    }
-    if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 400);
+  function micTestHeard(text) {
+    if(!micTestMode)return;
+    if(text)finishMicTest('Microphone and speech recognition work. Heard “'+text.slice(0,90)+'”.','ok');
+    else finishMicTest('Sound detected. Whisper could not recognize words. Try saying a full sentence.','');
   }
 
   // ------------------------------------------------------------ TTS ----
@@ -943,11 +924,10 @@
   function loadVoices() {
     if (!('speechSynthesis' in window)) return;
     voices = window.speechSynthesis.getVoices() || [];
-    populateVoiceSelect();
     ensureBestVoice();
   }
   // Most natural voices first — exact names, in priority order.
-  // Deepest natural English man first — closest to a real Jarvis.
+  // Look for a neutral English male voice only if both neural synthesizers fail.
   var VOICE_PRIORITY = [
     'Microsoft Andrew Online (Natural)',
     'Microsoft Brian Online (Natural)',
@@ -982,7 +962,7 @@
         if (voices[i].name.indexOf(VOICE_PRIORITY[p]) >= 0) return voices[i];
       }
     }
-    // deepest natural man voice, whatever Windows named it
+    // Some operating systems use region suffixes.
     for (i = 0; i < voices.length; i++) {
       if (/natural/i.test(voices[i].name) && MALE_VOICE_NAMES.test(voices[i].name) &&
           /^en/i.test(voices[i].lang || 'en')) return voices[i];
@@ -990,27 +970,13 @@
     for (i = 0; i < voices.length; i++) {
       if (MALE_VOICE_NAMES.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
     }
-    // any other "Natural" voice beats the robotic defaults
-    for (i = 0; i < voices.length; i++) if (/natural/i.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
-    for (i = 0; i < voices.length; i++) if (/^en[-_]US/i.test(voices[i].lang || '')) return voices[i];
-    for (i = 0; i < voices.length; i++) if (/^en/i.test(voices[i].lang || '')) return voices[i];
-    return voices[0];
+    return null;
   }
   // Never persist a transient system fallback over a saved Kokoro voice.
   function ensureBestVoice(){
     if(!voices.length||!appState)return;
     var v=pickVoice();
     if(v && !voiceCfg.name)voiceCfg.name=v.name;
-  }
-
-  var simTimer = null;
-  function simulateTalking(ms) {
-    window.jarvisState.set('talking');
-    clearTimeout(simTimer);
-    simTimer = setTimeout(function () {
-      speaking = false;
-      if (!busy) window.jarvisState.set('idle');
-    }, ms || 2400);
   }
 
   // Strip markdown symbols and URLs so they are never read aloud.
@@ -1048,9 +1014,8 @@
   }
 
 
-  // v2.9 Kokoro natural man voice: free, auto-downloads in background
-  // (runtime+model cached by Chromium), Piper speaks until ready and
-  // whenever Kokoro fails/slow. No picking, no key.
+  // Prefer the bundled CPU engine in the Electron utility process. The
+  // existing browser worker remains available if native modules cannot load.
   var kokoroTTS=null, kokoroReady=false, kokoroLoading=false, kokoroBusy=false; var kokoroCache={};
   var kokoroWorker=null, kokoroSeq=0, kokoroPending={};
   function wavBlobFromFloat(samples, rate){
@@ -1063,8 +1028,32 @@
     for(var i=0;i<n;i++){var v=Math.max(-1,Math.min(1,samples[i]));dv.setInt16(44+i*2,v<0?v*0x8000:v*0x7FFF,true);}
     return new Blob([buf],{type:'audio/wav'});
   }
+  var nativeSpeech=false,skipNative=false,voiceWaiters=[],kokoroInFlight=new Map();
+  function signalVoice(ready){
+    voiceWaiters.splice(0).forEach(function(fn){fn(ready);});
+  }
+  function warmSpeech(){
+    kokoroReady=kokoroTTS=true;kokoroLoading=false;kokoroRetries=0;
+    signalVoice(true);
+    // Only precompute a few short local responses. Never greet on startup.
+    var h=new Date().getHours(),day=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+    var lines=[day+', sir. How are you doing today?','Opening TikTok.','I am here.','Closed.'];
+    function warmNext(){
+      if(speaking || busy || !kokoroReady || !lines.length)return;
+      kokoroSpeak(lines.shift(),5200).then(function(){setTimeout(warmNext,450);}).catch(function(){});
+    }
+    setTimeout(warmNext,120);
+  }
   function loadKokoro(){
-    if(kokoroLoading||kokoroReady) return; kokoroLoading=true;
+    if(kokoroLoading||kokoroReady)return;
+    kokoroLoading=true;
+    if(!skipNative && API && API.kokoro){
+      API.kokoro({type:'load'}).then(function(r){
+        if(!r || !r.ok)throw Error('Using browser engine');
+        nativeSpeech=true;warmSpeech();
+      }).catch(function(){skipNative=true;kokoroLoading=false;loadKokoro();});
+      return;
+    }
     try{
       var code="let KokoroTTS;async function init(){try{({KokoroTTS}=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js'));}catch(_){({KokoroTTS}=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm'));}}"
         +"let tts=null;self.onmessage=async e=>{const d=e.data;"
@@ -1078,7 +1067,7 @@
       var instance=kokoroWorker;
       function failed(){
         if(instance!==kokoroWorker)return;
-        kokoroReady=kokoroLoading=kokoroBusy=false; kokoroWorker=null;
+        kokoroReady=kokoroLoading=kokoroBusy=false; kokoroWorker=null;signalVoice(false);
         instance.terminate();
         Object.keys(kokoroPending).forEach(function(id){var p=kokoroPending[id]; delete kokoroPending[id];p.reject(new Error('Voice unavailable'));});
         if(kokoroRetries++<2)setTimeout(loadKokoro,15000*kokoroRetries);
@@ -1086,31 +1075,79 @@
       kokoroWorker.onmessage=function(e){
         var d=e.data||{};
         if(d.type==='ready'){
-          kokoroReady=kokoroTTS=true; kokoroLoading=false; kokoroRetries=0;
-          // Warm exactly one likely sentence, without playing it or blocking a live request.
-          if(!speaking && !busy)kokoroSpeak('I am here.',3000).catch(function(){});
+          warmSpeech();
         }
         else if(d.type==='audio'&&kokoroPending[d.id]){var p=kokoroPending[d.id];delete kokoroPending[d.id];p.resolve(wavBlobFromFloat(new Float32Array(d.audio),d.rate));}
         else if(d.type==='error'){if(d.id && kokoroPending[d.id]){var q=kokoroPending[d.id];delete kokoroPending[d.id];q.reject(new Error(d.message));}else if(!d.id)failed();}
       };
       kokoroWorker.onerror=failed;
       kokoroWorker.postMessage({type:'load'});
-    }catch(e){kokoroLoading=false;/* Piper stays */}
+    }catch(e){kokoroLoading=false;signalVoice(false);}
   }
-  setTimeout(loadKokoro, 800);
+  setTimeout(loadKokoro, 60);
   var kokoroRetries=0,voiceDeadline=0;
+  function withinSpeechBudget(promise,ms){
+    return new Promise(function(resolve,reject){
+      var timer=setTimeout(function(){reject(Error('Voice timed out'));},Math.max(30,ms));
+      promise.then(function(result){clearTimeout(timer);resolve(result);},function(e){clearTimeout(timer);reject(e);});
+    });
+  }
+  function generateVoice(request){
+    if(nativeSpeech){
+      return API.kokoro(request).then(function(r){
+        if(!r || !r.ok || !r.base64)throw Error('Local speech failed');
+        var bytes=atob(r.base64),data=new Uint8Array(bytes.length);
+        for(var i=0;i<bytes.length;i++)data[i]=bytes.charCodeAt(i);
+        return new Blob([data],{type:'audio/wav'});
+      }).catch(function(e){
+        if(nativeSpeech){
+          nativeSpeech=kokoroReady=kokoroTTS=false;skipNative=true;loadKokoro();
+        }
+        throw e;
+      });
+    }
+    return new Promise(function(resolve,reject){
+      kokoroPending[request.id]={resolve:resolve,reject:reject};
+      kokoroWorker.postMessage(request);
+    });
+  }
   function kokoroSpeak(clean,budget){
-    var kv=voiceCfg.kokoroVoice||'am_michael'; var ks=Math.min(1.2,Math.max(0.9,voiceCfg.rate||1.06)); var key=kv+'|'+ks+'|'+clean.toLowerCase();
-    if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
-    if(!kokoroWorker||!kokoroReady) return Promise.reject(new Error('not ready'));
-    kokoroBusy=true;
-    var chunk=clean; // v2.19 never cut the reply short (was truncating at 110 chars)
-    var id=++kokoroSeq;
-    return Promise.race([
-      new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk,voice:kv,speed:ks});}),
-      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},Math.max(100,Math.min(budget||1800,1200+clean.length*14)));})
-    ]).then(function(b){kokoroBusy=false;if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b;return b;},
-      function(e){kokoroBusy=false;throw e;});
+    var kv=voiceCfg.kokoroVoice||'am_michael',ks=Math.min(1.2,Math.max(0.9,voiceCfg.rate||1.06));
+    var key=kv+'|'+ks+'|'+clean.toLowerCase();
+    if(kokoroCache[key])return Promise.resolve(kokoroCache[key]);
+    if(!kokoroReady || (!nativeSpeech && !kokoroWorker))return Promise.reject(Error('Voice loading'));
+    if(!kokoroInFlight.has(key)){
+      var id=++kokoroSeq;
+      kokoroBusy=true;
+      var request={type:'say',id:id,text:clean,voice:kv,speed:ks};
+      var pending=withinSpeechBudget(generateVoice(request),6800).then(function(blob){
+        if(!blob || blob.size<=44)throw Error('Empty audio');
+        var keys=Object.keys(kokoroCache);
+        if(keys.length>=40)delete kokoroCache[keys[0]];
+        kokoroCache[key]=blob;return blob;
+      }).finally(function(){
+        delete kokoroPending[id];kokoroInFlight.delete(key);
+        kokoroBusy=kokoroInFlight.size>0;
+      });
+      kokoroInFlight.set(key,pending);
+    }
+    // A short first-audio deadline should not throw away the finished clip.
+    return withinSpeechBudget(kokoroInFlight.get(key),budget||2300);
+  }
+  function speechPart(clean){
+    // Split at punctuation when possible. Keep every word in order and
+    // never cut the reply short when a long paragraph needs several clips.
+    var first=clean.match(/^(.{12,68}?[.!?])(?:\s|$)/);
+    if(first && first[1].length<clean.length)return first[1];
+    if(clean.length<=100)return clean;
+    var pause=clean.slice(0,100).match(/^(.{22,94}[,;:!?])\s/);
+    if(pause)return pause[1];
+    var split=clean.lastIndexOf(' ',94);
+    return clean.slice(0,split>0?split:94);
+  }
+  function prefetchSpeech(text){
+    var part=speechPart(sanitizeForSpeech(text));
+    if(part && kokoroReady && !kokoroBusy)kokoroSpeak(part,5800).catch(function(){});
   }
   var speakToken = 0;
   var elevenAudio = null;
@@ -1122,26 +1159,26 @@
       elevenAudio=null;
     }
   }
-  // v2.15 speak: NEVER silent, NEVER hangs. Kokoro (fast timeout) ->
-  // Piper (fast timeout, download never blocks) -> Windows voice ->
-  // simulated talking + ears restart. Each step tried once only:
-  // the old Kokoro-fail path called speak() again and looped forever
-  // in silence (30-60s no hello). Hello answers in under 3 seconds.
+  // Each engine gets one attempt per clip. Interruptions invalidate the
+  // playback token, including any pending warm-up or synthesis.
   var speakWatchdog = null, speakStartedAt = 0;
   function speak(text, done, forceBuiltin, tried) {
+    var statusLine=typeof document!=='undefined' && document.getElementById('speechNotice');
+    if(statusLine)statusLine.textContent='';
     var finish = function () { if (done) done(); };
     var clean = sanitizeForSpeech(text);
     if (!clean) { finish(); return; }
     // Start playback from a short natural clause and queue the rest without truncating it.
-    if(!tried && !forceBuiltin && clean.length>108){
-      var cut=clean.slice(0,106).match(/^(.{18,96}[.!?,;])\s/);
-      var split=cut?cut[1].length:clean.lastIndexOf(' ',100);
-      if(split>0){
-        var tail=clean.slice(split).trim(), after=done;
-        clean=clean.slice(0,split); done=function(){speak(tail,after);};
+    var tail='';
+    if(!tried && !forceBuiltin){
+      var part=speechPart(clean);
+      if(part.length<clean.length){
+        tail=clean.slice(part.length).trim();
+        var after=done;clean=part;
+        done=function(){speak(tail,after);};
       }
     }
-    tried = tried || {until:voiceDeadline || Date.now()+2300};
+    tried=tried || {until:voiceDeadline||Date.now()+3650,next:tail};
     voiceDeadline=0;
     var remainingMs=function(){return Math.max(0,tried.until-Date.now());};
     speaking = true; speakStartedAt = Date.now();
@@ -1165,7 +1202,12 @@
         var audio = new Audio(blob ? URL.createObjectURL(blob)
           : 'data:' + mime + ';base64,' + next);
         elevenAudio = audio;
-        audio.onplay = function () { if (my === speakToken) window.jarvisState.set('talking'); };
+        audio.onplay = function () {
+          if(my!==speakToken)return;
+          window.jarvisState.set('talking');
+          if(tried.next)prefetchSpeech(tried.next);
+          else if(typeof streamQueue!=='undefined' && streamQueue.length)prefetchSpeech(streamQueue[0]);
+        };
         audio.onended = endOk;
         audio.onerror = function () { if (my === speakToken) speak(clean, done, true, tried); };
         audio.play().catch(function () { if (my === speakToken) speak(clean, done, true, tried); });
@@ -1175,25 +1217,27 @@
         }, 2500);
       } catch (e) { speak(clean, done, true, tried); }
     };
-    // 1) Best free man voice first. If it is still loading, wait a little
-    // instead of jumping to the bad backup voice right away.
-    if (!forceBuiltin && !tried.kokoroWait && kokoroLoading && !kokoroReady) {
-      tried.kokoroWait = true; tried.until = Math.max(tried.until, Date.now()+3200);
-      var waitT0 = Date.now();
-      (function waitKokoro(){
-        if (my !== speakToken) return;
-        if (kokoroReady || Date.now()-waitT0 > 3000) { speak(clean, done, false, tried); return; }
-        setTimeout(waitKokoro, 120);
-      })();
-      return;
+    // Give a nearly ready engine a chance to finish its first load. Reuse
+    // the active time budget so attempts never add several full timeouts.
+    if(!forceBuiltin && !tried.waited && !kokoroReady && remainingMs()>850){
+      tried.waited=true;loadKokoro();
+      if(kokoroLoading){
+        var resume;
+        var wait=new Promise(function(resolve){resume=resolve;voiceWaiters.push(resolve);});
+        var retry=function(){
+          var pos=voiceWaiters.indexOf(resume);if(pos>=0)voiceWaiters.splice(pos,1);
+          if(my===speakToken)speak(clean,done,false,tried);
+        };
+        withinSpeechBudget(wait,Math.min(1150,remainingMs()-740)).then(retry,retry);
+        return;
+      }
     }
-    if (!forceBuiltin && !tried.kokoro && kokoroReady && kokoroTTS && remainingMs()>230) {
+    if(!forceBuiltin && !tried.kokoro && kokoroReady && remainingMs()>230){
       tried.kokoro = true;
       window.jarvisState.set('thinking');
-      kokoroSpeak(clean,remainingMs()-160).then(function (blob) {
-        if (my !== speakToken) return;
-        if (blob) playBlob(blob); else speak(clean, done, false, tried);
-      }).catch(function () { if (my === speakToken) speak(clean, done, false, tried); });
+      kokoroSpeak(clean,Math.min(3100,remainingMs()-Math.min(760,remainingMs()*.23))).then(function(blob){
+        if(my===speakToken)playBlob(blob);
+      }).catch(function(){if(my===speakToken)speak(clean,done,false,tried);});
       return;
     }
     // Offline male backup. Both synthesizers share the first-audio budget.
@@ -1202,7 +1246,7 @@
     if (ttsFn) {
       tried.piper = true;
       window.jarvisState.set('thinking');
-      var ttsTimeout=Math.min(remainingMs()-100,clean.length<60?900:1300);
+      var ttsTimeout=Math.min(remainingMs()-80,clean.length<60?1250:1600);
       Promise.race([ttsFn(clean), new Promise(function (res) {
         setTimeout(function () { res(null); }, ttsTimeout);
       })]).then(function (res) {
@@ -1220,12 +1264,13 @@
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         var chunks = splitSentences(clean);
         var v = pickVoice();
+        if(!v)throw Error('No male system voice');
         var remaining = chunks.length, started = false;
         chunks.forEach(function (chunk, idx) {
           var u = new SpeechSynthesisUtterance(chunk);
           if (v) u.voice = v;
           u.rate = voiceCfg.rate || 1.06;
-          u.pitch = voiceCfg.pitch == null ? 0.9 : voiceCfg.pitch;
+          u.pitch = 1;
           if (idx === 0) u.onstart = function () {
             started = true;
             if (my === speakToken) window.jarvisState.set('talking');
@@ -1245,14 +1290,15 @@
           if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
             if (!tried.builtinRetry) {
               tried.builtinRetry = true; speak(clean, done, true, tried);
-            } else { simulateTalking(1200); setTimeout(endOk, 900); }
+            } else { endOk(); }
           } else window.jarvisState.set('talking');
         }, 1100);
         return;
       } catch (e) { /* fall through */ }
     }
-    simulateTalking(1400);
-    setTimeout(endOk, 1000);
+    var note=typeof document!=='undefined' && document.getElementById('speechNotice');
+    if(note)note.textContent='Speech is unavailable. Check your internet connection so the free voice can finish downloading.';
+    endOk();
   }
 
   // ---------------------------------------------------- on-screen text -
@@ -2324,14 +2370,10 @@
     sk('3D Maker', 'Viewer blueprint', 'Blue hologram look', 'blueprint', 'blueprint hologram wireframe'),
     sk('3D Maker', 'Viewer transparent', 'See-through model', 'transparent', 'transparent see through'),
     // Voice
-    sk('Voice', '12 male voices', 'Kokoro Michael by default, with a free offline fallback', 'Settings → Voice → Test voice', 'voice male speed'),
-    sk('Voice', 'Normal voice', 'Free voice already on this PC, natural voices first', 'Settings → VOICE → Normal voice', 'voice normal windows builtin'),
-    sk('Voice', 'Voice preview', 'Pick a voice and Jarvis speaks a sample right away', 'Settings → VOICE → pick a voice', 'voice preview hear sample pick'),
-    sk('Voice', 'Voice speed', 'Faster or slower talking, with preview', 'Settings → VOICE → Speed', 'voice speed rate fast slow'),
-    sk('Voice', 'Voice pitch', 'Higher or lower voice, with preview', 'Settings → VOICE → Pitch', 'voice pitch high low'),
-    sk('Voice', 'Auto-listen mic', 'Mic turns on by itself when Jarvis opens', 'Settings → Talk & Look → Auto-listen', 'mic listen microphone auto'),
-    sk('Voice', 'Camera picker', 'Choose which camera Jarvis uses', 'Settings → Talk & Look → Camera', 'camera picker choose webcam'),
-    sk('Voice', 'Silent alerts', 'Alerts show cards only, no voice, unless you turn Speak alerts on', 'Settings → VOICE → Speak alerts', 'alerts silent speak quiet'),
+    sk('Voice', '12 male voices', 'Michael is the default. Say a name to change it.', 'use the Michael voice', 'voice man name'),
+    sk('Voice', 'Speaking speed', 'Set the pace by voice', 'speak a little faster', 'speed slower'),
+    sk('Voice', 'Microphone', 'Check your headset and the input level', 'Settings → Test microphone', 'auto listen mic'),
+    sk('Voice', 'Camera', 'Choose a camera', 'Settings → Devices → Displays & camera', 'webcam'),
     // Brain
     sk('Brain','On-device vision','Read the screen with a local vision model','Set up local vision','screen free local'),
     sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
@@ -2411,7 +2453,7 @@
     sk('Computer', 'Close camera', 'Stops the camera', 'close camera', 'camera close stop off'),
     sk('Computer', 'Background mode', 'Hides in tray, keeps listening', 'go to the background', 'background tray hide minimize'),
     sk('Computer', 'Open when PC turns on', 'Jarvis starts with Windows', 'Settings → Background Mode → Open Jarvis when PC turns on', 'startup windows boot open start'),
-    sk('Computer', 'Update Jarvis', 'Big Update button at the top of Settings; Jarvis also checks by himself on open', 'open Settings and tap Update Jarvis', 'upgrade update new version'),
+    sk('Computer', 'Update Jarvis', 'Jarvis checks automatically on open', 'open Settings and tap Update', 'upgrade update new version'),
     // Info / Video / Friends
     sk('Info', 'Weather', 'Tampa weather, free, no key needed', 'what is the weather', 'weather rain temperature forecast'),
     sk('Info', 'Time and date', 'Big live clock card', 'what time is it', 'time clock date day'),
@@ -3014,7 +3056,12 @@
       if(second && /^(?:open|show|turn on|start)$/.test(rest) && API && API.openSecond){
         API.openSecond().then(function(r){secondActive=!!(r&&r.ok);report(r);}).catch(failure);return true;
       }
-      if(act)payload={action:{'zoom in':'zoomIn','zoom out':'zoomOut','stop spinning':'stopSpin','start spinning':'startSpin','spin again':'startSpin'}[act[1]]};
+      var webClose=rest.match(/^(?:close|hide) (?:the )?([a-z]+)(?: app)?$/);
+      var webScroll=rest.match(/^(?:scroll|swipe)(?: (?:on )?(?:tiktok|youtube))? (up|down)$/);
+      if(second && webClose && (webClose[1]==='app'||Object.prototype.hasOwnProperty.call(APP_URLS,webClose[1])))
+        payload={action:'closeApp',target:webClose[1]==='app'?'':webClose[1]};
+      else if(second && webScroll)payload={action:webScroll[1]==='down'?'scrollDown':'scrollUp'};
+      else if(act)payload={action:{'zoom in':'zoomIn','zoom out':'zoomOut','stop spinning':'stopSpin','start spinning':'startSpin','spin again':'startSpin'}[act[1]]};
       else if(model && (replace || /^(put|show|display|send|open|make|load|launch)\b/.test(rest)))payload={sample:/plane|fighter/.test(model[1])?'jet':model[1]};
       else if(second && /^(?:put|open|show|launch|display)\b/.test(rest) && !/\.(obj|glb|stl|gltf)$/.test(rest)){
         var webApp=subject.replace(/^(?:the |my )/,'').replace(/ app$/,'');
@@ -3029,8 +3076,8 @@
       if(second)return false;
     }
     if(/^(?:open |show )?(?:the )?family (?:qr|qr code)$/.test(low)){
-      openSettings();refreshFamily();
-      var qr=document.getElementById('familyQr');if(qr){var section=qr.closest('details');if(section)section.open=true;qr.scrollIntoView({block:'center'});}
+      openSettings();
+      var qr=document.getElementById('familyArea');if(qr && qr.scrollIntoView)qr.scrollIntoView({block:'center'});
       return true;
     }
     if(/^(?:close|hide) (it|that|this|the panel|panel)$/.test(low) && !rise.on && lastPanelKey){
@@ -3076,6 +3123,9 @@
     // v2.15 close/clear FIRST: "close rise" must close, not rise again.
     if(/\b(close|hide|clear|empty|remove)\b[^.]*\b(it|that|this|thing|screen|everything|all|rise|hologram|workspace|panels?|popups?|cards?|tiktok)\b/.test(low)
        ||/^(jarvis[ ,]*)?(close it|clear( the)? screen|go back( to normal)?|back to normal|normal mode)[.!]?$/.test(low)){
+      if(/^(close|clear|hide) (everything|all)$/.test(low) && API && API.closeSecond){
+        secondActive=false;API.closeSecond().catch(function(){});
+      }
       clearEverything(); speak('Closed.'); return true;
     }
     // ===== v2.17 owner self-change + multi-panel (Jarvis does it himself) =====
@@ -3330,22 +3380,29 @@
       document.querySelectorAll('.newsCard.zoomed').forEach(function(c){c.classList.remove('zoomed');});
       if(!was)card.classList.add('zoomed');}
   });
-  // devicechange: headphone mic plugged/unplugged -> re-pick + reconnect
-  if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
-    var _devT=null; navigator.mediaDevices.addEventListener('devicechange',function(){ window._micAutoSwitched=false; selectedMicId=''; clearTimeout(_devT); _devT=setTimeout(function(){
-      refreshMicList(false).then(function(){
-        stopMicStream(); micWorks=false;
-        if(autoListenWanted)setTimeout(startAutoListen,600);
-      });
-    },800); });
+  // A display or camera change should not tear down a working microphone.
+  if(navigator.mediaDevices && navigator.mediaDevices.addEventListener){
+    var deviceTimer;
+    navigator.mediaDevices.addEventListener('devicechange',function(){
+      clearTimeout(deviceTimer);
+      deviceTimer=setTimeout(function(){
+        rejectedMicId='';
+        refreshMicList().then(function(){
+          if(micTestMode && micRequestId!==selectedMicId)finishMicTest('Input changed. Test the new microphone.');
+          else if(autoListenWanted && !micTestMode)startAutoListen();
+        });
+      },320);
+    });
   }
-
 
   // v2.8: speak streamed answers sentence by sentence as they are
   // written, so talking starts fast instead of after the full reply.
   var streamSpoken = '', streamQueue = [], streamSpeaking = false, streamActive = false;
   function streamSpeakNext() {
-    if (streamSpeaking) return;
+    if(streamSpeaking){
+      if(streamQueue.length===1)prefetchSpeech(streamQueue[0]);
+      return;
+    }
     var next = streamQueue.shift();
     if (!next) return;
     streamSpeaking = true;
@@ -3372,6 +3429,28 @@
     if (rest) { streamQueue.push(rest); streamSpeakNext(); }
   }
 
+  // One active voice. No sliders or picker. A direct request can change
+  // the saved speaker without changing any of the other speech preferences.
+  var maleVoiceIds=['am_michael','am_adam','am_echo','am_eric','am_liam','am_puck','am_fenrir','bm_daniel','bm_george','bm_lewis','bm_fable','am_onyx'];
+  function changeSpeech(text,turn){
+    var t=text.toLowerCase().replace(/[.!?]+$/,'').trim();
+    var match=t.match(/^(?:(?:switch|change|set) (?:your |the )?voice to |use (?:the )?)([a-z]+)(?:'s)?(?: voice)?$/);
+    var id=match && maleVoiceIds.find(function(v){return v.slice(3)===match[1];});
+    if(id && /^use /.test(t) && !/ voice$/.test(t))return false;
+    var speed=t.match(/^(?:speak|talk) (?:a (?:little|bit) )?(faster|slower|normally|at normal speed)$/);
+    if(!id && !speed)return false;
+    var rate=voiceCfg.rate;
+    if(speed)rate=speed[1]==='faster'?Math.min(1.2,rate+.06):speed[1]==='slower'?Math.max(.90,rate-.06):1.06;
+    var v={kokoroVoice:id||voiceCfg.kokoroVoice,rate:Math.round(rate*100)/100};
+    if(!API || !API.saveVoice){speak('Speech settings are unavailable.');return true;}
+    API.saveVoice(v).then(function(saved){
+      if(!saved || !saved.voice)throw Error('No voice saved');
+      Object.assign(voiceCfg,saved.voice);
+      if(appState)appState.voice=saved.voice;
+      if(turn===askSeq)speak(id?'I saved '+id.slice(3,4).toUpperCase()+id.slice(4)+' as my voice.':'How does this pace sound?');
+    }).catch(function(){if(turn===askSeq)speak('I couldn’t save that change.');});
+    return true;
+  }
   var greetedOnce=false, helloAgainCount=0, localContext=[],secondActive=false;
   var socialCount=0;
   function localGreeting(text) { // instant, no brain, no network; exact small talk only
@@ -3424,7 +3503,7 @@
     var leadGreet = text.match(/^(?:(?:hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)(?:[,\s]+jarvis)?|jarvis)[,!.?\s]+(.+)$/i);
     if (leadGreet && !/^(?:jarvis)?[!?,.\s]*$/i.test(leadGreet[1])) text = leadGreet[1].trim();
     text=text.replace(/^(?:please |could you |can you )(?=(?:open|close|press|move|scan|connect|start|play|show|launch)\b)/i,'');
-    if(riseCommand(text)){busy=false;markGreeted();return;}
+    if(riseCommand(text) || changeSpeech(text,myAsk)){busy=false;markGreeted();return;}
     var greet=localGreeting(text);
     markGreeted();
     if(greet){
@@ -3739,7 +3818,7 @@
     var bigScreen = /\b(big|main) screen\b/i.test(text);
     var sampleMatch = text.match(/\b(car|robot|heart|house|jet|plane|airplane)\b/i);
     var modelPathMatch25 = text.match(/([\w:\\/ .-]+\.(?:stl|obj|glb|gltf))\s*$/i);
-    if ((secondScreen || bigScreen) && /\b(3d|model|car|robot|heart|house|jet|plane|airplane)\b/i.test(text)) {
+    if ((secondScreen || bigScreen) && /^(?:show|open|send|make|put|display|load|launch|move|place|give)\b/i.test(text) && /\b(3d|model|car|robot|heart|house|jet|plane|airplane)\b/i.test(text)) {
       if (bigScreen) {
         if (modelPathMatch25) openViewerWithPath(modelPathMatch25[1].trim());
         else if (sampleMatch) { showSampleModel(sampleMatch[1].toLowerCase()); speak('Here it is on the big screen.'); }
@@ -3963,10 +4042,9 @@
   var autoListenWanted = true, recogRunning = false, recogNoteShown = false;
   var recogFails = 0;
   function startAutoListen() {
-    if (!autoListenWanted) return;
-    startMicAnalyser().then(function (ok) {
-      if (!ok) return; // plain error already shown
-      refreshMicList(false);
+    if (!autoListenWanted || micTestMode) return;
+    prepareMic().then(function (ok) {
+      if (!ok || !autoListenWanted || micTestMode) return;
       if (whisperReady) { vadStartSegment(); return; }
       showListen('Mic works ✓ Listening setting up by itself…', 8000);
       if (recog && !recogDisabled && !recogRunning && !speaking && !busy) {
@@ -3978,7 +4056,6 @@
   function stopAutoListen() {
     listeningUi = false;
     if(!micTestMode)stopMicStream();
-    vadStopSegment(true);
     try { if (recog && recogRunning) recog.stop(); } catch (e) { /* ignore */ }
     recogRunning = false;
     showListen('');
@@ -3994,7 +4071,7 @@
       recog.interimResults = true;
       recog.maxAlternatives = 1;
       recog.onresult = function (e) {
-        if (whisperReady || (!autoListenWanted && !micTestMode)) return;
+        if (whisperReady || !autoListenWanted || micTestMode) return;
         var interim = '', finalTxt = '';
         for (var i = e.resultIndex || 0; i < e.results.length; i++) {
           var t = e.results[i] && e.results[i][0] ? e.results[i][0].transcript : '';
@@ -4004,23 +4081,17 @@
         if (finalTxt.trim()) {
           recogFails = 0;
           showListen('I heard: ' + finalTxt.trim(), 5000);
-          if (micTestMode) { micTestHeard(finalTxt.trim()); return; }
           if (!speaking || /\b(hello|hi|rise|open|close|clear|scroll|move|resize|stop)\b/i.test(finalTxt)) askJarvis(finalTxt.trim());
         }
       };
       recog.onerror = function (e) {
         recogRunning = false;
         var err = (e && e.error) || 'unknown';
-        if (err === 'no-speech' || err === 'aborted') return; // onend restarts
+        if (micTestMode || whisperReady || err === 'no-speech' || err === 'aborted') return; // onend restarts
         recogFails++;
         if (err === 'not-allowed' || err === 'service-not-allowed' || err === 'audio-capture') {
           recogDisabled = true;
-          showListen('Voice words blocked — Settings → Voice → Test mic', 8000);
-          var r = document.getElementById('micResult');
-          if (r) {
-            r.textContent = 'Windows or the app blocked voice words. Windows Settings → Privacy & security → Microphone: turn ON Microphone access and Let desktop apps access your microphone. Then tap Download listening (free) and Test mic.';
-            r.className = 'miniResult bad';
-          }
+          if(!micOn)micNotice('Allow microphone access, then test the microphone.','bad');
         } else if (recogFails >= 3) {
           // Electron recognition needs a Google key: network error loop.
           recogDisabled = true;
@@ -4244,32 +4315,7 @@
   }
 
   // ------------------------------------------------------- settings ----
-  var voiceSelect = document.getElementById('voiceSelect');
-  var rateRange = document.getElementById('rateRange');
-  var pitchRange = document.getElementById('pitchRange');
-  var rateVal = document.getElementById('rateVal');
-  var pitchVal = document.getElementById('pitchVal');
   var memInfo = document.getElementById('memInfo');
-
-  function populateVoiceSelect() {
-    if (!voiceSelect) return;
-    var current = voiceSelect.value;
-    voiceSelect.innerHTML = '';
-    var names = voices.map(function (v) { return v.name; });
-    names.forEach(function (n) {
-      var opt = document.createElement('option');
-      opt.value = n; opt.textContent = n;
-      voiceSelect.appendChild(opt);
-    });
-    var chosen = pickVoice();
-    var want = voiceCfg.name || (chosen ? chosen.name : '') || current;
-    if (want && names.indexOf(want) >= 0) voiceSelect.value = want;
-  }
-  if ('speechSynthesis' in window) {
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-  }
-
   var cityInput = document.getElementById('cityInput');
   var userTitleInput = document.getElementById('userTitleInput');
   var assistantNameInput = document.getElementById('assistantNameInput');
@@ -4285,46 +4331,18 @@
     appState = s;
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
-      rate: 1.0,
-      pitch: (!s.voice || s.voice.pitch == null ? 0.95 : s.voice.pitch),
-      provider: (s.voice && s.voice.provider) || 'piper',
-      kokoroVoice: 'am_michael',
+      rate: (s.voice && s.voice.rate) || 1.06,
+      pitch: (!s.voice || s.voice.pitch == null ? 1 : s.voice.pitch),
+      provider: 'kokoro',
+      kokoroVoice: (s.voice && s.voice.kokoroVoice) || 'am_michael',
       piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
       piperDeclined: !!(s.voice && s.voice.piperDeclined),
     };
-    // 10 man voices: fill the picker once from main's catalog,
-    // mark downloaded ones, show honest status.
-    var pSel = document.getElementById('piperVoiceSelect');
-    if (pSel && s.piper && s.piper.voices) {
-      var want = voiceCfg.piperVoice;
-      pSel.innerHTML = '';
-      s.piper.voices.forEach(function (v) {
-        var o = document.createElement('option');
-        o.value = v.id;
-        o.textContent = v.name + ' — ' + v.desc + (v.downloaded ? ' ✓ downloaded' : '');
-        pSel.appendChild(o);
-      });
-      pSel.value = want;
-      var pRes = document.getElementById('piperResult');
-      if (pRes && !pRes.dataset.busy && !pRes.dataset.hold) {
-        pRes.textContent = s.piper.message;
-        pRes.className = 'miniResult ' + (s.piper.installed ? 'ok' : '');
-      }
-    }
-    var kSel = document.getElementById('kokoroVoiceSelect');
-    if (kSel) kSel.value = voiceCfg.kokoroVoice;
-    var updVer = document.getElementById('updateVersion');
-    if (updVer && s.version) updVer.textContent = 'You have Jarvis v' + s.version;
-    var spSel = document.getElementById('voiceSpeedSelect');
-    if(spSel){
-      var rateString=String(voiceCfg.rate);
-      if(spSel.options && !Array.from(spSel.options).some(function(o){return o.value===rateString;})){
-        var extra=document.createElement('option');extra.value=rateString;extra.textContent=rateString+'×';spSel.appendChild(extra);
-      }
-      spSel.value=rateString;
-    }
-    var vpSel = document.getElementById('voiceProviderSelect');
-    if (vpSel) vpSel.value = voiceCfg.provider;
+    var build=document.getElementById('updateVersion');
+    if(build && s.version)build.textContent='Jarvis '+s.version;
+    var service=document.getElementById('serviceInfo');
+    if(service)service.textContent=s.provider==='local'?'Chat runs locally on this computer.':
+      'Free online chat sends your words and recent context to the chat service. Local chat is optional.';
     var callUserEl = document.getElementById('callUsernameInput');
     if (callUserEl && document.activeElement !== callUserEl) callUserEl.value = s.callUsername || '';
     speakAlerts = s.speakAlerts === true;
@@ -4352,7 +4370,6 @@
     document.getElementById('permCamera').checked = !!s.perms.camera;
     document.getElementById('permSystem').checked = !!s.perms.system;
     document.getElementById('permDevices').checked = !!s.perms.devices;
-    populateVoiceSelect();
     memInfo.textContent = s.memory.facts + ' facts remembered • ' +
       s.memory.history + ' conversation entries saved';
     // v2.3: names, talk amount, appearance, devices
@@ -4412,20 +4429,24 @@
 
   function openSettings() {
     if(miniMode){externalDocked=false;setMini(false);}
+    settingsEl.inert=false;
     settingsEl.classList.add('open');
-    if (typeof refreshUpdateStatus === 'function') refreshUpdateStatus();
-    if (typeof refreshFamily === 'function') refreshFamily();
+    settingsEl.scrollTop=0;
+    refreshFamily();
+    refreshUpdateStatus();
     if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
     if (typeof refreshBrains === 'function') refreshBrains();
   }
-  function closeSettings() { settingsEl.classList.remove('open'); }
+  function closeSettings() {
+    if(micTestMode)finishMicTest('Test cancelled.');
+    settingsEl.classList.remove('open');settingsEl.inert=true;
+  }
   function dockForExternal() { externalDocked = true; closeSettings(); setMini(true); }
   btnSettings.addEventListener('click', function () {
     if (settingsEl.classList.contains('open')) closeSettings();
     else {
       openSettings();
       refreshCameraList(false);
-      refreshMicList(false);
       if (API) API.getState().then(applyState).catch(function () { /* keep last state */ });
     }
   });
@@ -4445,31 +4466,81 @@
 
   // ---- names & personality ----
 
-  // v2.18 Family QR in Settings
-  function drawFamily(info){
-    var cv=document.getElementById('familyQr'); if(!cv||!info)return;
-    var g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,230,230);
-    var qr=info.qr||[];if(qr.length){var cell=Math.floor(230/(qr.length+8)),pad=Math.floor((230-cell*qr.length)/2);g.fillStyle='#000';
-      qr.forEach(function(row,y){row.split('').forEach(function(ch,x){if(ch==='1')g.fillRect(pad+x*cell,pad+y*cell,cell,cell);});});}
-    var u=document.getElementById('familyUrl');if(u)u.textContent=qr.length?(info.message||'Scan on the same home Wi-Fi. '+info.url):(info.message||'QR is empty. Tap New QR code.');
-    var list=document.getElementById('familyList');
-    if(list){var devs=info.devices||[];
-      list.innerHTML=devs.length?devs.map(function(d){
-        return '<div>'+escHtml(d.name)+' — '+(d.lat!=null?'map saved':'checked in / waiting')+
-          (d.lastSeen?' · '+new Date(d.lastSeen).toLocaleTimeString():'')+
-          ' <button type="button" class="jbtn" data-family-ring="'+d.id+'">Ring phone</button>'+
-          ' <button type="button" class="jbtn" data-family-remove="'+d.id+'">Remove</button></div>';}).join('')
-        :'No family phones saved yet.';
-      list.querySelectorAll('[data-family-ring]').forEach(function(b){
-        b.addEventListener('click',function(){if(API&&API.familyRing)API.familyRing(b.getAttribute('data-family-ring')).then(function(r){speak((r&&r.message)||'Ringing now.');});});});
-      list.querySelectorAll('[data-family-remove]').forEach(function(b){
-        b.addEventListener('click',function(){if(API&&API.familyRemove)API.familyRemove(b.getAttribute('data-family-remove')).then(function(){refreshFamily();});});});}
+  // Render an integer-sized QR with a four-module quiet zone. A missing
+  // or malformed matrix must never present a blank white "code".
+  var familyBox=document.getElementById('familyQr'), familyLine=document.getElementById('familyStatus');
+  var btnFam=document.getElementById('btnFamilyQr'), btnFamR=document.getElementById('btnFamilyRefresh');
+  var familySeq=0;
+  function familyStatus(message,kind){
+    familyLine.textContent=message;familyLine.className='miniResult '+(kind||'');
   }
-  function refreshFamily(){ var u=document.getElementById('familyUrl'); if(u)u.textContent='Loading QR…'; if(API&&API.familyInfo)API.familyInfo().then(drawFamily).catch(function(){ if(u)u.textContent='QR could not load. Tap New QR code again.'; }); else if(u)u.textContent='QR works in the installed Jarvis app.'; }
-  var btnFam=document.getElementById('btnFamilyQr');
-  if(btnFam)btnFam.addEventListener('click',function(){var u=document.getElementById('familyUrl');if(u)u.textContent='Making new QR…';if(API&&API.familyNewQr)API.familyNewQr().then(drawFamily).catch(function(){if(u)u.textContent='QR failed. Tap New QR code again.';});});
-  var btnFamR=document.getElementById('btnFamilyRefresh');
-  if(btnFamR)btnFamR.addEventListener('click',refreshFamily);
+  function drawFamily(info, action){
+    var rows=info.qr, n=Array.isArray(rows)?rows.length:0;
+    var url=document.getElementById('familyUrl');
+    url.textContent=info.url||'Pairing link unavailable.';
+    familyBox.hidden=true;familyBox.innerHTML='';
+    if(n>=21 && n<=177 && rows.every(function(row){return typeof row==='string' && row.length===n && /^[01]+$/.test(row);}) &&
+       rows[0].slice(0,7)==='1111111' && info.url){
+      var size=n+8, pixels=size*Math.max(1,Math.floor(250/size)), path='';
+      rows.forEach(function(row,y){
+        for(var x=0;x<n;++x)if(row[x]==='1')path+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';
+      });
+      familyBox.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Family pairing QR code" width="'+pixels+'" height="'+pixels+
+        '" viewBox="0 0 '+size+' '+size+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="'+path+'"/></svg>';
+      familyBox.hidden=false;
+      familyStatus(action==='new'?'New code ready. Saved phones are unchanged.':
+        action==='refresh'?'Refreshed at '+new Date().toLocaleTimeString()+'.':'Scan to pair a phone.',action?'ok':'');
+    }else familyStatus(info.message||'No QR received. Try Refresh or use the pairing link below.','bad');
+    var list=document.getElementById('familyList'), devs=Array.isArray(info.devices)?info.devices:[];
+    list.innerHTML='';
+    devs.forEach(function(d){
+      var row=document.createElement('div');row.className='phone';
+      var location=d.lat!=null&&d.lon!=null?'location saved':'no location';
+      row.textContent=d.name+' · '+location+(d.lastSeen?' · '+new Date(d.lastSeen).toLocaleTimeString():'');
+      row.appendChild(document.createElement('br'));
+      function button(label,attr,run){
+        var b=document.createElement('button');b.type='button';b.className='jbtn';b.textContent=label;b.setAttribute(attr,d.id);
+        b.addEventListener('click',function(){
+          b.disabled=true;
+          Promise.resolve().then(run).catch(function(){familyStatus('Phone request failed. Press Refresh to retry.','bad');})
+            .finally(function(){b.disabled=false;});
+        });
+        row.appendChild(b);
+      }
+      button('Ring phone','data-family-ring',function(){
+        return API.familyRing(d.id).then(function(res){
+          var message=(res&&res.message)||'No response from the family service.';
+          familyStatus(message,res&&res.ok?'ok':'bad');speak(message);
+        });
+      });
+      button('Remove','data-family-remove',function(){return API.familyRemove(d.id).then(function(){return refreshFamily('refresh');});});
+      list.appendChild(row);
+    });
+  }
+  async function refreshFamily(action){
+    if(!familyBox||!familyLine)return;
+    var id=++familySeq,timer;
+    btnFam.disabled=btnFamR.disabled=true;
+    if(action==='new'){familyBox.hidden=true;document.getElementById('familyUrl').textContent='';}
+    familyStatus(action==='new'?'Creating code…':'Refreshing family…');
+    try {
+      var load=API && (action==='new'?API.familyNewQr:API.familyInfo);
+      if(!load)throw Error('bridge');
+      var info=await Promise.race([load(),new Promise(function(_,reject){timer=setTimeout(function(){reject(Error('timeout'));},4500);})]);
+      if(id===familySeq)drawFamily(info||{},action);
+    }catch(e){
+      if(id!==familySeq)return;
+      familyBox.hidden=true;
+      document.getElementById('familyUrl').textContent='';
+      familyStatus(e.message==='bridge'?'Open the Jarvis desktop app to pair a phone.':
+        'Family is unavailable. Check your home Wi-Fi and press Refresh.','bad');
+    }finally{
+      clearTimeout(timer);
+      if(id===familySeq)btnFam.disabled=btnFamR.disabled=false;
+    }
+  }
+  btnFam.addEventListener('click',function(){refreshFamily('new');});
+  btnFamR.addEventListener('click',function(){refreshFamily('refresh');});
   refreshFamily();
   document.getElementById('btnSaveNames').addEventListener('click', function () {
     var setup = {
@@ -4527,14 +4598,6 @@
     document.querySelectorAll('[data-signedin]').forEach(function (b) {
       b.hidden = !!conns[b.getAttribute('data-signedin')];
     });
-    // Business section shares the ONE Shopify connection state.
-    var shopBtn = document.getElementById('btnOpenShopify');
-    if (shopBtn) {
-      shopBtn.disabled = !conns.shopify;
-      shopBtn.textContent = conns.shopify
-        ? 'Open my Shopify store'
-        : 'Shopify not connected yet — use Connect above';
-    }
     document.querySelectorAll('[data-conn-status]').forEach(function (el) {
       el.textContent = conns[el.getAttribute('data-conn-status')] ? 'Connected ✓' : '';
     });
@@ -4655,7 +4718,7 @@
     btnCameraRefresh.addEventListener('click', function () { refreshCameraList(true); });
   }
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-    navigator.mediaDevices.addEventListener('devicechange', function () { refreshCameraList(false); refreshMicList(false); });
+    navigator.mediaDevices.addEventListener('devicechange', function () { refreshCameraList(false); });
   }
 
   // ---- v2.4 friends talk + auto-listen ----
@@ -4694,102 +4757,84 @@
     if (API && API.saveAutoListen) API.saveAutoListen(autoListenWanted).then(applyState).catch(function () {});
   });
 
-  // ---- v2.6.3 microphone picker / test / free listening ----
-  var micSelectEl = document.getElementById('micSelect');
-  if (micSelectEl) {
-    micSelectEl.addEventListener('change', function () {
-      selectedMicId = micSelectEl.value || '';
-      if (API && API.saveMic) API.saveMic(selectedMicId).then(applyState).catch(function () {});
-      stopMicStream();
-      var r = document.getElementById('micResult');
-      if (r) { r.textContent = 'Mic saved. Tap Test mic and say hello.'; r.className = 'miniResult'; }
-      startMicAnalyser().then(function (ok) {
-        if (ok && autoListenWanted) startAutoListen();
-      });
-    });
+  // A diagnostic owns its recorder until completion or cancellation. No test
+  // transcript goes to chat, and auto listen returns to its previous state.
+  var micTestTimer=null,micTestTimeout=null,micTestId=0,micTestDecoding=false;
+  var btnMicTest=document.getElementById('btnMicTest');
+  function micNotice(text,kind){
+    var line=document.getElementById('micResult');
+    if(!line)return;
+    line.textContent=text;line.className='miniResult '+(kind||'');
   }
-  var btnMicRefresh = document.getElementById('btnMicRefresh');
-  if (btnMicRefresh) btnMicRefresh.addEventListener('click', function () {
-    refreshMicList(true).then(function (mics) {
-      var r = document.getElementById('micResult');
-      if (r) {
-        r.textContent = mics.length
-          ? 'Found ' + mics.length + ' microphone(s). Pick your headphone mic, then Test mic.'
-          : 'No microphone found. Plug in your headphones, then Refresh mic list.';
-        r.className = 'miniResult' + (mics.length ? ' ok' : ' bad');
-      }
-    });
-  });
-  var micTestTimer = null;
-  var btnMicTest = document.getElementById('btnMicTest');
-  if (btnMicTest) btnMicTest.addEventListener('click', function () {
-    var r = document.getElementById('micResult');
-    var bar = document.getElementById('micLevelBar');
-    if (r) { r.textContent = 'Testing… say hello now.'; r.className = 'miniResult'; }
-    showListen('Testing mic — say hello');
-    stopMicStream();
-    startMicAnalyser().then(function (ok) {
-      if (!ok) { if (r) { r.textContent = micError; r.className = 'miniResult bad'; } return; }
-      refreshMicList(false);
-      var track=micStream&&micStream.getAudioTracks()[0]; if(r&&track&&track.label)r.textContent='Mic: '+track.label+' — say hello now.';
-      clearInterval(micTestTimer);
-      var peak = 0, t0 = Date.now();
-      micTestTimer = setInterval(function () {
-        var lvl = readMic();
-        peak = Math.max(peak, lvl); if(peak>=0.02&&r&&!micTestMode){r.textContent='Mic works ✓ I can hear you.';r.className='miniResult ok';}
-        if (bar) bar.style.width = Math.round(Math.min(1, lvl) * 100) + '%';
-        if (Date.now() - t0 > 10000) {
-          clearInterval(micTestTimer);
-          if (bar) bar.style.width = '0%';
-          if (peak < 0.02 && r && !micTestMode) {
-            r.textContent = 'Mic opened but almost no sound. Wrong mic picked, headphone mic muted, or plug not in all the way. Pick the headphone mic above and Test mic again.';
-            r.className = 'miniResult bad';
-          }
+  function displayLevel(level){
+    var percent=Math.round(Math.min(1,level)*100);
+    document.getElementById('micLevelBar').style.width=percent+'%';
+    document.getElementById('micMeter').setAttribute('aria-valuenow',String(percent));
+  }
+  function finishMicTest(message,kind){
+    if(!micTestMode)return;
+    ++micTestId;
+    clearInterval(micTestTimer);clearTimeout(micTestTimeout);
+    micTestMode=micTestDecoding=false;
+    btnMicTest.textContent='Test microphone';
+    displayLevel(0);micNotice(message,kind);
+    vadStopSegment(true);
+    if(!autoListenWanted)stopMicStream();
+    else if(micWorks)startAutoListen();
+    else if(micStarting)stopMicStream();
+  }
+  btnMicTest.addEventListener('click',async function(){
+    if(micTestMode){finishMicTest('Test cancelled.');return;}
+    var id=++micTestId;
+    if(speaking || busy || streamActive)stopSpeakingNow();
+    micTestMode=true;micTestDecoding=false;
+    btnMicTest.textContent='Stop test';micNotice('Opening microphone…');
+    if(recog && recogRunning){try{recog.abort();}catch(_){}recogRunning=false;}
+    vadStopSegment(true);rejectedMicId='';
+    micTestTimeout=setTimeout(function(){
+      if(id===micTestId)finishMicTest('Microphone took too long to open. Check system permissions and try again.','bad');
+    },9000);
+    try{
+      // Resume in the click gesture even for a stream that was open on startup.
+      var AC=window.AudioContext || window.webkitAudioContext;
+      if(!audioCtx || audioCtx.state==='closed')audioCtx=new AC();
+      wakeMicContext();
+      var ok=await prepareMic();
+      if(id!==micTestId)return;
+      if(!ok){finishMicTest(micError||'Microphone unavailable. Try again.','bad');return;}
+      var track=micStream.getAudioTracks()[0], label=track.label||'Default microphone';
+      clearTimeout(micTestTimeout);
+      micNotice('Say hello now · '+label);
+      if(whisperReady)vadStartSegment();
+      else if(API && API.whisperInstall)API.whisperInstall().then(function(result){
+        if(result && result.ok){whisperReady=true;if(!micTestMode && autoListenWanted)startAutoListen();}
+      }).catch(function(){});
+      var started=Date.now(),peak=0,display=0,canDecode=!!vadRecorder;
+      micTestTimer=setInterval(function(){
+        if(id!==micTestId)return;
+        var elapsed=Date.now()-started,level=readMic();
+        peak=Math.max(peak,level);
+        display=Math.max(level*2.3,display*.78);
+        displayLevel(display);
+        if(track.readyState==='ended'){finishMicTest('Microphone disconnected. Please reconnect.','bad');return;}
+        if(micTestDecoding){
+          micNotice('Sound detected. Checking words locally…');
+          if(elapsed>=9200)finishMicTest('Sound detected. Speech recognition timed out.','');
+          return;
         }
-      }, 90);
-      if (whisperReady) {
-        micTestMode = true;
-        vadStopSegment(true);
-        setTimeout(vadStartSegment, 200);
-      } else if (recog && !recogDisabled) {
-        micTestMode = true;
-        try { recog.start(); recogRunning = true; } catch (e) { /* running */ }
-        setTimeout(function () {
-          if (micTestMode) {
-            micTestMode = false;
-            if (r && peak >= 0.04) {
-              r.textContent = 'Mic works ✓ (bar moved). Words need free listening: tap Download listening (free), then Test mic again and say hello.';
-              r.className = 'miniResult ok';
-            }
-          }
-        }, 9000);
-      } else if (r) {
-        r.textContent = 'Mic opened. Say hello — bar must move. For words, tap Download listening (free) first.';
-        r.className = 'miniResult';
-      }
-    });
-  });
-  var btnWhisperInstall = document.getElementById('btnWhisperInstall');
-  if (btnWhisperInstall) btnWhisperInstall.addEventListener('click', function () {
-    var r = document.getElementById('micResult');
-    if (!API || !API.whisperInstall) return;
-    btnWhisperInstall.disabled = true;
-    if (r) { r.textContent = 'Downloading listening… keep Jarvis open.'; r.className = 'miniResult'; }
-    API.whisperInstall().then(function (res) {
-      btnWhisperInstall.disabled = false;
-      if (r) {
-        r.textContent = (res && res.message) || 'Listening download finished.';
-        r.className = 'miniResult' + (res && res.ok ? ' ok' : ' bad');
-      }
-      if (res && res.ok) {
-        whisperReady = true;
-        recogDisabled = true;
-        if (autoListenWanted) startAutoListen();
-      }
-    }).catch(function () {
-      btnWhisperInstall.disabled = false;
-      if (r) { r.textContent = 'Listening download failed. Check internet and try again.'; r.className = 'miniResult bad'; }
-    });
+        if(elapsed>=1400 && peak>=.032 && !canDecode){
+          finishMicTest('Microphone works. '+(whisperReady?'Voice recording is unavailable.':'Whisper is not ready yet.'),'ok');
+          return;
+        }
+        if(elapsed<4200)return;
+        if(audioCtx.state==='suspended')finishMicTest('Audio is paused. Click Test microphone to resume.','bad');
+        else if(track.muted || peak<.018)finishMicTest('No sound from '+label+'. Check mute and microphone access, then retry.','bad');
+        else if(vadRecorder && vadSpeechAt)vadStopSegment(false,false);
+        else finishMicTest('Low input from '+label+'. Speak closer and try again.','');
+      },65);
+    }catch(e){
+      if(id===micTestId)finishMicTest(micPlainError(e),'bad');
+    }
   });
 
   // ---- devices ----
@@ -4840,116 +4885,6 @@
   });
 
 
-  var previewToken = 0;
-  function previewVoice() {
-    // Test the voice he picked, with the BEST man voice. Before, the
-    // backup voice spoke while Kokoro loaded, so every choice sounded
-    // bad. Now: wait for Kokoro (plain status), give it a longer
-    // budget, and only the latest pick speaks if he browses choices.
-    var my = ++previewToken;
-    var r = document.getElementById('piperResult');
-    var say = function () {
-      if (my !== previewToken) return;
-      if (r) { r.dataset.hold = '1';
-        r.textContent = 'This is the voice you picked. It stays saved across updates.';
-        r.className = 'miniResult ok';
-        setTimeout(function () { delete r.dataset.hold; }, 12000); }
-      voiceDeadline = Date.now() + 7000;
-      speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice. Relaxing and normal.');
-    };
-    if (kokoroReady) { say(); return; }
-    loadKokoro();
-    if (r) { r.dataset.hold = '1';
-      r.textContent = 'Loading the best man voice… one moment, then he speaks.';
-      r.className = 'miniResult'; }
-    var waited = 0;
-    var iv = setInterval(function () {
-      waited += 400;
-      if (my !== previewToken) { clearInterval(iv); return; }
-      if (kokoroReady) { clearInterval(iv); say(); }
-      else if (waited >= 15000) {
-        clearInterval(iv);
-        say();
-        if (r) r.textContent = 'Best voice is still loading. Backup voice speaks now — tap Test voice again in a minute.';
-      }
-    }, 400);
-  }
-  function collectVoiceFromUi() {
-    var vp = document.getElementById('voiceProviderSelect');
-    var pv = document.getElementById('piperVoiceSelect');
-    var kvSel = document.getElementById('kokoroVoiceSelect');
-    var spSel2 = document.getElementById('voiceSpeedSelect');
-    return {
-      name: (voiceSelect && voiceSelect.value) ? voiceSelect.value : (voiceCfg.name||''), // empty hidden control keeps saved name
-      rate: spSel2 ? (parseFloat(spSel2.value)||1.06) : (voiceCfg.rate||1.06),
-      pitch: pitchRange ? (parseFloat(pitchRange.value)||0.95) : (voiceCfg.pitch==null?0.95:voiceCfg.pitch),
-      provider: vp ? vp.value : (voiceCfg.provider || 'piper'),
-      kokoroVoice: kvSel ? kvSel.value||voiceCfg.kokoroVoice||'am_michael' : (voiceCfg.kokoroVoice || 'am_michael'),
-      piperVoice: (pv && pv.value) ? pv.value : (voiceCfg.piperVoice || 'ryan'),
-      piperDeclined: !!voiceCfg.piperDeclined,
-    };
-  }
-  var voiceSaveOrder=0;
-  function saveVoiceFromUi() {
-    voiceCfg = collectVoiceFromUi();
-    var choice=++voiceSaveOrder;
-    if(API)API.saveVoice(voiceCfg).then(function(s){if(choice===voiceSaveOrder)applyState(s);}).catch(function(){});
-  }
-  // Picking a different voice speaks a sample right away.
-  // Sliders: update labels live, then save + preview once he stops
-  // dragging (debounced, so it does not talk over itself).
-  // v2.4.2 human voice wiring: preview on every pick, both providers.
-  // v2.6.2 human voice buttons: download/use chosen man voice, test.
-  var btnPiperInstall = document.getElementById('btnPiperInstall');
-  if (btnPiperInstall) btnPiperInstall.addEventListener('click', function () {
-    var pSel2 = document.getElementById('piperVoiceSelect');
-    var result = document.getElementById('piperResult');
-    if (!API || !API.piperInstall) { result.textContent = 'Not available in preview.'; return; }
-    result.dataset.busy = '1';
-    result.textContent = 'Asking first, then downloading only this voice… watch the top of the screen for progress.';
-    result.className = 'miniResult';
-    API.piperInstall(pSel2 ? pSel2.value : 'ryan').then(function (res) {
-      delete result.dataset.busy;
-      if (res && res.state) applyState(res.state);
-      result.textContent = (res && res.message) || 'Done.';
-      result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
-      if (res && res.ok) previewVoice();
-    }).catch(function () {
-      delete result.dataset.busy;
-      result.textContent = 'Download failed. Check the internet and try again.';
-      result.className = 'miniResult bad';
-    });
-  });
-  var btnPiperTest = document.getElementById('btnPiperTest');
-  if (btnPiperTest) btnPiperTest.addEventListener('click', function () {
-    var vpSel4 = document.getElementById('voiceProviderSelect');
-    if (vpSel4) vpSel4.value = 'piper';
-    saveVoiceFromUi();
-    previewVoice();
-  });
-  var piperSelEl = document.getElementById('piperVoiceSelect');
-  if (piperSelEl) piperSelEl.addEventListener('change', function () {
-    // Picking a voice only selects it — download happens on the
-    // Download button (or first speak asks Yes/No). No surprise
-    // 61 MB downloads from just browsing the list.
-    var vpSel5 = document.getElementById('voiceProviderSelect');
-    if (vpSel5) vpSel5.value = 'piper';
-    saveVoiceFromUi();
-    var result = document.getElementById('piperResult');
-    if (API && API.piperStatus) {
-      API.piperStatus().then(function (st) {
-        if (st && result) {
-          result.textContent = st.message;
-          result.className = 'miniResult ' + (st.installed ? 'ok' : '');
-          /* backup only: Test voice hears main man voice */
-        }
-      }).catch(function () {});
-    }
-  });
-  ['kokoroVoiceSelect','voiceSpeedSelect'].forEach(function(id){
-    var el=document.getElementById(id);
-    if(el) el.addEventListener('change',function(){ saveVoiceFromUi(); previewVoice(); });
-  });
   var _sa=document.getElementById('speakAlertsToggle'); if(_sa) _sa.addEventListener('change', function (e) {
     speakAlerts = !!e.target.checked;
     if (API && API.saveSpeakAlerts) API.saveSpeakAlerts(speakAlerts).then(applyState).catch(function () {});
@@ -4996,22 +4931,6 @@
       result.textContent = (res && res.message) || '';
       result.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad');
     }).catch(function () { /* ignore */ });
-  });
-  // v2.5.1 Shopify business
-  var _bds=document.getElementById('btnDesignShirt'); if(_bds)_bds.addEventListener('click', function () {
-    designShirt((document.getElementById('shirtIdeaInput')||{}).value||'');
-  });
-  var _bos=document.getElementById('btnOpenShopify'); if(_bos)_bos.addEventListener('click', function () {
-    if (!(appState && appState.connections && appState.connections.shopify)) {
-      showAction('Connect Shopify in Connections above first');
-      return;
-    }
-    dockForExternal();
-    if (API && API.openConnect) API.openConnect('shopify');
-  });
-  var _bop=document.getElementById('btnOpenPrintify'); if(_bop)_bop.addEventListener('click', function () {
-    dockForExternal();
-    if (API && API.openTarget) API.openTarget('https://printify.com/app/store/products');
   });
   // v2.5.1 Quest connect + watch
   document.getElementById('btnConnectQuest').addEventListener('click', function () {
@@ -5067,7 +4986,7 @@
   document.querySelectorAll('[data-make3d]').forEach(function (b) {
     b.addEventListener('click', function () {
       closeSettings();
-      makeBlender3d(b.getAttribute('data-make3d'), false);
+      makeBlender3d(b.getAttribute('data-make3d'), true);
     });
   });
   if (API && API.onBlenderProgress) {
@@ -5152,13 +5071,13 @@
     if (API && API.saveSecondMonitor) {
       API.saveSecondMonitor(secondToggle.checked).then(function (s) {
         if (s) applyState(s);
-        refreshDisplaysInfo();
+        refreshDisplaysInfo(secondToggle.checked);
       }).catch(function () {});
     }
   });
-  // Refresh checks the HDMI state only.
+  // Explicit Refresh pops the second screen (user rule); never auto-open at launch.
   var btnDisplays = document.getElementById('btnDisplaysRefresh');
-  if (btnDisplays) btnDisplays.addEventListener('click', function () { refreshDisplaysInfo(false); });
+  if (btnDisplays) btnDisplays.addEventListener('click', function () { refreshDisplaysInfo(true); });
 
   function saveBackgroundFromUi() {
     var opts = {
@@ -5372,7 +5291,7 @@
     }
   });
 
-  // v2.22: big Update button at the top of Settings (owner asked).
+  // Keep the update check and the manual install action in the compact header.
   // Auto-update on open is kept; the button checks/downloads/installs
   // now and always shows the version + plain status.
   function onUpdateStatus(st) {
@@ -5381,21 +5300,16 @@
     var status = document.getElementById('updateStatus');
     var ver = document.getElementById('updateVersion');
     if (ver && st.currentVersion)
-      ver.textContent = 'You have Jarvis v' + st.currentVersion +
+      ver.textContent = 'Jarvis v' + st.currentVersion +
         (st.version && st.version !== st.currentVersion ? '  →  new v' + st.version : '');
-    if (status && st.message) status.textContent = st.message;
+    if (status && st.message){status.textContent=st.message;status.hidden=false;}
     if (!btn) return;
     var busy = st.phase === 'checking' || st.phase === 'available' ||
       st.phase === 'downloading' || st.phase === 'installing';
     btn.disabled = busy;
-    if (st.phase === 'checking') btn.textContent = 'Checking…';
-    else if (st.phase === 'available') btn.textContent = 'Downloading new Jarvis…';
-    else if (st.phase === 'downloading')
-      btn.textContent = 'Downloading… ' + (st.percent == null ? '' : st.percent + '%');
-    else if (st.phase === 'downloaded') btn.textContent = 'Install update and restart';
-    else if (st.phase === 'installing') btn.textContent = 'Installing…';
-    else if (st.phase === 'not-available') btn.textContent = 'Update Jarvis — check again';
-    else btn.textContent = 'Update Jarvis';
+    btn.textContent=st.phase==='downloaded'?'Install':st.phase==='checking'?'Checking…':
+      st.phase==='installing'?'Installing…':st.phase==='downloading'?(st.percent||0)+'%':st.phase==='available'?'Saving…':'Update';
+    btn.title=st.phase==='downloaded'?'Install and restart Jarvis':'Check for an update';
   }
   function refreshUpdateStatus() {
     if (API && API.updateStatus)
