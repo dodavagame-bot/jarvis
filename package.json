@@ -13,6 +13,7 @@
       "blender.js",
       "piper.js",
       "whisper.js",
+      "family.js",
       "three.min.js",
       "index.html",
       "renderer.js",
@@ -99,5 +100,5 @@
     "dist:mac": "electron-builder --mac dmg --universal",
     "start": "electron ."
   },
-  "version": "2.17.0"
+  "version": "2.18.0"
 }
