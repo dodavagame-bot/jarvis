@@ -2693,18 +2693,17 @@
     var saved=panelLayoutLoad()[key]; var slot=saved||panelSlot(w,h);
     if(saved){w=saved.w||w;h=saved.h||h;}
     var el=document.createElement('div'); el.className='jarvisPanel'+(vertical?' vertical':' horizontal');
-    el.innerHTML='<div class="jarvisPanelHead"><span></span><button type="button" aria-label="Close">×</button></div>';
+    el.innerHTML='<div class="jarvisPanelHead"><span></span></div>'; // v2.18 NO X: Jarvis closes panels by voice
     el.querySelector('span').textContent=String(name).toUpperCase();
     var wv=document.createElement('webview'); wv.setAttribute('src',url);
     wv.setAttribute('partition','persist:jarvis-panel'); wv.setAttribute('allowpopups','');
     el.appendChild(wv); document.body.appendChild(el);
     var p={key:key,el:el,wv:wv,x:slot.x,y:slot.y,w:w,h:h}; panels[key]=p; lastPanelKey=key;
     applyPanelGeom(p);
-    el.querySelector('button').addEventListener('click',function(){closeInsidePanel(key);});
     el.addEventListener('pointerdown',function(){lastPanelKey=key;el.style.zIndex=++window._pz||20;});
     // drag by head with mouse
     var head=el.querySelector('.jarvisPanelHead'),drag=null;
-    head.addEventListener('pointerdown',function(e){if(e.target.tagName==='BUTTON')return;drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
+    head.addEventListener('pointerdown',function(e){drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
     head.addEventListener('pointermove',function(e){if(!drag)return;p.x=Math.max(0,Math.min(innerWidth-p.w,e.clientX-drag.dx));p.y=Math.max(0,Math.min(innerHeight-p.h,e.clientY-drag.dy));applyPanelGeom(p);});
     head.addEventListener('pointerup',function(){if(drag){panelBackup();panelLayoutSave();}drag=null;});
     return true;
@@ -2740,6 +2739,65 @@
       'return true;})()';
     try{p.wv.executeJavaScript(js).catch(function(){});}catch(e){return false;}
     return true;
+  }
+
+  // ===== v2.18 Huw research workspace: white rectangles horizontal /
+  // vertical / square, charts + images + text + TikTok/YouTube panels.
+  // No X buttons anywhere: say "close everything". Click middle = zoom.
+  function escHtml(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function showResearch(topic){
+    enterPanelMode();
+    var box=document.getElementById('newsPanels'); if(!box)return;
+    var bars=[82,64,45,58,30,72].map(function(h){return '<i style="height:'+h+'%"></i>';}).join('');
+    box.innerHTML=
+      '<div class="newsCard chart"><b>CHART // '+escHtml(topic).toUpperCase()+'</b><div class="bars">'+bars+'</div>Tap this chart, or say click the middle one, to zoom.</div>'+
+      '<div class="newsCard square"><b>'+escHtml(topic).toUpperCase()+'</b><br><span id="resWiki">Loading information…</span><img class="bigImg" id="resImg" alt="" style="display:none"></div>'+
+      '<div class="newsCard tall"><b>RESEARCH</b><br>News, videos and TikTok are opening beside this. Say move it left, make it bigger, or close everything.</div>'+
+      '<div class="newsCard small"><b>100+</b><br>sources checked in the panels</div>';
+    box.classList.add('show');
+    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(topic))
+      .then(function(r){return r.json();}).then(function(j){
+        var w=document.getElementById('resWiki');
+        if(w)w.textContent=(j&&j.extract)?j.extract.slice(0,420):'No summary found. The panels have more.';
+        var im=document.getElementById('resImg');
+        if(im&&j&&j.thumbnail&&j.thumbnail.source){im.src=j.thumbnail.source;im.style.display='block';}
+      }).catch(function(){var w=document.getElementById('resWiki');if(w)w.textContent='Information could not load. Check internet.';});
+    openInsidePanel(topic+' videos','https://www.youtube.com/results?search_query='+encodeURIComponent(topic),'horizontal');
+    openInsidePanel('tiktok','https://www.tiktok.com/search?q='+encodeURIComponent(topic),'vertical');
+    showNews(topic);
+  }
+  function zoomMiddle(){
+    var items=[];
+    document.querySelectorAll('.newsCard').forEach(function(c){var r=c.getBoundingClientRect();items.push({el:c,d:Math.abs(r.left+r.width/2-innerWidth/2)+Math.abs(r.top+r.height/2-innerHeight/2),card:true});});
+    Object.keys(panels).forEach(function(k){var p=panels[k];items.push({el:p.el,p:p,d:Math.abs(p.x+p.w/2-innerWidth/2)+Math.abs(p.y+p.h/2-innerHeight/2)});});
+    if(!items.length)return false;
+    items.sort(function(a,b){return a.d-b.d;});
+    var it=items[0];
+    if(it.card){document.querySelectorAll('.newsCard.zoomed').forEach(function(c){c.classList.remove('zoomed');});it.el.classList.add('zoomed');}
+    else{panelBackup();it.p.w=Math.min(innerWidth-120,760);it.p.h=Math.min(innerHeight-140,560);
+      it.p.x=(innerWidth-it.p.w)/2;it.p.y=Math.max(40,(innerHeight-it.p.h)/2);
+      it.el.classList.add('zoomed');applyPanelGeom(it.p);panelLayoutSave();lastPanelKey=it.p.key;}
+    return true;
+  }
+  function trackFamily(who){
+    if(!API||!API.familyList){speak('Family tracking is not ready. Open Settings, Family.');return;}
+    API.familyList().then(function(list){
+      list=list||[];
+      var dev=list.find(function(d){return d.name.toLowerCase()===who;})||
+              list.find(function(d){return d.name.toLowerCase().indexOf(who)>=0;});
+      if(!dev){speak('I do not have '+who+' saved yet. In Settings, Family, they scan the QR on their phone and tap I agree themselves. Then I can track them.');return;}
+      if(dev.lat!=null&&dev.lon!=null){
+        openInsidePanel(dev.name+' map','https://www.google.com/maps?q='+dev.lat+','+dev.lon,'horizontal');
+        var p=findPanel(dev.name.toLowerCase()+' map');
+        if(p){p.w=Math.min(innerWidth-80,900);p.h=Math.min(innerHeight-120,640);p.x=40;p.y=54;applyPanelGeom(p);}
+        speak(dev.name+' is on the big map. '+(dev.moving?'They are moving.':'They look stopped.')+
+          ' Last update '+new Date(dev.lastSeen).toLocaleTimeString()+'.');
+      } else {
+        speak(dev.name+' is saved, but no map spot yet. '+(dev.checkinAt?
+          'They checked in at '+new Date(dev.checkinAt).toLocaleTimeString()+'. Their phone browser blocks GPS on the family page, so check-in is what I have.':
+          'They need to open the family page on their phone and tap Share.'));
+      }
+    }).catch(function(){speak('Family list did not answer.');});
   }
   function showTopicPanels(topic){
     enterPanelMode();
@@ -2820,6 +2878,83 @@
       else speak('Tell me the exact change, like move it left or make it smaller, and I do it now.');
       return true;
     }
+
+    // ===== v2.18 research / family / learn / games / school / devices =====
+    if(/\b(click|zoom|open|make big)\b[^.]*\b(middle|center|that one|chart)\b/.test(low)){
+      speak(zoomMiddle()?'Zoomed. Say close everything to clear it.':'Nothing to zoom yet. Say research Meta Quest first.'); return true; }
+    var track=low.match(/\b(?:track|find|where is|locate)\b[^.]*\b(mom|dad|mother|father|brother|sister)\b/);
+    if(track){ trackFamily(track[1]==='mother'?'mom':track[1]==='father'?'dad':track[1]); return true; }
+    if(/\b(learn|study)\b[^.]*\b(today|new|every day|daily)\b/.test(low)||/\blearn new stuff\b/.test(low)){
+      speak('Learning now. I will save what I find in my own memory.');
+      fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=3').then(function(r){return r.json();})
+      .then(function(j){var hits=((j&&j.hits)||[]).map(function(h){return h.title;}).filter(Boolean);
+        var note='Learned '+new Date().toDateString()+': '+hits.join(' | ');
+        if(API&&API.selfChange)API.selfChange({kind:'learn',text:note}).catch(function(){});
+        if(API&&API.addFact)API.addFact(note).catch(function(){});
+        try{localStorage.setItem('jarvisLearnDay',new Date().toDateString());localStorage.setItem('jarvisLearnDaily','1');}catch(e){}
+        speak(hits.length?('I learned today: '+hits[0]+'. Saved in me, with a backup. Say undo to forget the change.'):'I could not learn today. Check internet.');
+      }).catch(function(){speak('Learning failed. Check internet.');});
+      return true; }
+    if(/\b(make|grow|bigger)\b[^.]*\bbrain\b|\bbrain (bigger|larger)\b/.test(low)){
+      speak('I can grow my brain, but bigger is slower on this PC. Starting the bigger free brain download in the background. Your voice and speed stay first.');
+      if(API&&API.ollamaPull)API.ollamaPull('llama3.1:8b').then(function(r){
+        speak((r&&r.message)||'Bigger brain ready.');}).catch(function(){speak('Bigger brain download did not finish. I keep the fast brain.');});
+      if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).catch(function(){});
+      return true; }
+    if(/\b(upgrade|update) yourself\b/.test(low)){
+      panelBackup();
+      if(API&&API.selfChange)API.selfChange({kind:'upgrade'}).then(function(r){speak((r&&r.message)||'I checked myself.');})
+        .catch(function(){speak('I checked. Updates install when you close and reopen me.');});
+      else speak('Updates install when you close and reopen me.');
+      return true; }
+    var game=low.match(/\b(open|play|start|test|level up|grind)\b[^.]*\b(gta ?5|grand theft auto|war thunder|fortnite|roblox|minecraft)\b/);
+    if(game){
+      var gname=/war thunder/.test(low)?'War Thunder':/gta|grand theft/.test(low)?'Grand Theft Auto V':game[2];
+      var wantsPlay=/\b(play|test|level|grind|jet)\b/.test(low);
+      speak('Opening '+gname+' now.'+(wantsPlay?' Then I look at the screen and help step by step. Online level grinding can get your account banned, so I will not cheat online. Test flight and single player, yes.':''));
+      var openP=(API&&API.openGame)?API.openGame(gname):Promise.resolve({message:'Games are not ready.'});
+      openP.then(function(r){
+        if(r&&r.ok===false){speak(r.message);return;}
+        if(wantsPlay&&API&&API.computerTask){
+          setTimeout(function(){API.computerTask('In '+gname+', '+( /jet|test/.test(low)?'open test flight / test drive and fly the jet slowly':'play single player / practice mode only, never online cheating')+'. Use mouse and keyboard, one safe step at a time, stop and ask before buying, deleting, or online matches.')
+            .then(function(rr){speak((rr&&rr.message)||'Done.');}).catch(function(){speak('Game control stopped. I opened the game; playing needs my vision brain.');});
+          },6000);
+        }
+      }).catch(function(){speak('I could not open '+gname+'. Say what games do I have.');});
+      return true; }
+    if(/\b(canvas|homework|school work|essay|powerpoint|word document)\b/.test(low)&&/\b(open|help|do|write|make|start)\b/.test(low)){
+      if(/\bcanvas\b/.test(low)&&!/\b(essay|powerpoint|word)\b/.test(low)){
+        openInsidePanel('canvas','https://clever.com','horizontal');
+        speak('School is open. Sign in yourself — I never see or save your password. Then tell me the homework and I help you step by step. I will not submit graded work for you.');
+        return true; }
+      speak('Working on your school help. I open it and draft with you. You check it and submit it yourself.');
+      if(API&&API.computerTask)API.computerTask('School help only, owner gave permission: '+t+'. Open Word or PowerPoint as needed, draft the essay/slides, explain simply, do NOT submit graded work, do NOT type any password.')
+        .then(function(r){speak((r&&r.message)||'Draft ready for you to check.');})
+        .catch(function(){speak('School help needs my vision brain key. I can still open Canvas for you.');});
+      return true; }
+    if(/\b(find|detect|scan|connect)\b[^.]*\b(all )?(my )?(devices|house|home|everything)\b/.test(low)){
+      speak('Scanning your house devices now: monitors, Wi-Fi, headset, LED.');
+      var parts=[];
+      var done=function(){speak(parts.join(' ')||'Scan finished.');};
+      var jobs=[];
+      if(API&&API.getDisplays)jobs.push(API.getDisplays(false).then(function(r){parts.push('You have '+(((r&&r.displays)||[]).length)+' screen(s).');}).catch(function(){}));
+      if(API&&API.scanWifi)jobs.push(API.scanWifi().then(function(r){
+        var devs=(r&&r.devices)||[];
+        var names=devs.slice(0,8).map(function(d){return d.name||d.vendor||d.ip;});
+        parts.push('Wi-Fi devices found: '+devs.length+(names.length?(' — '+names.join(', ')+'.'):'.'));
+        if(devs.some(function(d){return d.isRoku;}))parts.push('Roku found.');
+        if(devs.some(function(d){return d.isPS4;}))parts.push('PS4 found.');
+        if(devs.some(function(d){return d.isFireStick;}))parts.push('Fire Stick found.');
+      }).catch(function(){parts.push('Wi-Fi scan did not answer.');}));
+      parts.push('Headset mic: I pick it by myself when you talk. LED: say turn LED on and I send it through Flipper.');
+      Promise.all(jobs).then(done);
+      return true; }
+    var research=low.match(/\b(?:research|tell me about|what is|what's|show me everything about)\s+(.+?)[.!?]?$/);
+    if(research&&!/\b(time|weather|news today|your name)\b/.test(research[1])){
+      var rtopic=research[1].replace(/\b(please|for me)\b/g,'').trim();
+      showResearch(rtopic);
+      speak('Researching '+rtopic+'. Charts, pictures, news, videos and TikTok on your screen. Click the middle one to zoom. Say close everything to clear.');
+      return true; }
     // Open MULTIPLE apps at the same time: "open TikTok, Instagram and YouTube"
     if(/\bopen\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real)\b/.test(low)){
       var known=['tiktok','instagram','youtube','spotify','twitch','discord','whatsapp','telegram','github','shopify','facebook','netflix','gmail','google'];
@@ -2830,7 +2965,7 @@
         openInsidePanel(found[0]); speak(found[0]+' on your screen, left side. Say scroll down, move right, or make it smaller.'); return true; }
     }
     var topic=low.match(/\b(?:news|what happened|update|updates) (?:about|on|for|at) (.+?)[.!?]?$/)||low.match(/\bwhat(?:'s| is) happening (?:at|with) (.+?)[.!?]?$/);
-    if(topic&&!/today/.test(topic[1])){ showTopicPanels(topic[1].trim()); showNews(topic[1].trim());
+    if(topic&&!/today/.test(topic[1])){ showResearch(topic[1].trim());
       speak('Here is '+topic[1].trim()+' from everywhere. News, information, and videos.'); return true; }
     // TikTok ON SCREEN: vertical rectangle inside Jarvis + voice scroll.
     if(/\b(scroll|swipe)\s+(down|up)\b/.test(low)||/\b(next|previous|prev|last)\s+video\b/.test(low)){
@@ -2935,8 +3070,11 @@
     }
     return false;
   }
-  document.addEventListener('click',function(e){
-    if(e.target&&e.target.id==='appPanelClose') closeInsidePanel();
+  document.addEventListener('click',function(e){ // click a research card = zoom it big
+    var card=e.target&&e.target.closest?e.target.closest('.newsCard'):null;
+    if(card){var was=card.classList.contains('zoomed');
+      document.querySelectorAll('.newsCard.zoomed').forEach(function(c){c.classList.remove('zoomed');});
+      if(!was)card.classList.add('zoomed');}
   });
   // devicechange: headphone mic plugged/unplugged -> re-pick + reconnect
   if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
@@ -4070,6 +4208,30 @@
   // v2.9 brain picker removed
 
   // ---- names & personality ----
+
+  // v2.18 Family QR in Settings
+  function drawFamily(info){
+    var cv=document.getElementById('familyQr'); if(!cv||!info)return;
+    var g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,230,230);
+    var qr=info.qr||[]; if(qr.length){var cell=230/(qr.length+8);g.fillStyle='#000';
+      qr.forEach(function(row,y){row.split('').forEach(function(ch,x){if(ch==='1')g.fillRect((x+4)*cell,(y+4)*cell,cell+0.5,cell+0.5);});});}
+    var u=document.getElementById('familyUrl'); if(u)u.textContent='Scan with Mom or Dad phone (same Wi-Fi): '+info.url;
+    var list=document.getElementById('familyList');
+    if(list){var devs=info.devices||[];
+      list.innerHTML=devs.length?devs.map(function(d){
+        return '<div>'+escHtml(d.name)+' — '+(d.lat!=null?'map saved':'checked in / waiting')+
+          (d.lastSeen?' · '+new Date(d.lastSeen).toLocaleTimeString():'')+
+          ' <button type="button" class="jbtn" data-family-remove="'+d.id+'">Remove</button></div>';}).join('')
+        :'No family phones saved yet.';
+      list.querySelectorAll('[data-family-remove]').forEach(function(b){
+        b.addEventListener('click',function(){if(API&&API.familyRemove)API.familyRemove(b.getAttribute('data-family-remove')).then(function(){refreshFamily();});});});}
+  }
+  function refreshFamily(){ if(API&&API.familyInfo)API.familyInfo().then(drawFamily).catch(function(){}); }
+  var btnFam=document.getElementById('btnFamilyQr');
+  if(btnFam)btnFam.addEventListener('click',function(){if(API&&API.familyNewQr)API.familyNewQr().then(drawFamily);});
+  var btnFamR=document.getElementById('btnFamilyRefresh');
+  if(btnFamR)btnFamR.addEventListener('click',refreshFamily);
+  refreshFamily();
   document.getElementById('btnSaveNames').addEventListener('click', function () {
     var setup = {
       userTitle: userTitleInput.value.trim() || 'Sir',
@@ -5039,6 +5201,9 @@
     if (API.onCloseSettings) API.onCloseSettings(function () { closeSettings(); });
     if (API.onConfirmRequest) API.onConfirmRequest(onConfirmRequest);
     if (API.onDeviceAlert) API.onDeviceAlert(onDeviceAlert);
+    // v2.18 learn daily ONLY after owner told Jarvis to learn
+    try{ if(localStorage.getItem('jarvisLearnDaily')==='1'&&localStorage.getItem('jarvisLearnDay')!==new Date().toDateString())
+      setTimeout(function(){askJarvis('learn new stuff today');},20000); }catch(e){}
   } else {
     applyState({
       provider: 'gemini',

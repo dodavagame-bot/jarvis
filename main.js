@@ -26,6 +26,7 @@ const control = require('./control');
 const blender = require('./blender');
 const piper = require('./piper');
 const whisper = require('./whisper');
+const { createFamily } = require('./family'); // v2.18 Family QR
 
 // electron-updater powers auto-update on open/reopen (no button). Guarded so the app
 // (and the headless screenshot runs) still works where the package is not
@@ -1450,11 +1451,25 @@ ipcMain.handle('jarvis:self-change', (_e, req) => {
       cur.requests = (cur.requests || []).concat([{ text: req.text.slice(0, 500), at: Date.now() }]).slice(-30);
       writeJson(file, cur);
       return { ok: true, message: 'Saved in me, with a backup. Safe changes I do myself now: move, smaller, bigger, color, open apps. Delete, buy, or send, I ask you first. Say undo to go back.' };
+    } else if (kind === 'learn' && typeof req.text === 'string') {
+      cur.learned = (cur.learned || []).concat([{ text: req.text.slice(0, 500), at: Date.now() }]).slice(-60);
+      cur.lastLearnDay = new Date().toDateString();
+    } else if (kind === 'upgrade') {
+      cur.upgradeAskedAt = Date.now(); checkUpdatesQuiet();
+      writeJson(file, cur);
+      return { ok: true, message: 'I checked for my own update myself. If a new Jarvis is ready, it installs when you close and reopen me. Say undo and I forget this request.' };
     } else return { ok: false, message: 'I can change layout, size, color, and panels myself. Tell me which one.' };
     writeJson(file, cur);
     return { ok: true, message: 'Done. I changed it myself. Say undo to go back.' };
   } catch (e) { return { ok: false, message: 'Self-change failed: ' + e.message }; }
 });
+// v2.18 Family QR: consent-only phone pairing on home Wi-Fi.
+let familySvc = null;
+function family() { if (!familySvc) familySvc = createFamily(app.getPath('userData')); return familySvc; }
+ipcMain.handle('jarvis:family-info', async () => family().info());
+ipcMain.handle('jarvis:family-new-qr', async () => family().newToken());
+ipcMain.handle('jarvis:family-list', async () => family().list());
+ipcMain.handle('jarvis:family-remove', async (_e, id) => family().remove(String(id || '')));
 ipcMain.handle('jarvis:save-theme', (_e, theme) => {
   const cfg = loadConfig();
   const bg = theme && theme.background;

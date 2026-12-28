@@ -120,5 +120,9 @@ contextBridge.exposeInMainWorld('jarvis', {
   onBlenderProgress: cb => ipcRenderer.on('jarvis:blender-progress', (_e, t) => cb(t)),
   listGames: () => ipcRenderer.invoke('jarvis:list-games'),
   openGame: name => ipcRenderer.invoke('jarvis:open-game', name),
-  selfChange: req => ipcRenderer.invoke('jarvis:self-change', req) // v2.17 owner self-change
+  selfChange: req => ipcRenderer.invoke('jarvis:self-change', req), // v2.17 owner self-change
+  familyInfo: () => ipcRenderer.invoke('jarvis:family-info'), // v2.18 Family QR
+  familyNewQr: () => ipcRenderer.invoke('jarvis:family-new-qr'),
+  familyList: () => ipcRenderer.invoke('jarvis:family-list'),
+  familyRemove: id => ipcRenderer.invoke('jarvis:family-remove', id)
 });

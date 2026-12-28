@@ -1,3 +1,32 @@
+# Jarvis v2.18.0
+
+- Huw research workspace: say "research Meta Quest" — white rectangles
+  horizontal, vertical and square: chart, picture, information, news,
+  YouTube and TikTok panels. Click a card or say "click the middle one"
+  to zoom the chart big. NO X buttons on panels — Jarvis closes them
+  himself when you say "close everything".
+- Self-upgrade and learning: "upgrade yourself", "learn new stuff
+  today" (then daily, only because you told him), "make your brain
+  bigger" — backup kept, say "undo". Bigger brain is slower; voice
+  and 3-4 second answers stay first.
+- Games: "open GTA 5", "open War Thunder and test a jet" — opens the
+  game, then mouse/keyboard step by step in test flight / single
+  player. Honest: not smooth 60 FPS human play; online level grinding
+  can ban the account, so Jarvis will not cheat online.
+- House devices: "find all my devices" — monitors, Wi-Fi devices,
+  Roku/PS4/Fire Stick, headset mic, LED through Flipper.
+- School: "open Canvas" (you sign in yourself, password never seen or
+  saved), "help my homework", "write an essay about…" — drafts in
+  Word/PowerPoint with you, never submits graded work for you.
+- Family QR in Settings: Mom/Dad scan, type name, tap I agree
+  themselves; new QR every Jarvis open; each install has its own
+  family list. Say "track Mom" / "track Dad" for a big Google Map
+  panel with moving/stopped. Location only while their page is open;
+  phone browsers may block GPS on the local page, then check-in only.
+- Kept: 12 relaxing man voices, 3-4s answers, small white panels,
+  multiple apps, move/resize voice, Rise, auto-update, Chromebook
+  terminal install.
+
 # Jarvis v2.17.0
 
 - Panels smaller + left-top (TikTok 300x520, was big middle 430x780), not blocking your view. White border + small white grid squares ONLY, never blue, even when you change Jarvis color.

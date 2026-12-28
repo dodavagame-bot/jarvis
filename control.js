@@ -1057,7 +1057,7 @@ async function openGame(name) {
   } catch (e) {
     return { ok: false, message: game.name + ' would not open: ' + e.message };
   }
-  return { ok: true, message: 'Opening ' + game.name + ' (' + game.source + '). Honest limit: Jarvis opens games and can see your screen, but playing for you is not ready yet — that is the big research step.' };
+  return { ok: true, message: 'Opening ' + game.name + ' (' + game.source + '). Jarvis can see the screen and use mouse and keyboard step by step. Honest limit: that is not smooth 60 FPS human play, and online cheating can ban the account.' };
 }
 
 

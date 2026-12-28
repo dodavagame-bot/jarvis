@@ -410,7 +410,16 @@
   #appPanel{display:none !important}
   .jarvisPanel{position:fixed;z-index:20;background:#000;border:1px solid rgba(255,255,255,.75);border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.15);overflow:hidden}
   .jarvisPanelHead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;color:#fff;font-size:11px;letter-spacing:.18em;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,.45);cursor:move;background:#000}
-  .jarvisPanelHead button{background:none;border:1px solid rgba(255,255,255,.7);color:#fff;border-radius:6px;cursor:pointer}
+  /* v2.18 Huw research workspace: white rectangles, many sizes, NO X buttons */
+  .jarvisPanel.zoomed{box-shadow:0 0 0 2px #fff}
+  #newsPanels{left:18px;top:54px;bottom:auto;width:min(980px,86vw);align-items:flex-start}
+  .newsCard{cursor:pointer}
+  .newsCard.square{width:230px;min-height:210px}.newsCard.chart{width:360px}
+  .newsCard .bars{display:flex;align-items:flex-end;gap:8px;height:110px;margin-top:10px}
+  .newsCard .bars i{flex:1;background:#fff;display:block}
+  .newsCard .bigImg{width:100%;height:150px;object-fit:cover;float:none;margin-top:8px}
+  .newsCard.zoomed{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,88vw);z-index:60;font-size:17px}
+  #familyQr{background:#fff;padding:10px;border-radius:10px;width:230px;height:230px}
   .jarvisPanel webview,.jarvisPanel iframe{width:100%;height:calc(100% - 31px);border:0;background:#000}
   #newsPanels{position:fixed;left:18px;bottom:18px;z-index:9;display:none;flex-wrap:wrap;gap:10px;width:min(760px,72vw)}
   #newsPanels.show{display:flex}
@@ -435,7 +444,7 @@
 
   <div id="cards"></div>
   <div id="actionLog"></div>
-  <div id="listenStatus"></div><canvas id="riseCanvas"></canvas><div id="appPanel"><div id="appPanelHead"><span id="appPanelTitle">App</span><button id="appPanelClose" type="button">×</button></div></div><div id="newsPanels"></div><div id="hlBox"><span></span></div>
+  <div id="listenStatus"></div><canvas id="riseCanvas"></canvas><div id="appPanel"><div id="appPanelHead"><span id="appPanelTitle">App</span></div></div><div id="newsPanels"></div><div id="hlBox"><span></span></div>
 
   <div id="camFull">
     <div id="camPlaceholder">Camera</div>
@@ -635,6 +644,16 @@
       signed in but a button still says Connect, tap
       <strong>"I signed in ✓"</strong> next to it and Jarvis will mark
       it Connected (Disconnect still signs you out for real).</div>
+
+
+    <h2>Family — track phones (only if they agree)</h2>
+    <div class="voiceBox">
+      <div class="hint" style="font-size:13px;color:rgba(255,255,255,.85)">Mom or Dad scans this QR with their phone, types their name, taps <strong>I agree</strong> themselves. Then say <strong>"track Mom"</strong> or <strong>"track Dad"</strong>. New QR every time Jarvis opens. Each Jarvis has its own family list — nobody else sees yours. Location only while their page is open; phones may block GPS, then they can check in.</div>
+      <canvas id="familyQr" width="230" height="230"></canvas>
+      <div class="hint" id="familyUrl">Loading QR…</div>
+      <div class="btnRow"><button id="btnFamilyQr" type="button" class="jbtn">New QR code</button><button id="btnFamilyRefresh" type="button" class="jbtn">Refresh family list</button></div>
+      <div id="familyList" style="font-size:13px;color:rgba(255,255,255,.85);margin-top:8px">No family phones saved yet.</div>
+    </div>
 
     <details class="moreSettings"><summary>More settings (tap to open)</summary>
     <h2>Business — design shirts</h2>
