@@ -76,7 +76,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
+  var voiceCfg = { name: '', rate: 1.0, pitch: 1.0, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -652,8 +652,8 @@
       return Promise.reject(new Error('no-media-devices'));
     }
     var exact = selectedMicId
-      ? { audio: { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true } }
-      : { audio: { echoCancellation: true, noiseSuppression: true } };
+      ? { audio: { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+      : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
     var withTimeout = function (p) { // v2.15: mic open can never hang forever
       return Promise.race([p, new Promise(function (_, rej) {
         setTimeout(function () { var e = new Error('mic timeout'); e.name = 'NotReadableError'; rej(e); }, 6000);
@@ -1175,7 +1175,18 @@
         }, 2500);
       } catch (e) { speak(clean, done, true, tried); }
     };
-    // 1) Kokoro natural man voice, only if ready, short timeout.
+    // 1) Best free man voice first. If it is still loading, wait a little
+    // instead of jumping to the bad backup voice right away.
+    if (!forceBuiltin && !tried.kokoroWait && kokoroLoading && !kokoroReady) {
+      tried.kokoroWait = true; tried.until = Math.max(tried.until, Date.now()+3200);
+      var waitT0 = Date.now();
+      (function waitKokoro(){
+        if (my !== speakToken) return;
+        if (kokoroReady || Date.now()-waitT0 > 3000) { speak(clean, done, false, tried); return; }
+        setTimeout(waitKokoro, 120);
+      })();
+      return;
+    }
     if (!forceBuiltin && !tried.kokoro && kokoroReady && kokoroTTS && remainingMs()>230) {
       tried.kokoro = true;
       window.jarvisState.set('thinking');
@@ -4274,10 +4285,10 @@
     appState = s;
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
-      rate: (s.voice && s.voice.rate) || 1.06,
+      rate: 1.0,
       pitch: (!s.voice || s.voice.pitch == null ? 0.95 : s.voice.pitch),
       provider: (s.voice && s.voice.provider) || 'piper',
-      kokoroVoice: (s.voice && s.voice.kokoroVoice) || 'am_michael',
+      kokoroVoice: 'am_michael',
       piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
       piperDeclined: !!(s.voice && s.voice.piperDeclined),
     };
@@ -4403,6 +4414,7 @@
     if(miniMode){externalDocked=false;setMini(false);}
     settingsEl.classList.add('open');
     if (typeof refreshUpdateStatus === 'function') refreshUpdateStatus();
+    if (typeof refreshFamily === 'function') refreshFamily();
     if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
     if (typeof refreshBrains === 'function') refreshBrains();
   }
@@ -4439,7 +4451,7 @@
     var g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,230,230);
     var qr=info.qr||[];if(qr.length){var cell=Math.floor(230/(qr.length+8)),pad=Math.floor((230-cell*qr.length)/2);g.fillStyle='#000';
       qr.forEach(function(row,y){row.split('').forEach(function(ch,x){if(ch==='1')g.fillRect(pad+x*cell,pad+y*cell,cell,cell);});});}
-    var u=document.getElementById('familyUrl');if(u)u.textContent=info.message||'Scan on the same home Wi-Fi. '+info.url;
+    var u=document.getElementById('familyUrl');if(u)u.textContent=qr.length?(info.message||'Scan on the same home Wi-Fi. '+info.url):(info.message||'QR is empty. Tap New QR code.');
     var list=document.getElementById('familyList');
     if(list){var devs=info.devices||[];
       list.innerHTML=devs.length?devs.map(function(d){
@@ -4453,9 +4465,9 @@
       list.querySelectorAll('[data-family-remove]').forEach(function(b){
         b.addEventListener('click',function(){if(API&&API.familyRemove)API.familyRemove(b.getAttribute('data-family-remove')).then(function(){refreshFamily();});});});}
   }
-  function refreshFamily(){ if(API&&API.familyInfo)API.familyInfo().then(drawFamily).catch(function(){}); }
+  function refreshFamily(){ var u=document.getElementById('familyUrl'); if(u)u.textContent='Loading QR…'; if(API&&API.familyInfo)API.familyInfo().then(drawFamily).catch(function(){ if(u)u.textContent='QR could not load. Tap New QR code again.'; }); else if(u)u.textContent='QR works in the installed Jarvis app.'; }
   var btnFam=document.getElementById('btnFamilyQr');
-  if(btnFam)btnFam.addEventListener('click',function(){if(API&&API.familyNewQr)API.familyNewQr().then(drawFamily);});
+  if(btnFam)btnFam.addEventListener('click',function(){var u=document.getElementById('familyUrl');if(u)u.textContent='Making new QR…';if(API&&API.familyNewQr)API.familyNewQr().then(drawFamily).catch(function(){if(u)u.textContent='QR failed. Tap New QR code again.';});});
   var btnFamR=document.getElementById('btnFamilyRefresh');
   if(btnFamR)btnFamR.addEventListener('click',refreshFamily);
   refreshFamily();
@@ -4715,19 +4727,21 @@
     var bar = document.getElementById('micLevelBar');
     if (r) { r.textContent = 'Testing… say hello now.'; r.className = 'miniResult'; }
     showListen('Testing mic — say hello');
+    stopMicStream();
     startMicAnalyser().then(function (ok) {
       if (!ok) { if (r) { r.textContent = micError; r.className = 'miniResult bad'; } return; }
       refreshMicList(false);
+      var track=micStream&&micStream.getAudioTracks()[0]; if(r&&track&&track.label)r.textContent='Mic: '+track.label+' — say hello now.';
       clearInterval(micTestTimer);
       var peak = 0, t0 = Date.now();
       micTestTimer = setInterval(function () {
         var lvl = readMic();
-        peak = Math.max(peak, lvl);
+        peak = Math.max(peak, lvl); if(peak>=0.02&&r&&!micTestMode){r.textContent='Mic works ✓ I can hear you.';r.className='miniResult ok';}
         if (bar) bar.style.width = Math.round(Math.min(1, lvl) * 100) + '%';
         if (Date.now() - t0 > 10000) {
           clearInterval(micTestTimer);
           if (bar) bar.style.width = '0%';
-          if (peak < 0.04 && r && !micTestMode) {
+          if (peak < 0.02 && r && !micTestMode) {
             r.textContent = 'Mic opened but almost no sound. Wrong mic picked, headphone mic muted, or plug not in all the way. Pick the headphone mic above and Test mic again.';
             r.className = 'miniResult bad';
           }
@@ -4984,10 +4998,10 @@
     }).catch(function () { /* ignore */ });
   });
   // v2.5.1 Shopify business
-  document.getElementById('btnDesignShirt').addEventListener('click', function () {
-    designShirt(document.getElementById('shirtIdeaInput').value.trim());
+  var _bds=document.getElementById('btnDesignShirt'); if(_bds)_bds.addEventListener('click', function () {
+    designShirt((document.getElementById('shirtIdeaInput')||{}).value||'');
   });
-  document.getElementById('btnOpenShopify').addEventListener('click', function () {
+  var _bos=document.getElementById('btnOpenShopify'); if(_bos)_bos.addEventListener('click', function () {
     if (!(appState && appState.connections && appState.connections.shopify)) {
       showAction('Connect Shopify in Connections above first');
       return;
@@ -4995,7 +5009,7 @@
     dockForExternal();
     if (API && API.openConnect) API.openConnect('shopify');
   });
-  document.getElementById('btnOpenPrintify').addEventListener('click', function () {
+  var _bop=document.getElementById('btnOpenPrintify'); if(_bop)_bop.addEventListener('click', function () {
     dockForExternal();
     if (API && API.openTarget) API.openTarget('https://printify.com/app/store/products');
   });

@@ -1,0 +1,10 @@
+const fs=require('fs');const idx=fs.readFileSync('index.html','utf8'),r=fs.readFileSync('renderer.js','utf8');
+let n=0,f=0;const ok=(c,m)=>{c?n++:(f++,console.log('FAIL',m))};
+ok(!idx.includes('<h2>Voice</h2>')&&idx.includes('vibSelect'),'voice section gone vibration stays');
+ok(!idx.includes('Business — design shirts')&&!idx.includes('shirtIdeaInput'),'business gone');
+ok(idx.includes('padding: 7px 14px'),'update smaller');
+ok(r.includes('refreshFamily();')&&r.includes('QR could not load'),'qr reload+error');
+ok(r.includes('Mic works ✓'),'mic success');
+ok(r.includes('kokoroWait'),'best voice first');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.23.0','version');
+console.log(n+'/'+(n+f));process.exit(f?1:0);
