@@ -113,15 +113,19 @@ function createFamily(userDataDir) {
 <button id=b style="font-size:20px;padding:12px 20px">Share my location</button>
 <button id=c style="font-size:18px;padding:12px">Check in only (no GPS)</button>
 <p id=s></p><button id=stop style="display:none;font-size:22px;padding:14px;background:#c00;color:#fff">STOP RINGING</button><script>
-var ringTimer=null,ringCtx=null;
-function stopRing(){if(ringTimer)clearInterval(ringTimer);ringTimer=null;document.body.style.background='#000';document.getElementById('stop').style.display='none';if(navigator.vibrate)navigator.vibrate(0);}
+var ringTimer=null,ringCtx=null,ringTimeout=null,lastRing=0;
+function stopRing(){if(ringTimer)clearInterval(ringTimer);clearTimeout(ringTimeout);ringTimer=null;document.getElementById('s').textContent='Ringing stopped.';document.body.style.background='#000';document.getElementById('stop').style.display='none';if(navigator.vibrate)navigator.vibrate(0);}
 document.getElementById('stop').onclick=stopRing;
 function startRing(){if(ringTimer)return;document.getElementById('stop').style.display='block';document.getElementById('s').textContent='Jarvis is ringing this phone! Tap STOP RINGING.';
 try{ringCtx=ringCtx||new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
 var flash=false;var beep=function(){flash=!flash;document.body.style.background=flash?'#700':'#000';if(navigator.vibrate)navigator.vibrate(400);
 if(ringCtx){try{var o=ringCtx.createOscillator(),g=ringCtx.createGain();o.frequency.value=880;g.gain.value=0.25;o.connect(g);g.connect(ringCtx.destination);o.start();o.stop(ringCtx.currentTime+0.45);}catch(e){}}};
-beep();ringTimer=setInterval(beep,900);setTimeout(stopRing,60000);}
-function poll(){if(!dev||!sec)return;fetch('/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:dev,secret:sec})}).then(r=>r.json()).then(j=>{if(j.ring)startRing();}).catch(function(){});}
+beep();ringTimer=setInterval(beep,900);ringTimeout=setTimeout(stopRing,60000);}
+function poll(){if(!dev||!sec)return;fetch('/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:dev,secret:sec})}).then(r=>r.json()).then(j=>{if(j.ring && j.ringUntil>lastRing){
+  if(ringTimer)stopRing();
+  lastRing=j.ringUntil;
+  startRing();
+}}).catch(function(){});}
 setInterval(poll,3000);
 var T=new URLSearchParams(location.search).get('t');
 var dev=localStorage.jarvisFamilyDevice||'';var sec=localStorage.jarvisFamilySecret||'';
@@ -153,7 +157,8 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
             const dev = store.devices.find(d => d.id === j.deviceId && d.secret === j.secret);
             if (dev) dev.lastSeen = Date.now();
             res.writeHead(dev ? 200 : 403, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ring: !!(dev && dev.ringUntil && dev.ringUntil > Date.now()) })); });
+            const ringUntil = dev && dev.ringUntil > Date.now() ? dev.ringUntil : 0;
+            res.end(JSON.stringify({ ring: !!ringUntil, ringUntil })); });
           return;
         }
         if (req.method === 'POST' && req.url === '/loc') {

@@ -1,3 +1,30 @@
+# Jarvis v2.21.0
+
+- Checked ChatGPT fix zip against v2.20 and took only the good parts
+  into Jarvis himself. No separate app, no shared API key.
+- FIXED family ring: the ring button/voice command now reaches the
+  main process (handler was missing), and STOP RINGING on the phone
+  really stops it instead of ringing again on the next poll.
+- FIXED automatic ears/voice setup: Whisper listening and Piper voice
+  setup were stuck in a capture-only branch and never ran on a normal
+  start. They now set up by themselves in the background.
+- FIXED Flipper fallback crash (called a function that did not exist)
+  and monitor question crash (undefined variable).
+- Listening/barge-in hardening: stale recordings are thrown away when
+  the mic stops or unplugs, own-voice echo is not counted as speech,
+  and an interrupted old reply can never speak over the new one.
+- Panels: "close TikTok" closes only TikTok, reopening an app updates
+  its page, "open You Tube" / "tik tok" are understood, Roku/Fire TV
+  commands no longer also open a panel, "find Mom on the map" tracks
+  Mom instead of searching the words.
+- Conversation: brain no longer greets again (greeting is local, once),
+  streamed answers are tied to their turn so two brains racing cannot
+  mix sentences, empty local-brain reply falls back instead of
+  pretending.
+- Kept: greeting once, commands first, realistic relaxing man voice,
+  QR family/ring/map, research panels no X, games, school, devices,
+  Rise, multi-app, auto-update, free.
+
 # Jarvis v2.20.0
 
 - FIXED greeting loop: a missing brace made EVERY sentence answer

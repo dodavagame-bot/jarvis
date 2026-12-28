@@ -669,6 +669,7 @@
     });
   }
   function stopMicStream() {
+    if (vadRecorder || vadBusy || vadCarry) vadStopSegment(true);
     if (micStream) micStream.getTracks().forEach(function (t) { t.stop(); });
     micStream = null; micOn = false; analyser = null;
   }
@@ -692,6 +693,8 @@
       var track = stream.getAudioTracks()[0];
       if (track) {
         track.onended = function () {
+          if (stream !== micStream) return;
+          vadStopSegment(true);
           micOn = false; micWorks = false; micStream = null; selectedMicId = '';
           if (autoListenWanted) setTimeout(startAutoListen, 700); // headphone replug: auto re-detect
         };
@@ -808,7 +811,10 @@
   // delay as long as the talk. Ears also stay open while Jarvis talks:
   // loud sustained voice = barge-in, Jarvis stops and listens.
   var vadParts = [], vadChain = Promise.resolve(), vadBargeAt = 0, vadSegStart = 0;
+  var vadEpoch=0, vadCarry=0, vadFreshSpeech=false;
   function stopSpeakingNow() {
+    ++askSeq;
+    clearTimeout(speakWatchdog);
     speakToken++; speaking = false; busy = false; streamActive = false;
     streamQueue = []; streamSpeaking = false;
     if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
@@ -827,9 +833,14 @@
   function vadStopSegment(discard, isChunk) {
     clearInterval(vadTimer); vadTimer = null;
     var rec = vadRecorder; vadRecorder = null;
+    if (discard) {
+      ++vadEpoch; vadBusy=false; vadCarry=0; vadParts=[]; vadChain=Promise.resolve();
+    }
+    var epoch=vadEpoch;
     if (!rec) return;
     var chunks = vadChunks; vadChunks = [];
     var heardSpeech = vadSpeechAt > 0;
+    var lastSpeech = vadSpeechAt, newAudio = vadFreshSpeech;
     vadSpeechAt = 0;
     var stopped = new Promise(function (res) {
       var done = false; var fin = function () { if (!done) { done = true; res(); } };
@@ -842,18 +853,22 @@
       if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 120);
       return;
     }
+    vadBusy=true;
     stopped.then(function () { setTimeout(function () {
+      if(epoch!==vadEpoch)return;
       var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (isChunk) { // transcribe in background, keep recording NOW
+        vadBusy=false;
         if (speaking) { vadParts = []; if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment(); return; } // own echo chunk: throw away
-        vadChain = vadChain.then(function () { return vadTranscribe(blob); })
-          .then(function (t) { if (t) vadParts.push(t); });
+        vadCarry=lastSpeech;
+        vadChain = vadChain.then(function () { return epoch===vadEpoch ? vadTranscribe(blob) : ''; })
+          .then(function (t) { if (epoch===vadEpoch && t) vadParts.push(t); });
         if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment();
         return;
       }
-      vadBusy = true;
-      var lastP = vadTranscribe(blob);
+      var lastP = newAudio ? vadTranscribe(blob) : Promise.resolve('');
       Promise.all([vadChain, lastP]).then(function (vals) {
+        if(epoch!==vadEpoch)return;
         vadBusy = false;
         var text = vadParts.concat([vals[1]]).join(' ').replace(/\s+/g, ' ').trim();
         vadParts = []; vadChain = Promise.resolve();
@@ -861,6 +876,7 @@
         if (text) askJarvis(text); // barge-in already stopped old speech
         if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 150);
       }).catch(function () {
+        if(epoch!==vadEpoch)return;
         vadBusy = false; vadParts = [];
         if (micTestMode) micTestHeard('');
         else if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 300);
@@ -868,24 +884,28 @@
     }, 20); });
   }
   function vadStartSegment() {
-    if (vadRecorder || !micStream || !whisperReady) return;
-    if (!micTestMode && !autoListenWanted) { setTimeout(vadStartSegment, 700); return; }
+    if (vadRecorder || vadBusy || !micStream || !whisperReady) return;
+    if (!micTestMode && !autoListenWanted) return;
     try {
-      vadChunks = []; vadSpeechAt = 0; vadStartedAt = Date.now(); vadSegStart = Date.now(); vadBargeAt = 0;
+      var segment = vadChunks = [];
+      // A pause immediately after a six-second split still finishes the preceding speech.
+      vadSpeechAt=vadCarry; vadCarry=0; vadFreshSpeech=false;
+      vadStartedAt = Date.now(); vadSegStart = vadStartedAt; vadBargeAt = 0;
       vadRecorder = new MediaRecorder(micStream);
       vadRecorder.ondataavailable = function (e) {
-        if (e.data && e.data.size) vadChunks.push(e.data);
+        if (e.data && e.data.size) segment.push(e.data);
       };
       vadRecorder.start(250);
       vadTimer = setInterval(function () {
         var lvl = readMic();
         var now = Date.now();
-        if (lvl > (speaking ? 0.16 : 0.075)) vadSpeechAt = now; // echo of own voice is not speech
+        // Keep recording during playback, but ignore brief peaks until an interruption is confirmed.
         // barge-in: he talks over Jarvis -> Jarvis stops, ears already open
         if (speaking && lvl > 0.16) {
           if (!vadBargeAt) vadBargeAt = now;
           else if (now - vadBargeAt > 280) { vadBargeAt = 0; stopSpeakingNow(); }
         } else vadBargeAt = 0;
+        if (!speaking && lvl > 0.075) { vadSpeechAt=now; vadFreshSpeech=true; }
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
         if (vadSpeechAt && silentFor > 450 && !speaking) vadStopSegment(false, false);
         else if (vadSpeechAt && now - vadSegStart > 6000 && !micTestMode) vadStopSegment(false, true); // chunk while he talks
@@ -2700,11 +2720,19 @@
     for(var i=0;i<keys.length;i++){var p=panels[keys[i]]; if(x+w>innerWidth-140){x=18;y+=p.h+12;} else x+=p.w+12;}
     if(y+h>innerHeight-90)y=Math.max(54,innerHeight-h-90); return {x:x,y:y}; }
   function applyPanelGeom(p){ p.el.style.left=p.x+'px';p.el.style.top=p.y+'px';p.el.style.width=p.w+'px';p.el.style.height=p.h+'px'; }
+  function focusPanel(key) {
+    lastPanelKey=key;
+    Object.keys(panels).forEach(function(k){panels[k].el.style.zIndex=k===key?'21':'20';});
+  }
   function openInsidePanel(name,urlOverride,shape){
     var key=String(name||'').toLowerCase().trim().replace(/\s+/g,'-');
     var url=urlOverride||APP_URLS[key]||('https://www.google.com/search?q='+encodeURIComponent(name));
     enterPanelMode();
-    if(panels[key]){ lastPanelKey=key; panels[key].el.style.zIndex=++window._pz||20; return true; }
+    if(panels[key]){
+      var existing=panels[key].wv;
+      if(urlOverride && existing.getAttribute('src')!==url)existing.setAttribute('src',url);
+      focusPanel(key); return true;
+    }
     var vertical=shape?shape==='vertical':(key==='tiktok'||key==='instagram');
     var w=vertical?300:420, h=vertical?520:320;
     var saved=panelLayoutLoad()[key]; var slot=saved||panelSlot(w,h);
@@ -2715,9 +2743,9 @@
     var wv=document.createElement('webview'); wv.setAttribute('src',url);
     wv.setAttribute('partition','persist:jarvis-panel'); wv.setAttribute('allowpopups','');
     el.appendChild(wv); document.body.appendChild(el);
-    var p={key:key,el:el,wv:wv,x:slot.x,y:slot.y,w:w,h:h}; panels[key]=p; lastPanelKey=key;
+    var p={key:key,el:el,wv:wv,x:slot.x,y:slot.y,w:w,h:h}; panels[key]=p; focusPanel(key);
     applyPanelGeom(p);
-    el.addEventListener('pointerdown',function(){lastPanelKey=key;el.style.zIndex=++window._pz||20;});
+    el.addEventListener('pointerdown',function(){focusPanel(key);});
     // drag by head with mouse
     var head=el.querySelector('.jarvisPanelHead'),drag=null;
     head.addEventListener('pointerdown',function(e){drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
@@ -2727,8 +2755,13 @@
   }
   function openManyPanels(names){ names.forEach(function(n){openInsidePanel(n);}); return names.length; }
   function closeInsidePanel(key){
-    if(key&&panels[key]){panels[key].el.remove();delete panels[key];}
-    else{Object.keys(panels).forEach(function(k){panels[k].el.remove();});panels={};}
+    if(key){
+      if (!Object.prototype.hasOwnProperty.call(panels,key)) return;
+      panels[key].el.remove();delete panels[key];
+      if(lastPanelKey===key)lastPanelKey=Object.keys(panels).pop()||'';
+      if(lastPanelKey)focusPanel(lastPanelKey);
+    }
+    else{Object.keys(panels).forEach(function(k){panels[k].el.remove();});panels={};lastPanelKey='';}
     var old=document.getElementById('appPanel'); if(old)old.classList.remove('show');
     exitPanelModeIfEmpty();
   }
@@ -2859,6 +2892,20 @@
   }
   function riseCommand(text){
     var t=String(text||'').trim(); var low=t.toLowerCase();
+    if (/\b(open|close|move|make|scroll)\b/.test(low))
+      low=low.replace(/\btik\s+tok\b/g,'tiktok').replace(/\byou\s+tube\b/g,'youtube');
+    // Close only the named app. Preserve the existing "close everything" command.
+    var closeApp = low.match(/^(?:please )?(?:close|hide|remove) (?:the )?(.+?)(?: (?:panel|app))?[.?!]*$/);
+    if (closeApp) {
+      var closeKey=closeApp[1].trim().replace(/\s+/g,'-');
+      if (Object.prototype.hasOwnProperty.call(panels,closeKey)) {
+        closeInsidePanel(closeKey);
+        speak('Closed '+closeApp[1]+'.'); return true;
+      }
+      if (Object.prototype.hasOwnProperty.call(APP_URLS,closeKey)) {
+        speak('That panel is already closed.'); return true;
+      }
+    }
     // v2.15 close/clear FIRST: "close rise" must close, not rise again.
     if(/\b(close|hide|clear|empty|remove)\b[^.]*\b(it|that|this|thing|screen|everything|all|rise|hologram|workspace|panels?|popups?|cards?|tiktok)\b/.test(low)
        ||/^(jarvis[ ,]*)?(close it|clear( the)? screen|go back( to normal)?|back to normal|normal mode)[.!]?$/.test(low)){
@@ -2885,7 +2932,7 @@
       if(API&&API.saveTheme)API.saveTheme({emblem:emb,background:'grid'}).then(applyState).catch(function(){});
       if(API&&API.selfChange)API.selfChange({kind:'theme',emblem:emb}).catch(function(){});
       speak('Done. My color is '+col[1]+' now. The grid squares stay white. Say undo to go back.'); return true; }
-    if(/\b(change yourself|update yourself|fix yourself|upgrade yourself|change your (settings|layout|code))\b/.test(low)){
+    if(/\b(change yourself|fix yourself|change your (settings|layout|code))\b/.test(low)){
       // Known changes above already applied instantly. Save the owner's
       // request in Jarvis himself (backup kept); risky delete/buy/send ask.
       panelBackup();
@@ -2906,7 +2953,8 @@
       else speak('Family ring is not ready. Open Settings, Family.');
       return true; }
     var mapM=low.match(/\b(?:find|show|open|search)\b[^.]*\b(?:on the map|map of|address of)\s+(.+?)[.!?]?$/)||
-             low.match(/\bwhere is\s+(.+?)\s+on the map[.!?]?$/);
+             low.match(/\b(?:find|show|open|search(?: for)?|where is)\s+(.+?)\s+on the map[.!?]?$/);
+    if (mapM && /^(?:my )?(?:mom|dad|mother|father|brother|sister)$/.test(mapM[1])) mapM=null;
     if(mapM){ var place=mapM[1].trim(); enterPanelMode();
       openInsidePanel('map','https://www.google.com/maps?q='+encodeURIComponent(place),'horizontal');
       var mp=findPanel('map'); if(mp){mp.w=Math.min(innerWidth-80,900);mp.h=Math.min(innerHeight-120,640);mp.x=40;mp.y=54;applyPanelGeom(mp);}
@@ -2930,7 +2978,7 @@
         speak((r&&r.message)||'Bigger brain ready.');}).catch(function(){speak('Bigger brain download did not finish. I keep the fast brain.');});
       if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).catch(function(){});
       return true; }
-    if(/\b(upgrade|update) yourself\b/.test(low)){
+    if(/\b(?:upgrade yourself|update yourself)\b/.test(low)){
       panelBackup();
       if(API&&API.selfChange)API.selfChange({kind:'upgrade'}).then(function(r){speak((r&&r.message)||'I checked myself.');})
         .catch(function(){speak('I checked. Updates install when you close and reopen me.');});
@@ -2979,13 +3027,14 @@
       Promise.all(jobs).then(done);
       return true; }
     var research=low.match(/\b(?:research|tell me about|what is|what's|show me everything about)\s+(.+?)[.!?]?$/);
-    if(research&&!/\b(time|weather|news today|your name)\b/.test(research[1])){
+    if(research&&!/^(?:up|today|the date|today's date|my (?:screen|monitor)s?)$/i.test(research[1]) &&
+       !/\b(time|weather|news today|your name)\b/.test(research[1])){
       var rtopic=research[1].replace(/\b(please|for me)\b/g,'').trim();
       showResearch(rtopic);
       speak('Researching '+rtopic+'. Charts, pictures, news, videos and TikTok on your screen. Click the middle one to zoom. Say close everything to clear.');
       return true; }
     // Open MULTIPLE apps at the same time: "open TikTok, Instagram and YouTube"
-    if(/\bopen\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real)\b/.test(low)){
+    if(/\bopen\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real|roku|fire tv|fire ?stick)\b/.test(low)){
       var known=['tiktok','instagram','youtube','spotify','twitch','discord','whatsapp','telegram','github','shopify','facebook','netflix','gmail','google'];
       var found=known.filter(function(k){return new RegExp('\\b'+k+'\\b').test(low);});
       if(found.length>=2){ openManyPanels(found);
@@ -3007,7 +3056,7 @@
         setTimeout(function(){scrollInsidePanel(dir);},3500); return true; }
       return false;
     }
-    if(/\bopen\b[^.]*\btiktok\b/.test(low)){
+    if(/\bopen\b[^.]*\btiktok\b/.test(low)&&!/\b(roku|fire tv|fire ?stick)\b/.test(low)){
       if(/\b(app|windows|laptop|computer|pc|real)\b/.test(low)){
         // Real TikTok app on Windows (not the inside panel).
         if(API&&API.openApp)API.openApp('TikTok').then(function(r){
@@ -3118,7 +3167,7 @@
 
   // v2.8: speak streamed answers sentence by sentence as they are
   // written, so talking starts fast instead of after the full reply.
-  var streamSpoken = '', streamQueue = [], streamSpeaking = false, streamActive = false, streamSpokeAny = false;
+  var streamSpoken = '', streamQueue = [], streamSpeaking = false, streamActive = false;
   function streamSpeakNext() {
     if (streamSpeaking) return;
     var next = streamQueue.shift();
@@ -3128,25 +3177,28 @@
   }
   function streamFeed(fullText) {
     if (!streamActive) return;
-    var rest = String(fullText || '').slice(streamSpoken.length);
-    var m = rest.match(/^[^.!?]+[.!?]+\s*/) || (rest.length>24 ? rest.match(/^[^,;]+[,;]\s*/) : null); // v2.10 start talking sooner
-    if (m && m[0].trim().length > 2) {
-      streamSpoken += m[0];
-      streamQueue.push(m[0].trim()); streamSpokeAny = true;
-      streamSpeakNext();
+    var full=String(fullText || '').trimStart();
+    if (!full.startsWith(streamSpoken)) return;
+    var rest=full.slice(streamSpoken.length);
+    // A number ending in "." can still become a decimal when the next token arrives.
+    var m=rest.match(/^([\s\S]*?[.!?]+["')\]]*)(?=\s|$)/);
+    if (m && m[1].length===rest.length && /\d\.$/.test(m[1])) return;
+    if (!m && rest.length>24) m=rest.match(/^([^,;]+[,;])(?=\s|$)/);
+    if (m && m[1].trim().length>2) {
+      streamSpoken+=m[1];
+      streamQueue.push(m[1].trim()); streamSpeakNext();
     }
   }
   function streamFinish(fullText) {
-    var rest = String(fullText || '').slice(streamSpoken.length).trim();
-    var wasActive = streamActive;
-    streamActive = false; streamSpoken = '';
-    if (rest) { streamQueue.push(rest); streamSpeakNext(); return true; }
-    return wasActive && streamSpokeAny;
+    var full=String(fullText || '').trim(), rest=full;
+    if (streamSpoken && full.startsWith(streamSpoken)) rest=full.slice(streamSpoken.length).trim();
+    streamActive=false; streamSpoken='';
+    if (rest) { streamQueue.push(rest); streamSpeakNext(); }
   }
 
   var greetedOnce=false, helloAgainCount=0; // v2.20: full greeting ONCE per session, never a loop
   function localGreeting(text) { // instant, no brain, no network; exact small talk only
-    var t = text.toLowerCase().replace(/[!?.\s]+$/, '');
+    var t = text.toLowerCase().replace(/[!?.\s]+$/, '').replace(/,\s*jarvis$/, ' jarvis');
     if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
       if (!greetedOnce) { greetedOnce=true;
         var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
@@ -3160,8 +3212,9 @@
     if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
     if (/^(can you hear me|do you hear me|are you there|you there)( jarvis)?$/.test(t))
       return 'Yes, I hear you. I am here.';
-    if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t))
+    if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) {
       greetedOnce=true; return 'Good, I am glad to hear that, sir.';
+    }
     if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)||/\bbad day\b/.test(t))
       return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
     var topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to) (.+)$/);
@@ -3174,20 +3227,16 @@
   }
   var askSeq=0;
   function askJarvis(rawText) {
-    var myAsk=++askSeq;
     var text = String(rawText || '').trim();
     if (!text) return;
-    // v2.20 commands/actions FIRST: "hello, open TikTok" opens TikTok.
-    // A leading greeting word is dropped when a real request follows.
-    var leadGreet = text.match(/^(?:hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)(?: jarvis)?[,!. ]+(.+)$/i);
-    if (leadGreet && leadGreet[1].trim().length > 2) text = leadGreet[1].trim();
+    if (busy || speaking || streamActive || streamSpeaking) stopSpeakingNow();
+    var myAsk=++askSeq;
+    // Don't strip the name from a standalone "Hello, Jarvis".
+    var leadGreet = text.match(/^(?:(?:hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)(?:[,\s]+jarvis)?|jarvis)[,!.?\s]+(.+)$/i);
+    if (leadGreet && !/^(?:jarvis)?[!?,.\s]*$/i.test(leadGreet[1])) text = leadGreet[1].trim();
     if (riseCommand(text)) { busy = false; greetedOnce = true; return; }
     var greet = localGreeting(text);
-    if (greet) { // exact small talk only, fast, never blocks a command
-      busy = false; streamActive = false; streamQueue = []; streamSpeaking = false;
-      speak(greet); return;
-    }
-    if (busy) { busy=false; streamActive=false; streamQueue=[]; } // v2.19 barge-in: new words win
+    if (greet) { speak(greet); return; }
     hideInfo(); // a new question dismisses the previous panel
 
     // "remember X" — saved locally, no AI needed
@@ -3391,7 +3440,7 @@
     if (/\b(what|which|how many)\b[^.]*\b(monitors?|screens?|tvs?|displays?)\b/i.test(text) ||
         /\bmonitor names?\b/i.test(text)) {
       if (API && API.getDisplays) {
-        API.getDisplays(!!openIt).then(function (r) {
+        API.getDisplays(false).then(function (r) {
           var list = (r && r.displays) || [];
           var lines = list.map(function (d) {
             return 'Monitor ' + d.index + ': ' + (d.name || 'name not given by Windows') +
@@ -3686,14 +3735,14 @@
     }
 
     busy = true; window._busySince = Date.now();
-    streamActive = true; streamSpoken = ''; streamQueue = []; streamSpokeAny = false;
+    streamActive = true; streamSpoken = ''; streamQueue = [];
     window.jarvisState.set('thinking');
     showAction('Thinking…');
-    Promise.race([API.chat(text), new Promise(function (res) {
+    Promise.race([API.chat(text, myAsk), new Promise(function (res) {
       setTimeout(function () { res({ text: 'Sorry, sir, I missed that. Can you say it again?' }); }, 5000);
     })]).then(function (res) {
       if (myAsk !== askSeq) return; // interrupted: old reply never speaks
-      busy = false;
+      busy = false; streamActive = false;
       if (res && res.needCamera) {
         window.jarvisState.set('idle');
         lookWithCamera(res.cameraQuestion, res.pendingUserText || text);
@@ -3704,7 +3753,7 @@
         openViewerWithPath(res.showModel);
         return;
       }
-      window.jarvisState.set('idle');
+      if (!speaking) window.jarvisState.set('idle');
       if (res && res.noKey) {
         var msg = 'My free brain is resting for a minute. Ask me again soon — no key needed.';
         showReply(msg, 'Brain');
@@ -3715,8 +3764,9 @@
       // if he asked the time, the answer goes in the clock panel
       if (/\b(time|clock)\b/i.test(text)) showClock();
       else showReply(reply);
-      speak(reply);
+      streamFinish(reply);
     }).catch(function (err) {
+      if (myAsk !== askSeq) return;
       busy = false; streamActive = false;
       window.jarvisState.set('idle');
       var msg = 'My brain is resting for a minute. Ask me again soon — no key needed.';
@@ -3774,6 +3824,7 @@
       recog.interimResults = true;
       recog.maxAlternatives = 1;
       recog.onresult = function (e) {
+        if (whisperReady || (!autoListenWanted && !micTestMode)) return;
         var interim = '', finalTxt = '';
         for (var i = e.resultIndex || 0; i < e.results.length; i++) {
           var t = e.results[i] && e.results[i][0] ? e.results[i][0].transcript : '';
@@ -3784,7 +3835,7 @@
           recogFails = 0;
           showListen('I heard: ' + finalTxt.trim(), 5000);
           if (micTestMode) { micTestHeard(finalTxt.trim()); return; }
-          if (!speaking || /\b(hello|hi|rise|close|clear|scroll)\b/i.test(finalTxt)) askJarvis(finalTxt.trim());
+          if (!speaking || /\b(hello|hi|rise|open|close|clear|scroll|move|resize|stop)\b/i.test(finalTxt)) askJarvis(finalTxt.trim());
         }
       };
       recog.onerror = function (e) {
@@ -5117,8 +5168,8 @@
   }
   // Streaming local-brain answers appear as they are written.
   if (API && API.onChatToken) {
-    API.onChatToken(function (text) {
-      if (text) { streamFeed(text); }
+    API.onChatToken(function (text, turn) {
+      if (turn === askSeq && text) streamFeed(text);
     });
   }
 

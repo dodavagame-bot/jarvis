@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   getMemory: () => ipcRenderer.invoke('jarvis:get-memory'),
   addFact: fact => ipcRenderer.invoke('jarvis:add-fact', fact),
   clearMemory: () => ipcRenderer.invoke('jarvis:clear-memory'),
-  chat: userText => ipcRenderer.invoke('jarvis:chat', userText),
+  chat: (userText, turn) => ipcRenderer.invoke('jarvis:chat', userText, turn),
   vision: (imageBase64, question, userText) =>
     ipcRenderer.invoke('jarvis:vision', imageBase64, question, userText),
   onAction: cb => ipcRenderer.on('jarvis:action', (_e, label) => cb(label)),
@@ -96,7 +96,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   ollamaSelect: model => ipcRenderer.invoke('jarvis:ollama-select', model),
   ollamaDelete: model => ipcRenderer.invoke('jarvis:ollama-delete', model),
   onOllamaProgress: cb => ipcRenderer.on('jarvis:ollama-progress', (_e, p) => cb(p)),
-  onChatToken: cb => ipcRenderer.on('jarvis:chat-token', (_e, t) => cb(t)),
+  onChatToken: cb => ipcRenderer.on('jarvis:chat-token', (_e, t, turn) => cb(t, turn)),
   saveBackground: opts => ipcRenderer.invoke('jarvis:save-background', opts),
   minimizeTray: () => ipcRenderer.invoke('jarvis:minimize-tray'),
   desktopSource: () => ipcRenderer.invoke('jarvis:desktop-source'),

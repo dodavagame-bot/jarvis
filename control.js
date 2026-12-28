@@ -579,7 +579,8 @@ async function installQFlipper(onProgress) {
     await runPs('Start-Process ' + psQuote(exe2));
     return { ok: true, result: 'qFlipper is installed and open. Plug your Flipper in with a USB cable.' };
   }
-  await controlOpenUrlSafe('https://flipperzero.one/update');
+  const page = await openUrl('https://flipperzero.one/update');
+  if (!page.ok) return { ok: false, result: 'qFlipper could not install. Visit https://flipperzero.one/update to download it.' };
   return {
     ok: false,
     result: 'qFlipper would not install automatically, so I opened the official Flipper download page in the browser. Download qFlipper there (free), install it, then tap Connect Flipper Zero again.' +

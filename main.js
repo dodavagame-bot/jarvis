@@ -1469,6 +1469,11 @@ function family() { if (!familySvc) familySvc = createFamily(app.getPath('userDa
 ipcMain.handle('jarvis:family-info', async () => family().info());
 ipcMain.handle('jarvis:family-new-qr', async () => family().newToken());
 ipcMain.handle('jarvis:family-list', async () => family().list());
+ipcMain.handle('jarvis:family-ring', async (event, who) => {
+  if (!win || event.sender !== win.webContents || typeof who !== 'string')
+    return { ok: false, message: 'Use the family controls in Jarvis.' };
+  return family().ring(who.trim());
+});
 ipcMain.handle('jarvis:family-remove', async (_e, id) => family().remove(String(id || '')));
 ipcMain.handle('jarvis:save-theme', (_e, theme) => {
   const cfg = loadConfig();
@@ -1875,7 +1880,7 @@ function refreshLocalCache(){
     if(cachedLocalModel) fetch('http://localhost:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cachedLocalModel,prompt:'hi',stream:false,keep_alive:'30m',options:{num_predict:1}})}).catch(()=>{}); // warm small Qwen, first answer fast
   }).catch(()=>{});
 }
-ipcMain.handle('jarvis:chat', async (_e, userText) => {
+ipcMain.handle('jarvis:chat', async (_e, userText, turn) => {
   const text = String(userText || '').trim();
   try {
     const cfg = loadConfig();
@@ -1900,12 +1905,17 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
       if (decryptKey(cfg.keys[id]) && !keyAttempts.includes(id)) keyAttempts.push(id);
     }
     refreshLocalCache(); // background only, never blocks the answer
+    // Only stream an unambiguous answer. Parallel providers can complete in either order.
+    const raceLocal=!keyAttempts.length && cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel);
     const runOne=(provider,model,deadlineMs)=>providers.runChat({
       provider, model:model||'', deadlineMs,
       key: decryptKey(cfg.keys[provider]),
       system: systemPromptWithMemory(), history, userText:text,
       tools:(provider==='free'||provider==='local')?[]:providers.toolsForPerms(cfg.perms),
-      onToken:t=>{ if(win&&!win.isDestroyed()) win.webContents.send('jarvis:chat-token',t); },
+      onToken:raceLocal ? null : t=>{
+        if(win && !win.isDestroyed() && _e.sender===win.webContents)
+          win.webContents.send('jarvis:chat-token',t,turn);
+      },
       executeTool:(n,a)=>executeTool(n,a,cfg)
     }).then(r=>{ if(r&&(r.needCamera||r.showModel||(typeof r.text==='string'&&r.text.trim()))) return r; throw new Error('empty'); });
     let result=null,lastErr=null;
@@ -1916,7 +1926,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
       if(!result){ try{ result=await runOne('free','openai-fast',2100);}catch(e){lastErr=e;} }
     } else {
       const racers=[runOne('free','openai-fast',2100)];
-      if (cachedLocalModel && !/:(14b|32b|70b)/i.test(cachedLocalModel)) racers.push(runOne('local',cachedLocalModel,2100));
+      if (raceLocal) racers.push(runOne('local',cachedLocalModel,2100));
       try { result=await Promise.any(racers); } catch(e){ lastErr=e; }
     }
     if (result && result.needCamera) {
@@ -2632,6 +2642,13 @@ function createWindow() {
 
   if (!capture) {
     setupUpdater();
+    // This setup was unreachable inside the capture-only branch.
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => ensureWhisper().catch(() => {}), 1500);
+      setTimeout(() => {
+        if (loadConfig().voice.provider === 'piper') ensurePiper(false).catch(() => {});
+      }, 5500);
+    });
     startDeviceWatcher();
     startQuestWatcher();
     // v2.6.2: second screen NEVER auto-opens at start (he hated the
@@ -2651,11 +2668,6 @@ function createWindow() {
       console.log('[renderer console ' + level + '] ' + message);
     });
     win.webContents.once('did-finish-load', () => {
-    // v2.7 AUTO: ears + human voice set themselves up in background.
-    // No Yes/No, no buttons. Small top status only (notifyAction).
-    if (!CAPTURE_DIR) setTimeout(() => {
-      ensureWhisper().catch(() => {}); setTimeout(()=>ensurePiper(false).catch(()=>{}),4000); // v2.10 stagger downloads, less fan
-    }, 1500);
       setTimeout(() => runCaptureScenario(), 1400);
     });
   }
