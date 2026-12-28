@@ -124,5 +124,6 @@ contextBridge.exposeInMainWorld('jarvis', {
   familyInfo: () => ipcRenderer.invoke('jarvis:family-info'), // v2.18 Family QR
   familyNewQr: () => ipcRenderer.invoke('jarvis:family-new-qr'),
   familyList: () => ipcRenderer.invoke('jarvis:family-list'),
-  familyRemove: id => ipcRenderer.invoke('jarvis:family-remove', id)
+  familyRemove: id => ipcRenderer.invoke('jarvis:family-remove', id),
+  familyRing: who => ipcRenderer.invoke('jarvis:family-ring', who) // v2.19
 });

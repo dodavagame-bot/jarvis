@@ -1845,19 +1845,21 @@ ipcMain.handle('jarvis:clear-memory', () => {
 function greetingReply(userText) {
   const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
   if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
-    return 'Hello. I am here — what do you need?';
+    const h=new Date().getHours(); const part=h<12?'Good morning':h<18?'Good afternoon':'Good evening'; return part+', sir. How are you doing today? What did you do today?';
   }
   if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up|how was your day|how is your day( going)?)$/.test(t)) {
-    return 'I am good, thank you. How is your day going?';
+    return 'I am good, thank you, sir. How are you doing? What did you do today?';
   }
-  if (/^(i am|i'm|im) (good|fine|okay|ok|great)$/.test(t)) return 'Good. What do you want to do today?';
+  if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) return 'Good, I am glad to hear that, sir. What did you do today?';
+  if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)) return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
+  const topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to|we are not here to talk about that,? (?:let'?s )?talk about) (.+)$/); if(topic) return 'Of course, sir. Let us talk about '+topic[1]+'. Tell me what you are thinking.';
   if (/^(i am|i'm|im) bored$/.test(t)) return 'Let us fix that. Want a game idea, a 3D model, or help with your Jarvis app?';
   if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
   if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
   return '';
 }
 function plainChatError(e) {
-  return 'I heard you. Ask me again, or say open YouTube, what time is it, or Jarvis rise.';
+  return 'Sorry, sir, I missed that. Can you say it again?';
 }
 
 let cachedLocalModel='', localCacheAt=0;
@@ -1878,7 +1880,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     const greet = greetingReply(text);
     if (greet) return { text: greet };
     const mem0 = loadMemory();
-    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-2);
+    const history = (Array.isArray(mem0.history) ? mem0.history : []).slice(-12);
     // v2.8 brain chain — never a dead end, no key needed:
     // chosen brain (if it has a key) -> other saved-key brains ->
     // small fast local brain if downloaded -> built-in free brain.
@@ -1919,7 +1921,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     if (result && result.showModel) return { showModel: result.showModel };
     const reply = (result && typeof result.text === 'string' && result.text.trim())
       ? result.text
-      : 'I heard you. Ask me again, or say open YouTube, what time is it, or Jarvis rise. Those work right now.';
+      : 'Sorry, sir, I missed that. Can you say it again?';
     try {
       learnFromTurn(text, reply);
       const mem = loadMemory();
@@ -1933,7 +1935,7 @@ ipcMain.handle('jarvis:chat', async (_e, userText) => {
     console.error('Jarvis chat error:', e && e.message);
     const g = greetingReply(text);
     if (g) return { text: g };
-    return { text: 'I heard you. Ask me again in a minute, or say open YouTube, what time is it, or Jarvis rise.' };
+    return { text: 'Sorry, sir, my brain missed that. Can you say it again?' };
   }
 });
 

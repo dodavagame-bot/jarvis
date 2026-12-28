@@ -802,7 +802,29 @@
       return btoa(bin);
     });
   }
-  function vadStopSegment(discard) {
+  // v2.19 STREAMING EARS: a long talk is cut into ~6s chunks and each
+  // chunk is transcribed WHILE he keeps talking, so after a 1-minute
+  // talk only the last few seconds remain — answer in 2-3s, never a
+  // delay as long as the talk. Ears also stay open while Jarvis talks:
+  // loud sustained voice = barge-in, Jarvis stops and listens.
+  var vadParts = [], vadChain = Promise.resolve(), vadBargeAt = 0, vadSegStart = 0;
+  function stopSpeakingNow() {
+    speakToken++; speaking = false; busy = false; streamActive = false;
+    streamQueue = []; streamSpeaking = false;
+    if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    stopElevenAudio(); window.jarvisState.set('listening');
+  }
+  function vadTranscribe(blob) {
+    if (blob.size < 3000) return Promise.resolve('');
+    return blobToWavBase64(blob).then(function (b64) {
+      if (!API || !API.transcribe) return { ok: false };
+      return Promise.race([API.transcribe(b64), new Promise(function (res) {
+        setTimeout(function () { res({ ok: false, text: '' }); }, 12000);
+      })]);
+    }).then(function (r) { return ((r && r.text) || '').trim(); })
+      .catch(function () { return ''; });
+  }
+  function vadStopSegment(discard, isChunk) {
     clearInterval(vadTimer); vadTimer = null;
     var rec = vadRecorder; vadRecorder = null;
     if (!rec) return;
@@ -816,70 +838,60 @@
       try { if (rec.state !== 'inactive') rec.stop(); else fin(); } catch (e) { fin(); }
     });
     if (discard || !heardSpeech) {
-      if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 150);
+      vadParts = [];
+      if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 120);
       return;
     }
-    // Wait for the recorder's last chunk, then transcribe.
     stopped.then(function () { setTimeout(function () {
       var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-      if (blob.size < 3000) {
-        if (micTestMode) micTestHeard('');
+      if (isChunk) { // transcribe in background, keep recording NOW
+        if (speaking) { vadParts = []; if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment(); return; } // own echo chunk: throw away
+        vadChain = vadChain.then(function () { return vadTranscribe(blob); })
+          .then(function (t) { if (t) vadParts.push(t); });
         if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment();
         return;
       }
       vadBusy = true;
-      showListen('I heard you — thinking…');
-      blobToWavBase64(blob).then(function (b64) {
-        if (!API || !API.transcribe) return { ok: false };
-        return Promise.race([API.transcribe(b64), new Promise(function (res) {
-          setTimeout(function () { res({ ok: false, text: '' }); }, 15000); // ears never hang
-        })]);
-      }).then(function (r) {
+      var lastP = vadTranscribe(blob);
+      Promise.all([vadChain, lastP]).then(function (vals) {
         vadBusy = false;
-        var text = (r && r.text || '').trim();
-        if (micTestMode) { micTestHeard(text, r); return; }
-        if (text) {
-          showListen('I heard: ' + text, 5000);
-          if (!speaking || /\b(hello|hi|rise|close|clear|scroll)\b/i.test(text)) askJarvis(text);
-        } else {
-          showListen('Listening… (say hello)', 3000);
-          if (autoListenWanted && micWorks && whisperReady) vadStartSegment();
-        }
+        var text = vadParts.concat([vals[1]]).join(' ').replace(/\s+/g, ' ').trim();
+        vadParts = []; vadChain = Promise.resolve();
+        if (micTestMode) { micTestHeard(text); return; }
+        if (text) askJarvis(text); // barge-in already stopped old speech
+        if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 150);
       }).catch(function () {
-        vadBusy = false;
+        vadBusy = false; vadParts = [];
         if (micTestMode) micTestHeard('');
-        else if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 400);
+        else if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 300);
       });
     }, 20); });
   }
   function vadStartSegment() {
-    if (vadRecorder || vadBusy || !micStream || !whisperReady) return;
-    if (!micTestMode && (!autoListenWanted || speaking || busy)) {
-      setTimeout(vadStartSegment, 700);
-      return;
-    }
+    if (vadRecorder || !micStream || !whisperReady) return;
+    if (!micTestMode && !autoListenWanted) { setTimeout(vadStartSegment, 700); return; }
     try {
-      vadChunks = []; vadSpeechAt = 0; vadStartedAt = Date.now();
+      vadChunks = []; vadSpeechAt = 0; vadStartedAt = Date.now(); vadSegStart = Date.now(); vadBargeAt = 0;
       vadRecorder = new MediaRecorder(micStream);
       vadRecorder.ondataavailable = function (e) {
         if (e.data && e.data.size) vadChunks.push(e.data);
       };
       vadRecorder.start(250);
-      if (!micTestMode) showListen('Listening… (say hello)');
       vadTimer = setInterval(function () {
         var lvl = readMic();
         var now = Date.now();
-        if (lvl > 0.075) vadSpeechAt = now;
+        if (lvl > (speaking ? 0.16 : 0.075)) vadSpeechAt = now; // echo of own voice is not speech
+        // barge-in: he talks over Jarvis -> Jarvis stops, ears already open
+        if (speaking && lvl > 0.16) {
+          if (!vadBargeAt) vadBargeAt = now;
+          else if (now - vadBargeAt > 280) { vadBargeAt = 0; stopSpeakingNow(); }
+        } else vadBargeAt = 0;
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
-        if (vadSpeechAt && silentFor > 450) vadStopSegment(false);
-        else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true);
-        else if (now - vadStartedAt > 30000) vadStopSegment(false);
-        else if (!micTestMode && (speaking || busy) && !vadSpeechAt) vadStopSegment(true);
+        if (vadSpeechAt && silentFor > 450 && !speaking) vadStopSegment(false, false);
+        else if (vadSpeechAt && now - vadSegStart > 6000 && !micTestMode) vadStopSegment(false, true); // chunk while he talks
+        else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true, false);
       }, 80);
-    } catch (e) {
-      vadRecorder = null;
-      showListen('Recording problem — type instead, or Test mic in Settings', 6000);
-    }
+    } catch (e) { vadRecorder = null; }
   }
   function micTestHeard(text, r) {
     micTestMode = false;
@@ -1051,7 +1063,7 @@
       kokoroWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});
       kokoroWorker.onmessage=function(e){
         var d=e.data||{};
-        if(d.type==='ready'){kokoroReady=true;kokoroTTS=true;try{kokoroSpeak('Hello. I am here. What do you need?');}catch(e){}}
+        if(d.type==='ready'){kokoroReady=true;kokoroTTS=true;['Good morning, sir. How are you doing today?','Good afternoon, sir. How are you doing today?','Good evening, sir. How are you doing today?','I am good, thank you, sir.'].forEach(function(g,i){setTimeout(function(){kokoroSpeak(g).catch(function(){});},i*900);});}
         else if(d.type==='audio'&&kokoroPending[d.id]){var p=kokoroPending[d.id];delete kokoroPending[d.id];p.resolve(wavBlobFromFloat(new Float32Array(d.audio),d.rate));}
         else if(d.type==='error'){if(d.id&&kokoroPending[d.id]){var q=kokoroPending[d.id];delete kokoroPending[d.id];q.reject(new Error(d.message));}else{kokoroLoading=false;}}
       };
@@ -1065,11 +1077,11 @@
     if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
     if(!kokoroWorker||!kokoroReady) return Promise.reject(new Error('not ready'));
     kokoroBusy=true;
-    var chunk=clean.length>110?clean.slice(0,110):clean;
+    var chunk=clean; // v2.19 never cut the reply short (was truncating at 110 chars)
     var id=++kokoroSeq;
     return Promise.race([
       new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk,voice:kv,speed:ks});}),
-      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},clean.length<60?800:1300);})
+      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},Math.min(4000,900+clean.length*14));})
     ]).then(function(b){kokoroBusy=false;if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b;return b;},
       function(e){kokoroBusy=false;throw e;});
   }
@@ -2338,6 +2350,11 @@
     sk('Home', 'Open Meta Horizon', 'Opens the Meta Horizon / Quest app — only when you ask', 'open Meta Horizon', 'meta horizon quest oculus open app'),
     sk('Home', 'Monitor names', 'Jarvis knows both monitor/TV names over HDMI', 'what monitors do I have', 'monitors tv names hdmi screens'),
     sk('Home', 'Second screen (only when asked)', 'Never pops up alone. Say open second screen', 'open second screen', 'second monitor screen open close dashboard'),
+    sk('Brain', 'Normal conversation', 'Hello sir, how are you, follow-up questions, topic change — like a person', 'hello Jarvis', 'talk conversation hello chat live gemini'),
+    sk('Brain', 'Interrupt Jarvis', 'Talk over him and he stops and listens', 'just start talking', 'interrupt barge stop talking listen'),
+    sk('Family', 'Ring a lost phone', 'Rings a saved family phone for one minute (page open)', 'ring Mom phone', 'ring phone lost find family'),
+    sk('Family', 'Track family map', 'Big map panel for a saved family phone', 'track Dad', 'track mom dad map location family'),
+    sk('Info', 'Map address search', 'Big map panel for any address or place', 'find Tampa airport on the map', 'map address directions where place'),
     // Games
     sk('Games', 'List my games', 'Finds Steam, Epic and Start Menu games', 'what games do I have', 'games list installed steam epic'),
     sk('Games', 'Open a game', 'Launches a game by name', 'open War Thunder', 'open play game launch'),
@@ -2882,6 +2899,18 @@
     // ===== v2.18 research / family / learn / games / school / devices =====
     if(/\b(click|zoom|open|make big)\b[^.]*\b(middle|center|that one|chart)\b/.test(low)){
       speak(zoomMiddle()?'Zoomed. Say close everything to clear it.':'Nothing to zoom yet. Say research Meta Quest first.'); return true; }
+    var ringM=low.match(/\bring\b[^.]*\b(mom|dad|mother|father|brother|sister|my phone|the phone)\b/);
+    if(ringM){ var rwho=ringM[1]==='mother'?'mom':ringM[1]==='father'?'dad':ringM[1];
+      if(API&&API.familyRing)API.familyRing(rwho==='my phone'||rwho==='the phone'?'':rwho)
+        .then(function(r){speak((r&&r.message)||'Ringing now.');}).catch(function(){speak('Ring did not start.');});
+      else speak('Family ring is not ready. Open Settings, Family.');
+      return true; }
+    var mapM=low.match(/\b(?:find|show|open|search)\b[^.]*\b(?:on the map|map of|address of)\s+(.+?)[.!?]?$/)||
+             low.match(/\bwhere is\s+(.+?)\s+on the map[.!?]?$/);
+    if(mapM){ var place=mapM[1].trim(); enterPanelMode();
+      openInsidePanel('map','https://www.google.com/maps?q='+encodeURIComponent(place),'horizontal');
+      var mp=findPanel('map'); if(mp){mp.w=Math.min(innerWidth-80,900);mp.h=Math.min(innerHeight-120,640);mp.x=40;mp.y=54;applyPanelGeom(mp);}
+      speak('Here is '+place+' on the big map, sir. Say close everything to clear it.'); return true; }
     var track=low.match(/\b(?:track|find|where is|locate)\b[^.]*\b(mom|dad|mother|father|brother|sister)\b/);
     if(track){ trackFamily(track[1]==='mother'?'mom':track[1]==='father'?'dad':track[1]); return true; }
     if(/\b(learn|study)\b[^.]*\b(today|new|every day|daily)\b/.test(low)||/\blearn new stuff\b/.test(low)){
@@ -3118,16 +3147,28 @@
   function localGreeting(text) { // instant, no brain, no network
     var t = text.toLowerCase().replace(/[!?.\s]+$/, '');
     if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t))
-      return 'Hello. I am here. What do you need?';
+      var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening'; return part+', sir. How are you doing today? What did you do today?';
     if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up)$/.test(t))
-      return 'I am good, thank you. How is your day going?';
+      return 'I am good, thank you, sir. How are you doing? What did you do today?';
     if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
     if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
     if (/^(can you hear me|do you hear me|are you there|you there)( jarvis)?$/.test(t))
       return 'Yes, I hear you. I am here.';
+    if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t))
+      return 'Good, I am glad to hear that, sir. What did you do today?';
+    if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)||/\bbad day\b/.test(t))
+      return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
+    var topic=t.match(/^(?:let'?s talk about|talk about|change (?:the )?topic to) (.+)$/);
+    if(topic) return 'Of course, sir. Let us talk about '+topic[1]+'. Tell me what you are thinking.';
+    if(/^(we are not here to talk about that|not that|another thing|something else)/.test(t))
+      return 'Of course, sir. We can talk about something else. What is on your mind?';
+    if (/^(yes|yeah|yep|okay|ok|sure)$/.test(t)) return 'Good. Tell me more, sir.';
+    if (/^(no|nope|not really)$/.test(t)) return 'Okay, sir. What would you like instead?';
     return '';
   }
+  var askSeq=0;
   function askJarvis(rawText) {
+    var myAsk=++askSeq;
     var text = String(rawText || '').trim();
     if (!text) return;
     var greet = localGreeting(text);
@@ -3136,13 +3177,7 @@
       speak(greet); return;
     }
     if (riseCommand(text)) { busy = false; return; }
-    if (busy) { // never silent: say so, watchdog frees a hung brain
-      if (!window._busyNoteAt || Date.now() - window._busyNoteAt > 6000) {
-        window._busyNoteAt = Date.now();
-        speak('One second, I am finishing that. Say hello and I answer right away.');
-      }
-      return;
-    }
+    if (busy) { busy=false; streamActive=false; streamQueue=[]; } // v2.19 barge-in: new words win
     hideInfo(); // a new question dismisses the previous panel
 
     // "remember X" — saved locally, no AI needed
@@ -3645,8 +3680,9 @@
     window.jarvisState.set('thinking');
     showAction('Thinking…');
     Promise.race([API.chat(text), new Promise(function (res) {
-      setTimeout(function () { res({ text: 'I heard you. My brain was slow that time. Ask me again, or say hello, Jarvis rise, or open TikTok on the screen.' }); }, 7000);
+      setTimeout(function () { res({ text: 'Sorry, sir, I missed that. Can you say it again?' }); }, 5000);
     })]).then(function (res) {
+      if (myAsk !== askSeq) return; // interrupted: old reply never speaks
       busy = false;
       if (res && res.needCamera) {
         window.jarvisState.set('idle');
@@ -3786,11 +3822,11 @@
       if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
       window.jarvisState.set('idle'); speechFinished();
     }
-    if (!autoListenWanted || speaking || busy || micTestMode) return;
+    if (!autoListenWanted || micTestMode) return; // v2.19 ears stay open for barge-in
     var track = micStream && micStream.getAudioTracks()[0];
     if (!micWorks || !track || track.readyState !== 'live' || track.muted) {
       startAutoListen();
-    } else if (whisperReady && !vadRecorder && !vadBusy) {
+    } else if (whisperReady && !vadRecorder) {
       vadStartSegment();
     }
   }, 4000);
@@ -4221,8 +4257,11 @@
       list.innerHTML=devs.length?devs.map(function(d){
         return '<div>'+escHtml(d.name)+' — '+(d.lat!=null?'map saved':'checked in / waiting')+
           (d.lastSeen?' · '+new Date(d.lastSeen).toLocaleTimeString():'')+
+          ' <button type="button" class="jbtn" data-family-ring="'+d.id+'">Ring phone</button>'+
           ' <button type="button" class="jbtn" data-family-remove="'+d.id+'">Remove</button></div>';}).join('')
         :'No family phones saved yet.';
+      list.querySelectorAll('[data-family-ring]').forEach(function(b){
+        b.addEventListener('click',function(){if(API&&API.familyRing)API.familyRing(b.getAttribute('data-family-ring')).then(function(r){speak((r&&r.message)||'Ringing now.');});});});
       list.querySelectorAll('[data-family-remove]').forEach(function(b){
         b.addEventListener('click',function(){if(API&&API.familyRemove)API.familyRemove(b.getAttribute('data-family-remove')).then(function(){refreshFamily();});});});}
   }

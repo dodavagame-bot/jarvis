@@ -112,7 +112,17 @@ function createFamily(userDataDir) {
 <p><label><input type=checkbox id=ok> I agree to share my location with this Jarvis</label></p>
 <button id=b style="font-size:20px;padding:12px 20px">Share my location</button>
 <button id=c style="font-size:18px;padding:12px">Check in only (no GPS)</button>
-<p id=s></p><script>
+<p id=s></p><button id=stop style="display:none;font-size:22px;padding:14px;background:#c00;color:#fff">STOP RINGING</button><script>
+var ringTimer=null,ringCtx=null;
+function stopRing(){if(ringTimer)clearInterval(ringTimer);ringTimer=null;document.body.style.background='#000';document.getElementById('stop').style.display='none';if(navigator.vibrate)navigator.vibrate(0);}
+document.getElementById('stop').onclick=stopRing;
+function startRing(){if(ringTimer)return;document.getElementById('stop').style.display='block';document.getElementById('s').textContent='Jarvis is ringing this phone! Tap STOP RINGING.';
+try{ringCtx=ringCtx||new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
+var flash=false;var beep=function(){flash=!flash;document.body.style.background=flash?'#700':'#000';if(navigator.vibrate)navigator.vibrate(400);
+if(ringCtx){try{var o=ringCtx.createOscillator(),g=ringCtx.createGain();o.frequency.value=880;g.gain.value=0.25;o.connect(g);g.connect(ringCtx.destination);o.start();o.stop(ringCtx.currentTime+0.45);}catch(e){}}};
+beep();ringTimer=setInterval(beep,900);setTimeout(stopRing,60000);}
+function poll(){if(!dev||!sec)return;fetch('/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:dev,secret:sec})}).then(r=>r.json()).then(j=>{if(j.ring)startRing();}).catch(function(){});}
+setInterval(poll,3000);
 var T=new URLSearchParams(location.search).get('t');
 var dev=localStorage.jarvisFamilyDevice||'';var sec=localStorage.jarvisFamilySecret||'';
 function post(extra){var body=Object.assign({token:T,deviceId:dev,secret:sec,name:document.getElementById('n').value},extra);
@@ -135,6 +145,15 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
           const t = new URL(req.url, 'http://x').searchParams.get('t');
           res.writeHead(t === pairToken ? 200 : 403, { 'Content-Type': 'text/html' });
           res.end(t === pairToken ? page : 'Old QR code. Scan the new one in Jarvis Settings.');
+          return;
+        }
+        if (req.method === 'POST' && req.url === '/poll') { // v2.19 ring lost phone (page open only, honest)
+          let body = ''; req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+          req.on('end', () => { let j = {}; try { j = JSON.parse(body); } catch (e) {}
+            const dev = store.devices.find(d => d.id === j.deviceId && d.secret === j.secret);
+            if (dev) dev.lastSeen = Date.now();
+            res.writeHead(dev ? 200 : 403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ring: !!(dev && dev.ringUntil && dev.ringUntil > Date.now()) })); });
           return;
         }
         if (req.method === 'POST' && req.url === '/loc') {
@@ -173,6 +192,14 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
     },
     newToken() { pairToken = crypto.randomBytes(9).toString('hex'); return this.info(); },
     list() { return store.devices.map(d => ({ id: d.id, name: d.name, lat: d.lat, lon: d.lon, acc: d.acc, moving: !!d.moving, lastSeen: d.lastSeen || null, checkinAt: d.checkinAt || null })); },
+    ring(who) { const w = String(who || '').toLowerCase();
+      const dev = store.devices.find(d => d.id === who) ||
+        store.devices.find(d => d.name.toLowerCase() === w) ||
+        store.devices.find(d => w && d.name.toLowerCase().includes(w)) ||
+        (!w && store.devices.length === 1 ? store.devices[0] : null) // 'ring my phone' only;
+      if (!dev) return { ok: false, message: 'I do not have that phone saved yet. They scan the QR in Settings, Family, and tap I agree themselves first.' };
+      dev.ringUntil = Date.now() + 60000; save();
+      return { ok: true, name: dev.name, message: 'Ringing ' + dev.name + ' now for one minute. Honest limit: the family page must be open on that phone, and the phone must be on this Wi-Fi.' }; },
     remove(id) { store.devices = store.devices.filter(d => d.id !== id); save(); return this.list(); },
     _qrMatrix: qrMatrix, _store: () => store
   };

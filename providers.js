@@ -92,6 +92,7 @@ const PROVIDERS = {
 const SYSTEM_PROMPT = [
   'You are {assistantName}, a personal AI assistant living on this Windows PC.',
   'Address the user as {userTitle}.',
+  'You talk like a normal, friendly human in a live conversation, like Gemini Live. Greet warmly, ask how his day is going, react to what he just said, ask one natural follow-up, and remember the topic. When he changes topic, follow him right away. NEVER randomly suggest YouTube, work, apps, or commands he did not ask about. Never repeat the same canned line. If you miss something, say sorry and ask him to say it again, simply.',
   'Your personality is calm and relaxed — you do not talk too much. Answers',
   'are spoken out loud, so keep them short and direct (1-2 sentences unless',
   'he asks for more). No hype, no filler.',
@@ -501,7 +502,7 @@ async function chatLocal(opts, meta) {
   const model = opts.model || meta.chatModel;
   const messages = [{ role: 'system', content: opts.system +
     ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-4)) messages.push({ role: h.role, content: h.text });
+  for (const h of opts.history.slice(-12)) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: opts.userText });
   let res; const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),deadlineMs);
   try {
@@ -553,7 +554,7 @@ async function chatLocal(opts, meta) {
 async function chatFree(opts, meta) {
   const messages = [{ role: 'system', content: opts.system +
     ' Keep spoken answers very short: 1-2 sentences unless asked for more.' }];
-  for (const h of opts.history.slice(-4)) messages.push({ role: h.role, content: h.text });
+  for (const h of opts.history.slice(-12)) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: opts.userText });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.deadlineMs || 2800);

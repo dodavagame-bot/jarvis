@@ -1,3 +1,31 @@
+# Jarvis v2.19.0
+
+- Normal human conversation like Gemini Live: say "hello" and Jarvis
+  says "Good evening, sir. How are you doing today? What did you do
+  today?" — natural follow-up questions, topic change when you say
+  "let's talk about...", remembers the conversation. No more random
+  "open YouTube / working today" lines he was never asked about.
+- Streaming ears: talk for a whole minute and Jarvis transcribes in
+  chunks WHILE you talk, so he answers 2-3 seconds after you stop —
+  not a delay as long as your talk.
+- Barge-in: talk over Jarvis and he stops and listens to you.
+- Voice: realistic relaxing man (Michael default, 12 man voices in
+  Settings), replies are never cut short anymore, greeting voice is
+  warmed up in the background so hello answers fast. Free, no API
+  key inside the app (a shared key in a public app can be stolen and
+  the owner would pay — Jarvis stays free for everybody).
+- Family ring: say "ring Mom phone" or tap Ring phone in Settings →
+  Family. The saved phone rings loud and vibrates for one minute.
+  Honest limit: their family page must be open on that phone, same
+  Wi-Fi. Map: "find Tampa airport on the map" opens a big map panel
+  for any address or place; "track Mom/Dad" still works.
+- Skills brain: new real skills (normal conversation, interrupt,
+  ring lost phone, track family map, map address search) added to
+  the skills list; learning/memory kept.
+- Kept v2.18: Huw research white panels, no X buttons, self-upgrade/
+  learn, games, school Canvas, house devices, Family QR, Rise,
+  multiple apps, auto-update, Chromebook terminal install.
+
 # Jarvis v2.18.0
 
 - Huw research workspace: say "research Meta Quest" — white rectangles
