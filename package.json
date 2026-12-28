@@ -99,5 +99,5 @@
     "dist:mac": "electron-builder --mac dmg --universal",
     "start": "electron ."
   },
-  "version": "2.12.0"
+  "version": "2.13.0"
 }
