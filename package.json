@@ -75,7 +75,11 @@
       "category": "public.app-category.utilities",
       "icon": "build/icon.png",
       "artifactName": "Jarvis-Mac-v${version}.dmg",
-      "identity": null
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Jarvis uses the microphone for spoken commands when listening is enabled.",
+        "NSCameraUsageDescription": "Jarvis uses the camera when you open camera mode."
+      }
     },
     "deb": {
       "maintainer": "Dodava <dodavagame-bot@users.noreply.github.com>",
@@ -98,7 +102,8 @@
     "dist:win": "electron-builder --win nsis",
     "dist:linux": "electron-builder --linux deb --x64",
     "dist:mac": "electron-builder --mac dmg --universal",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node test-chat.js && node test-voice.js && node test-panels.js && node test-v218.js && node test-v219.js && node test-v220.js"
   },
-  "version": "2.21.0"
+  "version": "2.22.0"
 }
