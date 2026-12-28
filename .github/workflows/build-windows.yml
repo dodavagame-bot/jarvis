@@ -32,6 +32,8 @@ on:
       - "blender.js"
       - "piper.js"
       - "whisper.js"
+      - "family.js"
+      - "three.min.js"
       - "LICENSE"
       - "package.json"
       - "build/**"
@@ -71,6 +73,9 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Run all seven Jarvis test suites
+        run: npm test
+
       - name: Build the NSIS installer (electron-builder)
         run: npm run dist:win -- --publish never
 
@@ -94,6 +99,15 @@ jobs:
       # Free code signing via SignPath Foundation (open-source projects).
       # Runs ONLY when the SignPath secrets exist; until approval the
       # build stays unsigned and this step is skipped, nothing breaks.
+      - name: Prepare the optional signing input
+        id: upload-unsigned
+        if: ${{ env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Unsigned-${{ steps.ver.outputs.tag }}
+          path: dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe
+          if-no-files-found: error
+
       - name: Sign Windows installer (SignPath, if configured)
         if: ${{ env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != '' }}
         uses: signpath/github-action-submit-signing-request@v1.1
@@ -112,11 +126,14 @@ jobs:
         shell: pwsh
         run: |
           $signed = Get-ChildItem "dist-signed/*.exe" -Recurse | Select-Object -First 1
-          if ($signed) { Copy-Item $signed.FullName "dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe" -Force; Write-Host "Signed installer in place." }
-          else { Write-Host "No signed file returned; keeping unsigned installer." }
+          if (-not $signed) { throw "No signed installer returned" }
+          $installer = "dist/Jarvis-Setup-${{ steps.ver.outputs.tag }}.exe"
+          Copy-Item -LiteralPath $signed.FullName -Destination $installer -Force
+          # The signed executable has a different byte length and SHA-512.
+          node -e "const fs=require('node:fs'),crypto=require('node:crypto'),p='dist/latest.yml',b=fs.readFileSync(process.argv[1]),v=crypto.createHash('sha512').update(b).digest('base64'),s=fs.readFileSync(p,'utf8');if(!s.includes('sha512:'))throw Error('Missing checksum');fs.writeFileSync(p,s.replace(/sha512: [^\r\n]+/g,'sha512: '+v).replace(/size: [0-9]+/g,'size: '+b.length))" $installer
+          if ($LASTEXITCODE -ne 0) { throw "Could not refresh update metadata" }
 
       - name: Upload installer + updater metadata as workflow artifacts
-        id: upload-unsigned
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Setup-${{ steps.ver.outputs.tag }}
@@ -167,7 +184,9 @@ jobs:
           file="dist/Jarvis-Chromebook-Linux-${tag}.deb"
           if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
           ls -lh "$file"
-          gh release upload "$tag" "$file" dist/latest-linux.yml --clobber
+          assets=("$file")
+          if [ -f dist/latest-linux.yml ]; then assets+=(dist/latest-linux.yml); fi
+          gh release upload "$tag" "${assets[@]}" --clobber
 
   build-mac:
     needs: build-windows
@@ -197,4 +216,6 @@ jobs:
           file="dist/Jarvis-Mac-${tag}.dmg"
           if [ ! -f "$file" ]; then echo "BUILD FAILED: $file missing"; ls -la dist; exit 1; fi
           ls -lh "$file"
-          gh release upload "$tag" "$file" dist/latest-mac.yml --clobber
+          assets=("$file")
+          if [ -f dist/latest-mac.yml ]; then assets+=(dist/latest-mac.yml); fi
+          gh release upload "$tag" "${assets[@]}" --clobber
