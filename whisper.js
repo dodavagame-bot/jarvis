@@ -180,7 +180,7 @@ async function transcribe(userDataDir, wavBase64) {
     fs.writeFileSync(wav, buf);
     const exe = exePath(p);
     const r = await run(exe, ['-m', p.model, '-f', wav, '-nt', '-np', '-l', 'en'],
-      { cwd: path.dirname(exe), timeoutMs: 90000 });
+      { cwd: path.dirname(exe), timeoutMs: 20000 });
     const text = String(r.out || '')
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')

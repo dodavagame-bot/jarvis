@@ -841,9 +841,22 @@ ipcMain.handle('jarvis:piper-install', async (_e, voiceId) => {
 });
 ipcMain.handle('jarvis:tts-piper', async (_e, text) => {
   const cfg = loadConfig();
-  const ready = await ensurePiper(false);
-  if (!ready.ok) return ready;
+  const st = piper.status(app.getPath('userData'), cfg.voice.piperVoice);
+  if (!st.installed) {
+    // v2.15: NEVER make speech wait for the 86MB download (that was
+    // the 30-60s silent hello). Download in background, answer now;
+    // renderer falls back to Kokoro/Windows voice instantly.
+    ensurePiper(false).catch(() => {});
+    return { ok: false, settingUp: true, message: 'Human voice setting up in background.' };
+  }
   return piper.synthesize(app.getPath('userData'), text, cfg.voice.rate, cfg.voice.piperVoice);
+});
+ipcMain.handle('jarvis:open-app', async (_e, target) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.apps) return { result: 'Opening apps is turned off — turn it on in Settings, sir.' };
+  dockJarvis();
+  const r = await control.openApp(String(target || '').trim());
+  return { result: r.result };
 });
 
 // ---- v2.4.2 Jarvis phone number (Google Voice, honest) ----

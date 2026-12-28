@@ -1,3 +1,14 @@
+# Jarvis v2.15.0
+
+- HELLO FIXED: say or type hello, Jarvis answers hello back right away (target under 3 seconds), no brain/network wait. Root causes fixed: voice download no longer blocks speaking, Kokoro failure no longer loops in silence, hung brain/voice/mic auto-reset by watchdog, busy never silently ignores you.
+- Voice always falls back: Kokoro man voice -> Piper -> Windows voice, each with a short timeout, never 30-60 seconds of silence. Hello phrase pre-cached.
+- Headphone mic auto-detect: prefers headset mic, re-detects on plug/unplug/mute, dead saved mic forgotten, mic open/transcribe timeouts, listening restarts by itself.
+- Circle middle improved: slow water boop with pause between, water ripples spreading out, soft inner glow; moves mainly when you talk, gentle when Jarvis talks, animation error can never freeze it. 10 vibration styles kept.
+- Rise: just say "rise", blue points pop and form the human. Say "close it" or "clear the screen" and Rise + everything closes, circle comes back.
+- TikTok two ways: "open TikTok on the screen" = tall vertical rectangle inside Jarvis, say "scroll down/up" or "next video". "Open the TikTok app" = real TikTok app on Windows.
+- Keeps v2.14: Settings closes when website/app opens, small logo bottom-right, no white top bar, screen vision + mouse click, computer-use agent, auto-update (no Upgrade button), PS4/Fire Stick/Roku, second monitor.
+Honest untested on his Windows PC: real hello seconds, headphone mic, TikTok scroll inside panel, TikTok app installed or not. Code/mock checked only.
+
 # Jarvis v2.14.0
 
 - Settings closes when a website/app opens; small logo bottom-right only, Settings never opens/blocks there. X/Esc always work.

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   savePerms: perms => ipcRenderer.invoke('jarvis:save-perms', perms),
   setCity: city => ipcRenderer.invoke('jarvis:set-city', city),
   openTarget: target => ipcRenderer.invoke('jarvis:open', target),
+  openApp: target => ipcRenderer.invoke('jarvis:open-app', target),
   upgrade: () => ipcRenderer.invoke('jarvis:upgrade'),
   setMini: on => ipcRenderer.send('jarvis:set-mini', !!on),
   setCameraMode: on => ipcRenderer.send('jarvis:set-camera-mode', !!on),
