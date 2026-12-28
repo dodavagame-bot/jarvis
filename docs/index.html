@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Jarvis Dodava - Download</title>
-<meta name="description" content="Jarvis Dodava — a personal AI assistant for Windows. Live red-pink HUD display, your choice of AI brain (Gemini, OpenAI, or Claude), natural voice, memory, camera vision and PC control. Download the latest Windows installer free.">
+<meta name="description" content="Jarvis Dodava is a desktop assistant with local speech, app panels, and optional family pairing. Download for Windows, Mac or x64 Linux.">
 <meta property="og:title" content="Jarvis Dodava - Download">
-<meta property="og:description" content="Jarvis Dodava — personal AI assistant for Windows with a live red-pink HUD, pluggable AI brain, natural voice, memory, camera vision and PC control. Free download.">
+<meta property="og:description" content="Voice commands, a live emblem and a second display. No API key required.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://dodavagame-bot.github.io/jarvis/">
 <style>
@@ -82,10 +82,8 @@
     </div>
 
     <p class="sub">
-      Jarvis lives on a pure-black screen as a glowing red-pink emblem that breathes, listens,
-      thinks, and pulses like a heartbeat while it talks. Bring your own AI brain — Gemini,
-      OpenAI, or Claude — with your own API key, and Jarvis remembers you, talks in a natural
-      human voice, sees through your camera, and can control your PC when you allow it.
+      Speak to Jarvis to open apps, research a topic, or display a 3D model on your second monitor.
+      A red-pink circle responds to your voice. No API key or Jarvis sign-in required.
     </p>
 
     <div class="download-area">
@@ -96,23 +94,18 @@
         Download for Windows
       </a>
       <div class="meta-line">
-        Free · Windows 10/11 (64-bit) · This button always downloads the newest installer directly — every upgrade appears here automatically.
+        Free · Windows 10/11 (64-bit) · Downloads depend on the latest published release.
       </div>
       <div class="secondary-links">
         <a class="btn-ghost" id="download-linux" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Chromebook / Linux</a>
         <a class="btn-ghost" id="download-mac" href="https://github.com/dodavagame-bot/jarvis/releases/latest">Download for Mac</a>
       </div>
       <div class="meta-line">
-        <strong>Chromebook:</strong> Double-click install no longer works (Google removed it — "Debian package installs are no longer supported").
-        1) Settings → About ChromeOS → Developers → Linux development environment → <strong>Set up</strong> (turn Linux on, wait for Terminal).
-        2) Click <strong>Download for Chromebook / Linux</strong> above.
-        3) Files → Downloads → move the <strong>.deb</strong> file into <strong>Linux files</strong>.
-        4) Open <strong>Terminal</strong>, paste this, press Enter, type <strong>Y</strong>:<br>
-        <code>sudo apt install ./Jarvis-Chromebook-Linux-v2.23.0.deb</code>
-        School Chromebook may block Linux — if Linux is blocked, Jarvis cannot install on that Chromebook.
-        <strong>Mac (Intel and Apple silicon, one file):</strong> open the <strong>.dmg</strong>, drag Jarvis to
-        Applications; first open, right-click Jarvis → Open (the Mac build is unsigned, so macOS asks once).
-        iPhone/iPad: no app yet — Apple charges developers every year, so for now use this page on a computer.
+        <strong>Chromebook with x64 Linux</strong> · Turn on the Linux development environment.
+        Move the downloaded Debian package into Linux files. Run this command in Terminal using the exact filename you downloaded.<br>
+        <code id="deb-install">sudo apt install ./Jarvis-Chromebook-Linux-v2.24.0.deb</code><br>
+        Your administrator may disable Linux on managed Chromebooks.<br>
+        <strong>Mac</strong> · Open the universal disk image and drag Jarvis to Applications. This build is unsigned.
       </div>
       <div class="meta-line" id="download-note" hidden>
         Direct download could not be verified just now — the button uses the standard installer link, or
@@ -126,19 +119,18 @@
     </div>
 
     <div class="grid">
-      <div class="card"><h3>Alive on Screen</h3><p>A detailed red-pink HUD emblem on pure black with a faint grid — breathing at idle, reacting to your voice, spinning while it thinks, pulsing like a heartbeat while it talks.</p></div>
-      <div class="card"><h3>Built-in Brain</h3><p>One built-in free brain for everybody. No API key, no picking, nothing to set up.</p></div>
-      <div class="card"><h3>Memory</h3><p>Jarvis saves what you tell it and remembers you between sessions, so it gets better the more you use it.</p></div>
-      <div class="card"><h3>Voice, Vision &amp; Control</h3><p>A natural human voice, camera vision when you ask "what do you see," and mouse/keyboard control — each behind a permission switch you control.</p></div>
+      <div class="card"><h3>Speech</h3><p>Michael is the default synthesized Kokoro voice. Speech models download on first use.</p></div>
+      <div class="card"><h3>Conversation</h3><p>Free online chat receives your transcript and recent context. The service can be unavailable or rate limited. Local chat is optional.</p></div>
+      <div class="card"><h3>Family</h3><p>Phones join by consent on home Wi-Fi. Keep the phone page open for ringing and location updates. GPS may be unavailable.</p></div>
+      <div class="card"><h3>Computer control</h3><p>Manage access in Preferences. Screen interpretation requires a local vision model.</p></div>
     </div>
 
     <div class="install">
       <h2>How to Install</h2>
       <ol>
-        <li>Click <strong>Download for Windows</strong> above — the installer <strong>Jarvis-Setup-v…​.exe</strong> downloads right away.</li>
-        <li>Run the installer. If Windows SmartScreen appears, click <strong>More info → Run anyway</strong> (the installer is not yet code-signed).</li>
-        <li>Jarvis installs with a Desktop + Start Menu shortcut — click the red-pink emblem icon to open it.</li>
-        <li>Open <strong>Settings</strong> inside Jarvis, pick your AI provider, and paste your API key to unlock the full brain.</li>
+        <li>Download the Windows installer from the release page and verify its source.</li>
+        <li>Run the installer, then open Jarvis from the Start menu.</li>
+        <li>Allow microphone access. Use <strong>Test microphone</strong> in Settings, then say “open YouTube”.</li>
       </ol>
     </div>
 
@@ -185,15 +177,18 @@
         })
         .then(function (rel) {
           var asset = rel ? pickInstallerAsset(rel.assets) : null;
-          if (!asset || !asset.browser_download_url) { applyFallback(); return; }
-          if (btn) btn.href = asset.browser_download_url;
+          if (!asset || !asset.browser_download_url) applyFallback();
+          else if (btn) btn.href = asset.browser_download_url;
           (rel.assets || []).forEach(function (a) {
-            if (/\.deb$/.test(a.name) && btnLinux) btnLinux.href = a.browser_download_url;
+            if (/^Jarvis-Chromebook-Linux-v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?\.deb$/i.test(a.name) && btnLinux) {
+              btnLinux.href = a.browser_download_url;
+              document.getElementById('deb-install').textContent='sudo apt install ./'+a.name;
+            }
             if (/\.dmg$/.test(a.name) && btnMac) btnMac.href = a.browser_download_url;
           });
           if (verEl && rel.tag_name) {
             var txt = 'Latest version: ' + rel.tag_name;
-            if (asset.size) txt += ' • ' + (asset.size / 1048576).toFixed(1) + ' MB';
+            if (asset && asset.size) txt += ' • ' + (asset.size / 1048576).toFixed(1) + ' MB';
             verEl.textContent = txt;
           }
         })
