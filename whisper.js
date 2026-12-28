@@ -34,11 +34,19 @@ function paths(userDataDir) {
   };
 }
 function fileOk(p, min) { try { return fs.statSync(p).size >= (min || 1); } catch (e) { return false; } }
-function exePath(p) { return fileOk(p.exe, 100000) ? p.exe : (fileOk(p.exeAlt, 100000) ? p.exeAlt : ''); }
+function exePath(p) {
+  if(process.platform==='win32')return fileOk(p.exe,100000)?p.exe:fileOk(p.exeAlt,100000)?p.exeAlt:'';
+  const dirs=['/opt/homebrew/bin','/usr/local/bin','/usr/bin',path.join(require('os').homedir(),'.local','bin'),p.root];
+  for(const dir of dirs){
+    const file=path.join(dir,'whisper-cli');
+    try{fs.accessSync(file,fs.constants.X_OK);if(fs.statSync(file).isFile())return file;}catch(e){}
+  }
+  return '';
+}
 
 function status(userDataDir) {
   const p = paths(userDataDir);
-  const supported = process.platform === 'win32';
+  const supported=process.platform==='win32' || !!exePath(p);
   const installed = supported && !!exePath(p) && fileOk(p.model, 100000000);
   return {
     installed: installed,
@@ -49,7 +57,7 @@ function status(userDataDir) {
       : supported
         ? 'Listening is not downloaded yet. One free download, about ' + DOWNLOAD_MB +
           ' MB, then Jarvis hears you offline forever. No key, no payment.'
-        : 'Free listening download is Windows-only for now. Typing always works.'
+        : 'Install whisper-cli to enable offline voice input on this platform.'
   };
 }
 
@@ -89,6 +97,7 @@ function download(url, dest, onProgress) {
 }
 
 function run(cmd, args, opts) {
+  opts={...opts,windowsHide:true};
   return new Promise(resolve => {
     let out = '', err = '', child;
     try { child = spawn(cmd, args, opts || {}); }
@@ -126,10 +135,8 @@ let installing = false;
 async function install(userDataDir, onProgress) {
   const say = t => { if (onProgress) onProgress(t); };
   if (installing) return { ok: false, message: 'Listening is already downloading. Wait for it to finish.' };
-  if (process.platform !== 'win32') {
-    return { ok: false, message: 'Free listening download is Windows-only for now. Typing always works.' };
-  }
-  const p = paths(userDataDir);
+  const p=paths(userDataDir);
+  if(process.platform!=='win32'&&!exePath(p))return {ok:false,message:'Install whisper-cli and restart to enable speech input.'};
   installing = true;
   try {
     fs.mkdirSync(p.root, { recursive: true });
@@ -141,7 +148,7 @@ async function install(userDataDir, onProgress) {
       say('Opening the listening program…');
       const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         'Expand-Archive -LiteralPath "' + archive + '" -DestinationPath "' + p.root + '" -Force'],
-        { timeoutMs: 180000 });
+        { timeoutMs: 180000, windowsHide:true });
       try { fs.unlinkSync(archive); } catch (e) {}
       if (!r.ok || !exePath(p)) {
         return { ok: false, message: 'The listening program downloaded but would not open. Check the internet and try again in Settings, Voice, Microphone.' };
@@ -177,10 +184,11 @@ async function transcribe(userDataDir, wavBase64) {
   }
   const wav = path.join(p.root, 'hear-' + process.pid + '-' + (++seq) + '.wav');
   try {
-    fs.writeFileSync(wav, buf);
+    await fs.promises.writeFile(wav, buf);
     const exe = exePath(p);
-    const r = await run(exe, ['-m', p.model, '-f', wav, '-nt', '-np', '-l', 'en'],
-      { cwd: path.dirname(exe), timeoutMs: 20000 });
+    const threads = Math.max(1, Math.min(4, require('os').cpus().length - 1));
+    const r = await run(exe, ['-m', p.model, '-f', wav, '-nt', '-np', '-l', 'en', '-t', String(threads), '-bs', '1', '-bo', '1'],
+      { cwd: path.dirname(exe), windowsHide:true, timeoutMs: 8000 });
     const text = String(r.out || '')
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -190,7 +198,7 @@ async function transcribe(userDataDir, wavBase64) {
     }
     return { ok: true, text: text };
   } finally {
-    try { fs.unlinkSync(wav); } catch (e) {}
+    await fs.promises.unlink(wav).catch(() => {});
   }
 }
 

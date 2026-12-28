@@ -92,12 +92,17 @@ function qrMatrix(text) {
 
 /* ---------------- family pairing server ------------------------------ */
 function lanIp() {
-  const ifs = os.networkInterfaces();
-  for (const name of Object.keys(ifs)) for (const a of ifs[name] || [])
-    if (a.family === 'IPv4' && !a.internal) return a.address;
-  return '127.0.0.1';
+  const choices=[];
+  for(const [name,entries] of Object.entries(os.networkInterfaces()))for(const a of entries||[]){
+    if(a.internal || !(a.family==='IPv4'||a.family===4) || a.address.startsWith('169.254.'))continue;
+    const score=(/wi-?fi|wlan|wireless/i.test(name)?6:0)+(/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(a.address)?3:0)
+      -(/virtual|loopback|hyper-v|vethernet|vmware|docker/i.test(name)?12:0);
+    choices.push({ip:a.address,score});
+  }
+  choices.sort((a,b)=>b.score-a.score);
+  return choices[0]?.ip||'127.0.0.1';
 }
-function createFamily(userDataDir) {
+function createFamily(userDataDir,loopback=false) {
   const file = path.join(userDataDir, 'family.json');
   let store = { installId: crypto.randomBytes(8).toString('hex'), devices: [] };
   try { const raw = JSON.parse(fs.readFileSync(file, 'utf8')); if (raw && raw.installId) store = raw; } catch (e) {}
@@ -107,14 +112,18 @@ function createFamily(userDataDir) {
   let server = null, port = 0;
   const page = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Jarvis Family</title><body style="font-family:sans-serif;background:#000;color:#fff;padding:24px">
-<h2>Jarvis Family</h2><p>Only share if YOU agree. Jarvis sees your location only while this page is open. Close the page to stop.</p>
+<p>Share only if you agree. Use a trusted home Wi-Fi network. The family page uses local HTTP. GPS may be blocked. The owner can open your last shared point in Google Maps. Closing stops updates. Tap Stop sharing to clear your location.</p>
 <label>Your name (Mom, Dad, your name)<br><input id=n style="font-size:20px;padding:8px;width:90%"></label>
 <p><label><input type=checkbox id=ok> I agree to share my location with this Jarvis</label></p>
 <button id=b style="font-size:20px;padding:12px 20px">Share my location</button>
 <button id=c style="font-size:18px;padding:12px">Check in only (no GPS)</button>
+<button id=leave style="font-size:18px;padding:12px">Stop sharing</button>
 <p id=s></p><button id=stop style="display:none;font-size:22px;padding:14px;background:#c00;color:#fff">STOP RINGING</button><script>
 var ringTimer=null,ringCtx=null,ringTimeout=null,lastRing=0;
-function stopRing(){if(ringTimer)clearInterval(ringTimer);clearTimeout(ringTimeout);ringTimer=null;document.getElementById('s').textContent='Ringing stopped.';document.body.style.background='#000';document.getElementById('stop').style.display='none';if(navigator.vibrate)navigator.vibrate(0);}
+function stopRing(){if(ringTimer)clearInterval(ringTimer);clearTimeout(ringTimeout);ringTimer=null;document.getElementById('s').textContent='Ringing stopped.';document.body.style.background='#000';document.getElementById('stop').style.display='none';if(navigator.vibrate)navigator.vibrate(0);
+  try{localStorage.jarvisStoppedRing=String(lastRing);}catch(e){}
+  if(dev&&sec)fetch('/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:dev,secret:sec,stop:lastRing})}).catch(function(){});
+}
 document.getElementById('stop').onclick=stopRing;
 function startRing(){if(ringTimer)return;document.getElementById('stop').style.display='block';document.getElementById('s').textContent='Jarvis is ringing this phone! Tap STOP RINGING.';
 try{ringCtx=ringCtx||new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
@@ -129,22 +138,36 @@ function poll(){if(!dev||!sec)return;fetch('/poll',{method:'POST',headers:{'Cont
 setInterval(poll,3000);
 var T=new URLSearchParams(location.search).get('t');
 var dev=localStorage.jarvisFamilyDevice||'';var sec=localStorage.jarvisFamilySecret||'';
-function post(extra){var body=Object.assign({token:T,deviceId:dev,secret:sec,name:document.getElementById('n').value},extra);
+lastRing=Number(localStorage.jarvisStoppedRing)||0;
+var watch=null;
+function endWatch(){if(watch!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watch);watch=null;}
+function allow(){
+  if(!document.getElementById('ok').checked){alert('Tap I agree first.');return false;}
+  if(!dev&&!document.getElementById('n').value.trim()){alert('Enter your name first.');return false;}
+  try{ringCtx=ringCtx||new (window.AudioContext||window.webkitAudioContext)();ringCtx.resume().catch(function(){});}catch(e){}
+  endWatch();return true;
+}
+function post(extra){var body=Object.assign({token:T,deviceId:dev,secret:sec,name:document.getElementById('n').value,agree:document.getElementById('ok').checked},extra);
 fetch('/loc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).then(j=>{
 if(j.deviceId){dev=j.deviceId;sec=j.secret;localStorage.jarvisFamilyDevice=dev;localStorage.jarvisFamilySecret=sec;}
 document.getElementById('s').textContent=j.message||'Saved.';}).catch(()=>{document.getElementById('s').textContent='Could not reach Jarvis. Same Wi-Fi?';});}
-document.getElementById('b').onclick=function(){if(!document.getElementById('ok').checked){alert('Tap I agree first.');return;}
+document.getElementById('b').onclick=function(){if(!allow())return;
 if(!navigator.geolocation){document.getElementById('s').textContent='This phone browser blocks GPS here. Use Check in.';return;}
-navigator.geolocation.watchPosition(function(p){post({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy});
+watch=navigator.geolocation.watchPosition(function(p){if(!document.getElementById('ok').checked)return;post({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy});
 document.getElementById('s').textContent='Sharing. Keep this page open.';},
 function(e){document.getElementById('s').textContent='GPS blocked by the phone browser (needs a secure page). Tap Check in only — Jarvis will know you checked in, not your map spot.';},
 {enableHighAccuracy:true});};
-document.getElementById('c').onclick=function(){if(!document.getElementById('ok').checked){alert('Tap I agree first.');return;}post({checkin:true});};
+document.getElementById('c').onclick=function(){if(allow())post({checkin:true});};
+function stopSharing(){endWatch();document.getElementById('ok').checked=false;if(dev&&sec)post({clear:true});}
+document.getElementById('leave').onclick=stopSharing;
+document.getElementById('ok').onchange=function(){if(!this.checked)stopSharing();};
 </script></body>`;
   function start() {
-    if (server) return Promise.resolve(port);
+    if (server) return port ? Promise.resolve(port) : new Promise(resolve=>{server.once('listening',()=>resolve(port));server.once('error',()=>resolve(0));});
     return new Promise(resolve => {
       server = http.createServer((req, res) => {
+        res.setHeader('Cache-Control','no-store');
+        res.setHeader('Referrer-Policy','no-referrer');
         if (req.method === 'GET' && req.url.startsWith('/pair')) {
           const t = new URL(req.url, 'http://x').searchParams.get('t');
           res.writeHead(t === pairToken ? 200 : 403, { 'Content-Type': 'text/html' });
@@ -154,8 +177,9 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
         if (req.method === 'POST' && req.url === '/poll') { // v2.19 ring lost phone (page open only, honest)
           let body = ''; req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
           req.on('end', () => { let j = {}; try { j = JSON.parse(body); } catch (e) {}
-            const dev = store.devices.find(d => d.id === j.deviceId && d.secret === j.secret);
-            if (dev) dev.lastSeen = Date.now();
+            const dev = j && store.devices.find(d => d.id === j.deviceId && d.secret === j.secret);
+            if(dev && j.stop && j.stop===dev.ringUntil){dev.ringUntil=0;save();}
+            if(dev)dev.lastSeen=Date.now();
             res.writeHead(dev ? 200 : 403, { 'Content-Type': 'application/json' });
             const ringUntil = dev && dev.ringUntil > Date.now() ? dev.ringUntil : 0;
             res.end(JSON.stringify({ ring: !!ringUntil, ringUntil })); });
@@ -165,8 +189,15 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
           let body = ''; req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
           req.on('end', () => {
             let j = {}; try { j = JSON.parse(body); } catch (e) {}
-            const name = String(j.name || '').trim().slice(0, 40);
+            if(!j || typeof j!=='object' || (j.agree!==true && !j.clear)){
+              res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({message:'Consent is required on this phone.'}));return;
+            }
+            const name=String(j.name||'').trim().slice(0,40);
             let dev = store.devices.find(d => d.id === j.deviceId && d.secret === j.secret);
+            if(j.clear&&!dev){res.writeHead(403);res.end('{}');return;}
+            if(!j.clear&&!j.checkin&&(!Number.isFinite(j.lat)||!Number.isFinite(j.lon)||Math.abs(j.lat)>90||Math.abs(j.lon)>180)){
+              res.writeHead(400);res.end(JSON.stringify({message:'No valid location was supplied.'}));return;
+            }
             if (!dev) {
               if (j.token !== pairToken || !name) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ message: 'Scan the QR in Jarvis Settings and type your name.' })); return; }
               dev = { id: crypto.randomBytes(8).toString('hex'), secret: crypto.randomBytes(16).toString('hex'), name, pairedAt: Date.now() };
@@ -174,29 +205,37 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
             }
             if (name) dev.name = name;
             dev.lastSeen = Date.now();
-            if (Number.isFinite(j.lat) && Number.isFinite(j.lon)) { dev.lat = j.lat; dev.lon = j.lon; dev.acc = j.acc || null; dev.moving = dev.prevLat != null && (Math.abs(dev.prevLat - j.lat) > 0.0002 || Math.abs(dev.prevLon - j.lon) > 0.0002); dev.prevLat = j.lat; dev.prevLon = j.lon; }
-            if (j.checkin) dev.checkinAt = Date.now();
+            if(j.clear || j.checkin){
+              for(const key of ['lat','lon','acc','fixAt','moving','prevLat','prevLon'])delete dev[key];
+              if(j.checkin)dev.checkinAt=Date.now();
+            }else{
+              const acc=Number.isFinite(j.acc)&&j.acc>=0?j.acc:0;
+              const distance=Math.hypot((j.lat-dev.lat)*111320,(j.lon-dev.lon)*111320*Math.cos(j.lat*Math.PI/180));
+              dev.moving=Number.isFinite(distance)&&dev.fixAt?distance>Math.max(20,acc+(dev.acc||0)):null;
+              dev.lat=j.lat;dev.lon=j.lon;dev.acc=acc;dev.fixAt=Date.now();
+            }
             save();
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ deviceId: dev.id, secret: dev.secret, message: 'Saved, ' + dev.name + '. Jarvis can find you now while you share.' }));
+            res.end(JSON.stringify({deviceId:dev.id,secret:dev.secret,message:j.clear?'Location removed.':j.checkin?'Checked in without GPS. Keep this page open to ring.':'Sharing while this page is open.'}));
           });
           return;
         }
         res.writeHead(404); res.end('Jarvis Family');
       });
-      server.on('error', () => resolve(0));
-      server.listen(8791, '0.0.0.0', () => { port = 8791; resolve(port); });
+      server.on('error',()=>{server=null;port=0;resolve(0);});
+      server.listen(loopback?0:8791, loopback?'127.0.0.1':'0.0.0.0', () => { port = server.address().port; resolve(port); });
     });
   }
   return {
     async info() {
-      await start();
-      const url = 'http://' + lanIp() + ':' + (port || 8791) + '/pair?t=' + pairToken;
+      const listening=await start();
+      if(!listening)return {url:'',qr:[],devices:this.list(),message:'Family pairing port is busy. Close the other Jarvis window and retry.'};
+      const url='http://'+(loopback?'127.0.0.1':lanIp())+':'+port+'/pair?t='+pairToken;
       let qr = []; try { qr = qrMatrix(url); } catch (e) {}
       return { url, qr, installId: store.installId, devices: this.list() };
     },
     newToken() { pairToken = crypto.randomBytes(9).toString('hex'); return this.info(); },
-    list() { return store.devices.map(d => ({ id: d.id, name: d.name, lat: d.lat, lon: d.lon, acc: d.acc, moving: !!d.moving, lastSeen: d.lastSeen || null, checkinAt: d.checkinAt || null })); },
+    list(){return store.devices.map(d=>({id:d.id,name:d.name,lat:d.lat,lon:d.lon,acc:d.acc,fixAt:d.fixAt||null,moving:d.moving??null,lastSeen:d.lastSeen||null,checkinAt:d.checkinAt||null}));},
     ring(who) { const w = String(who || '').toLowerCase();
       const dev = store.devices.find(d => d.id === who) ||
         store.devices.find(d => d.name.toLowerCase() === w) ||
@@ -204,7 +243,7 @@ document.getElementById('c').onclick=function(){if(!document.getElementById('ok'
         (!w && store.devices.length === 1 ? store.devices[0] : null) // 'ring my phone' only;
       if (!dev) return { ok: false, message: 'I do not have that phone saved yet. They scan the QR in Settings, Family, and tap I agree themselves first.' };
       dev.ringUntil = Date.now() + 60000; save();
-      return { ok: true, name: dev.name, message: 'Ringing ' + dev.name + ' now for one minute. Honest limit: the family page must be open on that phone, and the phone must be on this Wi-Fi.' }; },
+      return {ok:true,name:dev.name,message:'Ring requested for '+dev.name+'. The family page must be open on this Wi-Fi. Tap Stop on the phone to silence it.'}; },
     remove(id) { store.devices = store.devices.filter(d => d.id !== id); save(); return this.list(); },
     _qrMatrix: qrMatrix, _store: () => store
   };

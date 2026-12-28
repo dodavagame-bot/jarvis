@@ -23,7 +23,7 @@ ok('games gta war thunder', rend.includes('Grand Theft Auto V') && rend.includes
 ok('school canvas no password', rend.includes('never see or save your password') && rend.includes('not submit graded'));
 ok('devices scan', rend.includes('Scanning your house devices'));
 ok('voice kept 12 man', (idx.match(/am_michael|am_adam|bm_daniel/g) || []).length >= 3);
-ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.21.0');
+ok('version 2.20', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version === '2.22.0');
 ok('family in build files', JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).build.files.includes('family.js'));
 
 function post(port, body) {
@@ -36,16 +36,25 @@ function post(port, body) {
 }
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fam-'));
-  const fam = createFamily(dir);
+  const fam = createFamily(dir,true);
   const info = await fam.info();
+  const port=Number(new URL(info.url).port);
   ok('family url+qr', /\/pair\?t=/.test(info.url) && info.qr.length >= 25);
   const token = info.url.split('t=')[1];
-  const bad = await post(8791, { token: 'wrong', name: 'Mom', lat: 1, lon: 2 });
+  const bad = await post(port, { agree:true, token: 'wrong', name: 'Mom', lat: 1, lon: 2 });
   ok('wrong token refused', bad.status === 403 && fam.list().length === 0);
-  const good = await post(8791, { token, name: 'Mom', lat: 28.02, lon: -82.36, acc: 10 });
+  const denied = await post(port,{token,name:'Mom',lat:28.02,lon:-82.36});
+  ok('explicit consent required',denied.status===403&&fam.list().length===0);
+  const good = await post(port, { agree:true, token, name: 'Mom', lat: 28.02, lon: -82.36, acc: 10 });
   ok('pair mom saved', good.status === 200 && fam.list()[0].name === 'Mom' && fam.list()[0].lat === 28.02);
-  const again = await post(8791, { deviceId: good.body.deviceId, secret: good.body.secret, name: 'Mom', lat: 28.03, lon: -82.36 });
+  const again = await post(port, { agree:true,deviceId: good.body.deviceId, secret: good.body.secret, name: 'Mom', lat: 28.03, lon: -82.36 });
   ok('saved phone updates, moving', again.status === 200 && fam.list()[0].moving === true);
+  const saved=createFamily(dir,true);
+  const restarted=await saved.info();
+  ok('restart changes QR and keeps install ID',new URL(restarted.url).search!==new URL(info.url).search && restarted.installId===info.installId);
+  ok('saved phone survives restart',saved.list()[0].name==='Mom' && !!saved.list()[0].fixAt);
+  const clear=await post(port,{deviceId:good.body.deviceId,secret:good.body.secret,clear:true});
+  ok('stop sharing clears GPS without unpairing',clear.status===200&&fam.list()[0].lat==null);
   const info2 = await fam.newToken();
   ok('new QR token differs', info2.url !== info.url);
   ok('separate install data', createFamily(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fam2-'))).list().length === 0);

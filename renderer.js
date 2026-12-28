@@ -76,7 +76,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false, elevenVoiceId: 'pNInz6obpgDQGcFmaJgB' };
+  var voiceCfg = { name: '', rate: 1.06, pitch: 0.95, provider: 'piper', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -518,9 +518,9 @@
     }
 
     // emblem center: screen center normally, bottom-right dock in mini mode
-    var miniR = R * 0.32;
-    var cx = W / 2 + ((W - miniR * 2.3) - W / 2) * ease;
-    var cy = H / 2 + ((H - miniR * 2.3) - H / 2) * ease;
+    var miniR = R * 0.23;
+    var cx = W / 2 + ((W - miniR * 1.4) - W / 2) * ease;
+    var cy = H / 2 + ((H - miniR * 1.4) - H / 2) * ease;
 
     ctx.save();
     ctx.globalAlpha = drawAlpha;
@@ -540,7 +540,7 @@
     var vibAmp = state==='listening' ? vcfg.amp*(0.3+pulse) : (state==='talking'||speaking) ? vcfg.amp*0.45 : active ? vcfg.amp*0.3 : vcfg.amp*0.25;
     var boopEnv = Math.pow(0.5+0.5*Math.sin(now*vcfg.f),2); // boop...boop, pause between
     var vib = (boopEnv-0.35)*vibAmp*2.2; // slow water-speaker, never heartbeat
-    var sAll = (1 + vib + pulse * (state==='listening' ? 0.07 : 0.025)) * (1 - ease * 0.68);
+    var sAll = (1 + vib + pulse * (state==='listening' ? 0.07 : 0.025)) * (1 - ease * 0.77);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sAll, sAll);
@@ -723,13 +723,13 @@
   }
   function refreshMicList(askPermission) {
     var sel = document.getElementById('micSelect');
-    if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-      return Promise.resolve([]);
-    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
+    // The simple Settings screen has no picker. Enumeration still needs to run.
+    sel = sel || document.createElement('select');
     var list = function () {
       return navigator.mediaDevices.enumerateDevices().then(function (devs) {
         var mics = devs.filter(function (d) { return d.kind === 'audioinput'; });
-        var keep = selectedMicId || sel.value || '';
+        var keep = selectedMicId || '';
         sel.innerHTML = '';
         var def = document.createElement('option');
         def.value = ''; def.textContent = 'Default microphone';
@@ -742,16 +742,17 @@
         });
         var ids = mics.map(function (m) { return m.deviceId; });
         if (keep && ids.indexOf(keep) >= 0) sel.value = keep;
-        else if (!keep) {
+        else {
+          selectedMicId='';
           // First time: prefer a headset/headphone mic automatically.
           var head = mics.filter(function (m) {
-            return /headset|headphone|hands-free/i.test(m.label || '');
+            return /headset|headphone|hands.free|earbuds|airpods|bluetooth/i.test(m.label || '') && !/^(default|communications)$/.test(m.deviceId);
           })[0];
           if (head) {
             sel.value = head.deviceId;
             var curLabel = (micStream && micStream.getAudioTracks()[0] &&
               micStream.getAudioTracks()[0].label) || '';
-            if (selectedMicId !== head.deviceId && !/headset|headphone|hands-free/i.test(curLabel) &&
+            if (selectedMicId !== head.deviceId && !/headset|headphone|hands.free|earbuds|airpods|bluetooth/i.test(curLabel) &&
                 !window._micAutoSwitched) {
               window._micAutoSwitched = true; selectedMicId = head.deviceId;
               stopMicStream(); micWorks = false;
@@ -813,6 +814,8 @@
   var vadParts = [], vadChain = Promise.resolve(), vadBargeAt = 0, vadSegStart = 0;
   var vadEpoch=0, vadCarry=0, vadFreshSpeech=false;
   function stopSpeakingNow() {
+    voiceDeadline=0;
+    if (API && API.cancelTurn) API.cancelTurn(askSeq);
     ++askSeq;
     clearTimeout(speakWatchdog);
     speakToken++; speaking = false; busy = false; streamActive = false;
@@ -821,15 +824,16 @@
     stopElevenAudio(); window.jarvisState.set('listening');
   }
   function vadTranscribe(blob) {
-    if (blob.size < 3000) return Promise.resolve('');
+    if (blob.size < 400) return Promise.resolve('');
     return blobToWavBase64(blob).then(function (b64) {
       if (!API || !API.transcribe) return { ok: false };
       return Promise.race([API.transcribe(b64), new Promise(function (res) {
-        setTimeout(function () { res({ ok: false, text: '' }); }, 12000);
+        setTimeout(function () { res({ ok: false, text: '' }); }, 5200);
       })]);
     }).then(function (r) { return ((r && r.text) || '').trim(); })
       .catch(function () { return ''; });
   }
+  var vadTurn=0,vadThinkAt=0;
   function vadStopSegment(discard, isChunk) {
     clearInterval(vadTimer); vadTimer = null;
     var rec = vadRecorder; vadRecorder = null;
@@ -850,6 +854,7 @@
     });
     if (discard || !heardSpeech) {
       vadParts = [];
+      if(!discard && !micTestMode && autoListenWanted && micWorks && whisperReady){vadStartSegment();return;}
       if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 120);
       return;
     }
@@ -861,26 +866,25 @@
         vadBusy=false;
         if (speaking) { vadParts = []; if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment(); return; } // own echo chunk: throw away
         vadCarry=lastSpeech;
-        vadChain = vadChain.then(function () { return epoch===vadEpoch ? vadTranscribe(blob) : ''; })
-          .then(function (t) { if (epoch===vadEpoch && t) vadParts.push(t); });
+        // Launch each six-second section now. Keep results in speech order.
+        var part=vadTranscribe(blob), parts=vadParts;
+        vadChain=Promise.all([vadChain,part]).then(function(vals){
+          if(epoch===vadEpoch && vals[1]) parts.push(vals[1]);
+        });
         if (autoListenWanted && micWorks && whisperReady && !micTestMode) vadStartSegment();
         return;
       }
       var lastP = newAudio ? vadTranscribe(blob) : Promise.resolve('');
-      Promise.all([vadChain, lastP]).then(function (vals) {
-        if(epoch!==vadEpoch)return;
-        vadBusy = false;
-        var text = vadParts.concat([vals[1]]).join(' ').replace(/\s+/g, ' ').trim();
-        vadParts = []; vadChain = Promise.resolve();
-        if (micTestMode) { micTestHeard(text); return; }
-        if (text) askJarvis(text); // barge-in already stopped old speech
-        if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 150);
-      }).catch(function () {
-        if(epoch!==vadEpoch)return;
-        vadBusy = false; vadParts = [];
-        if (micTestMode) micTestHeard('');
-        else if (autoListenWanted && micWorks && whisperReady) setTimeout(vadStartSegment, 300);
-      });
+      var soFar=vadParts, chain=vadChain, stoppedAt=lastSpeech, test=micTestMode;
+      vadParts=[]; vadChain=Promise.resolve(); vadBusy=false;
+      var utterance=++vadTurn;
+      if (!test && autoListenWanted && micWorks && whisperReady) vadStartSegment();
+      Promise.all([chain,lastP]).then(function(vals){
+        if(epoch!==vadEpoch || utterance!==vadTurn)return;
+        var text=soFar.concat([vals[1]]).join(' ').replace(/\s+/g,' ').trim();
+        if(test){micTestHeard(text);return;}
+        if(text)askJarvis(text,stoppedAt);
+      }).catch(function(){if(test && epoch===vadEpoch)micTestHeard('');});
     }, 20); });
   }
   function vadStartSegment() {
@@ -906,10 +910,14 @@
           else if (now - vadBargeAt > 280) { vadBargeAt = 0; stopSpeakingNow(); }
         } else vadBargeAt = 0;
         if (!speaking && lvl > 0.075) { vadSpeechAt=now; vadFreshSpeech=true; }
+        if(!speaking && busy && lvl>.13 && vadFreshSpeech){
+          if(!vadThinkAt)vadThinkAt=now;
+          else if(now-vadThinkAt>180)stopSpeakingNow();
+        }else vadThinkAt=0;
         var silentFor = vadSpeechAt ? now - vadSpeechAt : 0;
         if (vadSpeechAt && silentFor > 450 && !speaking) vadStopSegment(false, false);
         else if (vadSpeechAt && now - vadSegStart > 6000 && !micTestMode) vadStopSegment(false, true); // chunk while he talks
-        else if (!vadSpeechAt && now - vadStartedAt > 9000) vadStopSegment(true, false);
+        else if (!vadSpeechAt && now - vadStartedAt > 3500 && !vadParts.length) vadStopSegment(false, false);
       }, 80);
     } catch (e) { vadRecorder = null; }
   }
@@ -955,15 +963,13 @@
     'Microsoft David',
     'Microsoft George',
     'Microsoft Ryan',
-    'Google US English',
-    'Microsoft Aria Online (Natural)',
-    'Microsoft Jenny Online (Natural)'
+    'Alex', 'Daniel', 'Oliver'
   ];
-  var DEEP_VOICE_NAMES = /andrew|brian|christopher|eric|guy|roger|steffan|david|george|ryan|male/i;
+  var MALE_VOICE_NAMES = /\b(andrew|brian|christopher|eric|guy|roger|steffan|david|george|ryan|alex|daniel|oliver|male)\b/i;
   function pickVoice() {
     if (!voices.length) return null;
     var i, p;
-    if (voiceCfg.name) {
+    if (voiceCfg.name && MALE_VOICE_NAMES.test(voiceCfg.name)) {
       for (i = 0; i < voices.length; i++) if (voices[i].name === voiceCfg.name) return voices[i];
     }
     // exact-name pass
@@ -978,11 +984,11 @@
     }
     // deepest natural man voice, whatever Windows named it
     for (i = 0; i < voices.length; i++) {
-      if (/natural/i.test(voices[i].name) && DEEP_VOICE_NAMES.test(voices[i].name) &&
+      if (/natural/i.test(voices[i].name) && MALE_VOICE_NAMES.test(voices[i].name) &&
           /^en/i.test(voices[i].lang || 'en')) return voices[i];
     }
     for (i = 0; i < voices.length; i++) {
-      if (DEEP_VOICE_NAMES.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
+      if (MALE_VOICE_NAMES.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
     }
     // any other "Natural" voice beats the robotic defaults
     for (i = 0; i < voices.length; i++) if (/natural/i.test(voices[i].name) && /^en/i.test(voices[i].lang || 'en')) return voices[i];
@@ -990,25 +996,11 @@
     for (i = 0; i < voices.length; i++) if (/^en/i.test(voices[i].lang || '')) return voices[i];
     return voices[0];
   }
-  // First run (no voice chosen yet): actively select the best available
-  // voice and SAVE the choice, instead of leaving the robotic default.
-  var bestVoiceTried = false;
-  function ensureBestVoice() {
-    if (bestVoiceTried || !voices.length || !appState) return;
-    if (voiceCfg.name && !/aria|jenny|zira|emma/i.test(voiceCfg.name)) {
-      bestVoiceTried = true; return;
-    }
-    // v2.6.1: an old auto-picked woman voice (Aria/Jenny/Zira/Emma)
-    // is replaced once by the deepest natural man voice, if one exists.
-    var v = pickVoice();
-    if (!v) return;
-    bestVoiceTried = true;
-    voiceCfg.name = v.name;
-    populateVoiceSelect();
-    if (API) {
-      API.saveVoice(voiceCfg).then(function (s) { if (s) applyState(s); })
-        .catch(function () { /* keep the local choice */ });
-    }
+  // Never persist a transient system fallback over a saved Kokoro voice.
+  function ensureBestVoice(){
+    if(!voices.length||!appState)return;
+    var v=pickVoice();
+    if(v && !voiceCfg.name)voiceCfg.name=v.name;
   }
 
   var simTimer = null;
@@ -1074,25 +1066,40 @@
   function loadKokoro(){
     if(kokoroLoading||kokoroReady) return; kokoroLoading=true;
     try{
-      var code="import {KokoroTTS} from 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';"
+      var code="let KokoroTTS;async function init(){try{({KokoroTTS}=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js'));}catch(_){({KokoroTTS}=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm'));}}"
         +"let tts=null;self.onmessage=async e=>{const d=e.data;"
-        +"try{if(d.type==='load'){tts=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});self.postMessage({type:'ready'});}"
+        +"try{if(d.type==='load'){await init();tts=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});self.postMessage({type:'ready'});}"
         +"else if(d.type==='say'){const a=await tts.generate(d.text,{voice:d.voice||'am_michael',speed:d.speed||1.06});"
         +"const audio=a.audio,rate=a.sampling_rate||24000;self.postMessage({type:'audio',id:d.id,audio:audio,rate:rate},[audio.buffer]);}}"
         +"catch(err){self.postMessage({type:'error',id:d.id,message:String(err&&err.message||err)});}};";
-      kokoroWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});
+      var workerUrl=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+      try { kokoroWorker=new Worker(workerUrl,{type:'module'}); }
+      finally { URL.revokeObjectURL(workerUrl); }
+      var instance=kokoroWorker;
+      function failed(){
+        if(instance!==kokoroWorker)return;
+        kokoroReady=kokoroLoading=kokoroBusy=false; kokoroWorker=null;
+        instance.terminate();
+        Object.keys(kokoroPending).forEach(function(id){var p=kokoroPending[id]; delete kokoroPending[id];p.reject(new Error('Voice unavailable'));});
+        if(kokoroRetries++<2)setTimeout(loadKokoro,15000*kokoroRetries);
+      }
       kokoroWorker.onmessage=function(e){
         var d=e.data||{};
-        if(d.type==='ready'){kokoroReady=true;kokoroTTS=true;['Good morning, sir. How are you doing today?','Good afternoon, sir. How are you doing today?','Good evening, sir. How are you doing today?','I am good, thank you, sir.'].forEach(function(g,i){setTimeout(function(){kokoroSpeak(g).catch(function(){});},i*900);});}
+        if(d.type==='ready'){
+          kokoroReady=kokoroTTS=true; kokoroLoading=false; kokoroRetries=0;
+          // Warm exactly one likely sentence, without playing it or blocking a live request.
+          if(!speaking && !busy)kokoroSpeak('I am here.',3000).catch(function(){});
+        }
         else if(d.type==='audio'&&kokoroPending[d.id]){var p=kokoroPending[d.id];delete kokoroPending[d.id];p.resolve(wavBlobFromFloat(new Float32Array(d.audio),d.rate));}
-        else if(d.type==='error'){if(d.id&&kokoroPending[d.id]){var q=kokoroPending[d.id];delete kokoroPending[d.id];q.reject(new Error(d.message));}else{kokoroLoading=false;}}
+        else if(d.type==='error'){if(d.id && kokoroPending[d.id]){var q=kokoroPending[d.id];delete kokoroPending[d.id];q.reject(new Error(d.message));}else if(!d.id)failed();}
       };
-      kokoroWorker.onerror=function(){kokoroReady=false;kokoroLoading=false;/* Piper fallback */};
+      kokoroWorker.onerror=failed;
       kokoroWorker.postMessage({type:'load'});
     }catch(e){kokoroLoading=false;/* Piper stays */}
   }
   setTimeout(loadKokoro, 800);
-  function kokoroSpeak(clean){
+  var kokoroRetries=0,voiceDeadline=0;
+  function kokoroSpeak(clean,budget){
     var kv=voiceCfg.kokoroVoice||'am_michael'; var ks=Math.min(1.2,Math.max(0.9,voiceCfg.rate||1.06)); var key=kv+'|'+ks+'|'+clean.toLowerCase();
     if(kokoroCache[key]) return Promise.resolve(kokoroCache[key]);
     if(!kokoroWorker||!kokoroReady) return Promise.reject(new Error('not ready'));
@@ -1101,14 +1108,19 @@
     var id=++kokoroSeq;
     return Promise.race([
       new Promise(function(resolve,reject){kokoroPending[id]={resolve:resolve,reject:reject};kokoroWorker.postMessage({type:'say',id:id,text:chunk,voice:kv,speed:ks});}),
-      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},Math.min(4000,900+clean.length*14));})
+      new Promise(function(_,rej){setTimeout(function(){delete kokoroPending[id];rej(new Error('slow'));},Math.max(100,Math.min(budget||1800,1200+clean.length*14)));})
     ]).then(function(b){kokoroBusy=false;if(b&&Object.keys(kokoroCache).length<40)kokoroCache[key]=b;return b;},
       function(e){kokoroBusy=false;throw e;});
   }
   var speakToken = 0;
   var elevenAudio = null;
   function stopElevenAudio() {
-    if (elevenAudio) { try { elevenAudio.pause(); } catch (e) { /* ignore */ } elevenAudio = null; }
+    if (elevenAudio) {
+      try { elevenAudio.onended=elevenAudio.onplay=elevenAudio.onerror=null; elevenAudio.pause();
+        if (elevenAudio.src && elevenAudio.src.indexOf('blob:')===0) URL.revokeObjectURL(elevenAudio.src);
+      } catch (e) {}
+      elevenAudio=null;
+    }
   }
   // v2.15 speak: NEVER silent, NEVER hangs. Kokoro (fast timeout) ->
   // Piper (fast timeout, download never blocks) -> Windows voice ->
@@ -1120,7 +1132,18 @@
     var finish = function () { if (done) done(); };
     var clean = sanitizeForSpeech(text);
     if (!clean) { finish(); return; }
-    tried = tried || {};
+    // Start playback from a short natural clause and queue the rest without truncating it.
+    if(!tried && !forceBuiltin && clean.length>108){
+      var cut=clean.slice(0,106).match(/^(.{18,96}[.!?,;])\s/);
+      var split=cut?cut[1].length:clean.lastIndexOf(' ',100);
+      if(split>0){
+        var tail=clean.slice(split).trim(), after=done;
+        clean=clean.slice(0,split); done=function(){speak(tail,after);};
+      }
+    }
+    tried = tried || {until:voiceDeadline || Date.now()+2300};
+    voiceDeadline=0;
+    var remainingMs=function(){return Math.max(0,tried.until-Date.now());};
     speaking = true; speakStartedAt = Date.now();
     var my = ++speakToken;
     stopElevenAudio();
@@ -1133,7 +1156,7 @@
     }, Math.min(30000, 6000 + clean.length * 90));
     var endOk = function () {
       if (my !== speakToken) return;
-      clearTimeout(speakWatchdog);
+      clearTimeout(speakWatchdog); stopElevenAudio();
       speaking = false; if (!busy) window.jarvisState.set('idle');
       speechFinished(); finish();
     };
@@ -1153,26 +1176,22 @@
       } catch (e) { speak(clean, done, true, tried); }
     };
     // 1) Kokoro natural man voice, only if ready, short timeout.
-    if (!forceBuiltin && !tried.kokoro && kokoroReady && kokoroTTS) {
+    if (!forceBuiltin && !tried.kokoro && kokoroReady && kokoroTTS && remainingMs()>230) {
       tried.kokoro = true;
       window.jarvisState.set('thinking');
-      kokoroSpeak(clean).then(function (blob) {
+      kokoroSpeak(clean,remainingMs()-160).then(function (blob) {
         if (my !== speakToken) return;
         if (blob) playBlob(blob); else speak(clean, done, false, tried);
       }).catch(function () { if (my === speakToken) speak(clean, done, false, tried); });
       return;
     }
-    // 2) Piper / ElevenLabs via main, raced: download or slow = skip.
+    // Offline male backup. Both synthesizers share the first-audio budget.
     var ttsFn = null, ttsMime = 'audio/wav';
-    if (!forceBuiltin && !tried.piper && API && voiceCfg.provider === 'piper' && API.ttsPiper) {
-      ttsFn = API.ttsPiper;
-    } else if (!forceBuiltin && !tried.piper && API && voiceCfg.provider === 'elevenlabs' && API.ttsEleven) {
-      ttsFn = API.ttsEleven; ttsMime = 'audio/mpeg';
-    }
+    if (!forceBuiltin && !tried.piper && API && API.ttsPiper && remainingMs()>180) ttsFn=API.ttsPiper;
     if (ttsFn) {
       tried.piper = true;
       window.jarvisState.set('thinking');
-      var ttsTimeout = clean.length < 60 ? 1100 : 1900;
+      var ttsTimeout=Math.min(remainingMs()-100,clean.length<60?900:1300);
       Promise.race([ttsFn(clean), new Promise(function (res) {
         setTimeout(function () { res(null); }, ttsTimeout);
       })]).then(function (res) {
@@ -1564,16 +1583,8 @@
       }
       API.vision(frameData, scanQuestion, scanUserText)
         .then(function (res) {
-          if (res && res.noKey) {
-            showCards([{
-              head: 'SCAN // SETUP NEEDED',
-              text: 'To scan and identify what the camera sees, add an API key in Settings — pick Gemini, OpenAI or Claude and paste a key. The camera view still works without one.'
-            }]);
-            speak('I cannot scan that right now' + addr() + '. The camera view still works.');
-            return;
-          }
+          if(res && res.unavailable){speak(res.message);return;}
           var text = (res && res.text) || 'I could not make anything out.';
-          showCards([{ head: 'SCAN RESULT', text: text }]);
           speak(text);
         })
         .catch(function (err) {
@@ -1653,7 +1664,7 @@
         head: 'SETUP COMPLETE',
         text: 'Everything is ready on your laptop.\n\n' +
           (wizAnswers.assistantName || 'Jarvis') + ' is set up and ready to go — ' +
-          'add an AI key in Settings whenever you are ready, and just talk or type.'
+          'Just talk or type. I will handle simple commands right here.'
       }], { holdMs: 12000 });
       speak('Setup is complete' + addr() + '. Everything is ready on your laptop. I am ' +
         (wizAnswers.assistantName || 'Jarvis') + ', ready when you are.');
@@ -2256,19 +2267,20 @@
   // ---- v2.5.1 helpers: screen vision, games, shirt, quest ----
   function seeMyScreen(question) {
     if (!API || !API.seeScreen) { speak('Screen vision is not available in this preview.'); return; }
-    showCards([{ head: '👁 LOOKING AT YOUR SCREEN', text: 'One picture only, when you ask. It is not saved.' }], { holdMs: 8000 });
+    dockForExternal();
     showAction('Looking at your screen…');
     window.jarvisState.set('thinking');
+    var turn=askSeq;
     API.seeScreen(question || '').then(function (res) {
+      if(turn!==askSeq)return;
       window.jarvisState.set('idle');
       var m = (res && (res.text || res.message)) || 'I could not make out the screen.';
-      showCards([{ head: 'YOUR SCREEN', text: m }], { holdMs: 30000 });
       speak(m);
       var r = document.getElementById('screenResult');
       if (r) { r.textContent = m; r.className = 'miniResult ' + (res && res.ok ? 'ok' : 'bad'); }
     }).catch(function () {
       window.jarvisState.set('idle');
-      speak('Screen vision failed. Check the brain key in Settings.');
+      speak('Screen reading is unavailable. Try opening a local vision model.');
     });
   }
   // ---- v2.6: Skills catalog + engine, Blender 3D Maker ----
@@ -2301,8 +2313,7 @@
     sk('3D Maker', 'Viewer blueprint', 'Blue hologram look', 'blueprint', 'blueprint hologram wireframe'),
     sk('3D Maker', 'Viewer transparent', 'See-through model', 'transparent', 'transparent see through'),
     // Voice
-    sk('Voice', 'Human voice (free, no key)', 'Jarvis own human voice, 10 man voices, free forever offline', 'Settings → VOICE → Download / Use this voice', 'voice human piper free no key man'),
-    sk('Voice', 'ElevenLabs (extra)', 'Extra voice option if you have your own key', 'Settings → VOICE → Extra option', 'voice elevenlabs key extra'),
+    sk('Voice', '12 male voices', 'Kokoro Michael by default, with a free offline fallback', 'Settings → Voice → Test voice', 'voice male speed'),
     sk('Voice', 'Normal voice', 'Free voice already on this PC, natural voices first', 'Settings → VOICE → Normal voice', 'voice normal windows builtin'),
     sk('Voice', 'Voice preview', 'Pick a voice and Jarvis speaks a sample right away', 'Settings → VOICE → pick a voice', 'voice preview hear sample pick'),
     sk('Voice', 'Voice speed', 'Faster or slower talking, with preview', 'Settings → VOICE → Speed', 'voice speed rate fast slow'),
@@ -2311,24 +2322,13 @@
     sk('Voice', 'Camera picker', 'Choose which camera Jarvis uses', 'Settings → Talk & Look → Camera', 'camera picker choose webcam'),
     sk('Voice', 'Silent alerts', 'Alerts show cards only, no voice, unless you turn Speak alerts on', 'Settings → VOICE → Speak alerts', 'alerts silent speak quiet'),
     // Brain
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'OpenAI brain', 'OpenAI / ChatGPT brain with your key', 'Settings → AI Brain → OpenAI', 'openai chatgpt brain key'),
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'Groq brain', 'Groq fast brain, free models', 'Settings → AI Brain → Groq', 'groq brain free key'),
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'DeepSeek brain', 'DeepSeek AI brain with your key', 'Settings → AI Brain → DeepSeek', 'deepseek brain key'),
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'Together brain', 'Together AI brain, free models', 'Settings → AI Brain → Together', 'together brain free key'),
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'Local brain small', 'Offline brain about 1–2 GB, best for weak PCs', 'Settings → Local Brain → Small → Download', 'local brain offline small download ollama'),
-    sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'Local brain big', 'Offline brain about 9–20 GB for strong PCs', 'Settings → Local Brain → Big → Download', 'local brain big offline download'),
+    sk('Brain','On-device vision','Read the screen with a local vision model','Set up local vision','screen free local'),
     sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'Delete local brain', 'Frees the space again', 'Settings → Local Brain → Delete', 'delete brain space remove model'),
     sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
     sk('Brain', 'View memory', 'See everything Jarvis remembers', 'Settings → Memory → View memory', 'memory view remember facts'),
     sk('Brain','Built-in brain','One free brain for everybody, no key','Just talk','brain free built in'),
-    sk('Brain', 'Daily briefing', 'First open each day: date, weather, one learning note', 'open Jarvis in the morning', 'briefing morning daily learn'),
+    sk('Brain','Learn when asked','Save a short note and undo it','Learn that I like astronomy','learn memory undo'),
     // Connections (each one really connects inside Jarvis)
     sk('Connections', 'Connect Instagram', 'Sign in inside Jarvis, button becomes Disconnect', 'open Instagram', 'instagram connect login'),
     sk('Connections', 'Connect TikTok', 'Sign in inside Jarvis', 'open TikTok', 'tiktok connect login'),
@@ -2400,7 +2400,7 @@
     sk('Computer', 'Close camera', 'Stops the camera', 'close camera', 'camera close stop off'),
     sk('Computer', 'Background mode', 'Hides in tray, keeps listening', 'go to the background', 'background tray hide minimize'),
     sk('Computer', 'Open when PC turns on', 'Jarvis starts with Windows', 'Settings → Background Mode → Open Jarvis when PC turns on', 'startup windows boot open start'),
-    sk('Computer', 'Auto update Jarvis', 'Updates check and download on open, install on reopen', 'close and reopen Jarvis', 'upgrade update new version'),
+    sk('Computer', 'Update Jarvis', 'Big Update button at the top of Settings; Jarvis also checks by himself on open', 'open Settings and tap Update Jarvis', 'upgrade update new version'),
     // Info / Video / Friends
     sk('Info', 'Weather', 'Tampa weather, free, no key needed', 'what is the weather', 'weather rain temperature forecast'),
     sk('Info', 'Time and date', 'Big live clock card', 'what time is it', 'time clock date day'),
@@ -2502,7 +2502,7 @@
         } else if (API.readModel && API.secondModel) {
           API.readModel(res.path).then(function (rm) {
             if (!rm || rm.error) { openViewerWithPath(res.path); return; }
-            API.secondModel({ name: rm.name, base64: rm.base64 }).then(function (sr) {
+            API.secondModel({ name: rm.name, base64: rm.base64, explicit:true }).then(function (sr) {
               if (sr && sr.ok) {
                 showReply(m + ' Showing it on the second screen.', '3D Maker');
                 speak('Your detailed 3D ' + kind + ' is ready on the second screen.');
@@ -2518,9 +2518,7 @@
       }
       // Honest fallback: built-in detailed model, never a fake render.
       var fallback = { car: 'car', robot: 'robot', house: 'house', rocket: 'car', chair: 'heart', table: 'house' }[kind] || 'car';
-      if (!bigScreen && API.secondModel) {
-        API.secondModel({ sample: fallback }).catch(function () {});
-      } else showSampleModel(fallback);
+      showSampleModel(fallback);
       showReply(m + ' Showing the built-in detailed 3D model instead — that one is not from Blender.', '3D Maker');
       speak(m);
     }).catch(function () {
@@ -2603,18 +2601,37 @@
   function shapePoints(kind){
     var pts=[],i,a,x,y;
     function add(x,y,c){pts.push({x:x,y:y,c:c||0});}
-    function line(x1,y1,x2,y2,n,c){for(i=0;i<n;i++){var t=i/(n-1);add(x1+(x2-x1)*t,y1+(y2-y1)*t,c);}}
-    function circ(cx,cy,rx,ry,n,c){for(i=0;i<n;i++){a=i/n*Math.PI*2;add(cx+Math.cos(a)*rx,cy+Math.sin(a)*ry,c);}}
-    function fillCirc(cx,cy,rx,ry,n,c){for(i=0;i<n;i++){a=Math.random()*6.283;var r=Math.sqrt(Math.random());add(cx+Math.cos(a)*rx*r,cy+Math.sin(a)*ry*r,c);}}
+    function line(x1,y1,x2,y2,n,c){for(var k=0;k<n;k++){var t=k/(n-1);add(x1+(x2-x1)*t,y1+(y2-y1)*t,c);}}
+    function circ(cx,cy,rx,ry,n,c){for(var k=0;k<n;k++){var t=k/n*Math.PI*2;add(cx+Math.cos(t)*rx,cy+Math.sin(t)*ry,c);}}
+    function fillCirc(cx,cy,rx,ry,n,c){for(var k=0;k<n;k++){var t=Math.random()*6.283,r=Math.sqrt(Math.random());add(cx+Math.cos(t)*rx*r,cy+Math.sin(t)*ry*r,c);}}
     if(kind==='human'){
-      // detailed particle human: head rings, glowing core, shoulders/torso lines
-      for(var ring=0;ring<14;ring++){var yy=-0.72+ring*0.045,rr=0.20*Math.sin(Math.PI*(ring+1)/15)+0.03;circ(0,yy,rr,rr*0.32,42,ring%3?0:1);}
-      fillCirc(0,-0.43,0.10,0.13,260,2); // orange face/core glow
-      circ(0,-0.43,0.24,0.30,90,0); circ(0,-0.43,0.30,0.36,70,1);
-      line(0,-0.14,0,0.55,80,2);
-      for(i=0;i<16;i++){var t=i/15;var w=0.16+0.55*Math.sin(Math.PI*Math.min(1,t*1.15));line(-w,0.02+t*0.62,w,0.02+t*0.62,54,i%4?0:1);}
-      line(-0.62,0.10,-0.30,0.62,60,0); line(0.62,0.10,0.30,0.62,60,0);
-      fillCirc(0,0.34,0.07,0.09,140,2);
+      // Horizontal rings wrap a head, neck, shoulders and chest.
+      for(var ring=0;ring<32;ring++){
+        var t=ring/31,yy=-.96+.62*t,rr=.245*Math.sin(Math.PI*t)**.52*(t>.68?1-(t-.68)*.85:1);
+        circ(0,yy,rr,.022,33,ring%6?0:1);
+      }
+      [-1,1].forEach(function(side){
+        circ(side*.096,-.68,.049,.014,24,2);
+        line(side*.115,-.43,side*.14,-.24,22,1);
+        line(side*.14,-.24,side*.55,-.12,50,0);
+        line(side*.55,-.12,side*.75,.58,48,1);
+        line(side*.56,.01,side*.46,.61,42,0);
+        line(side*.14,-.2,0,.01,30,2);
+      });
+      line(0,-.68,-.018,-.555,14,1);line(-.018,-.555,.025,-.55,7,1);
+      circ(0,-.48,.065,.011,36,2);
+      for(i=0;i<32;i++){
+        var v=i/31,w=v<.2?.14+2.15*v:.57-.14*(v-.2);
+        circ(0,-.24+v*.92,w,.035+v*.058,54,i%6?0:1);
+      }
+      fillCirc(0,.165,.057,.074,88,2);circ(0,.165,.095,.102,52,1);
+    } else if(kind==='jet'){
+      [-1,1].forEach(function(s){
+        var edge=[[0,-.98],[.09,-.62],[.11,-.18],[.8,.36],[.78,.47],[.12,.27],[.1,.56],[.33,.81],[.32,.88],[.055,.74],[0,.74]];
+        for(var k=1;k<edge.length;k++)line(s*edge[k-1][0],edge[k-1][1],s*edge[k][0],edge[k][1],35,k===4?2:0);
+        for(var j=0;j<8;j++)line(.1*s,-.16+j*.045,.78*s,.4+j*.008,34,1);
+        line(.05*s,.69,.035*s,.98,32,2);
+      });circ(0,-.42,.074,.22,76,2);
     } else if(kind==='gun'){
       line(-0.75,-0.12,0.72,-0.12,130,0);line(-0.75,0.02,0.55,0.02,110,0);line(0.55,0.02,0.72,-0.12,30,1);
       line(-0.35,0.02,-0.22,0.48,60,0);line(-0.05,0.02,-0.16,0.48,60,0);line(-0.22,0.48,-0.16,0.48,20,1);
@@ -2643,15 +2660,15 @@
   }
   function riseShow(kind,label){
     var cv=document.getElementById('riseCanvas'); if(!cv) return;
-    rise.on=true; rise.label=label||kind; rise.t0=performance.now();
-    rise.targets=shapePoints(kind);
-    // start from center point burst
-    rise.pts=rise.targets.map(function(p,i){return {x:-1.25+Math.random()*0.25,y:(Math.random()-0.5)*1.4,tx:p.x,ty:p.y,c:p.c,ph:Math.random()*6.28};}); // blue points pop from left, spin into human
+    closeSettings();
+    rise.on=true; rise.label=label||kind; rise.img=null;rise.kind=kind;rise.t0=performance.now();
+    rise.targets=Array.isArray(kind)?kind:shapePoints(kind);
+    rise.pts=rise.targets.map(function(p,i){return {tx:p.x,ty:p.y,c:p.c,ph:i*2.39996,delay:Math.random()*.26};});
     cv.classList.add('show'); document.body.classList.add('riseOn'); emblemTarget=0;
     if(!rise.raf) riseLoop();
   }
   function riseHide(){
-    rise.on=false; var cv=document.getElementById('riseCanvas');
+    rise.on=false; rise.img=null; var cv=document.getElementById('riseCanvas');
     if(cv)cv.classList.remove('show'); document.body.classList.remove('riseOn'); emblemTarget=1;
     var np=document.getElementById('newsPanels'); if(np)np.classList.remove('show');
   }
@@ -2659,51 +2676,64 @@
     rise.raf=requestAnimationFrame(riseLoop);
     if(!rise.on){cancelAnimationFrame(rise.raf);rise.raf=0;return;}
     var cv=document.getElementById('riseCanvas'),g=cv.getContext('2d');
-    if(cv.width!==innerWidth){cv.width=innerWidth;cv.height=innerHeight;}
+    if(cv.width!==innerWidth||cv.height!==innerHeight){cv.width=innerWidth;cv.height=innerHeight;}
     g.clearRect(0,0,cv.width,cv.height);
     var cx=cv.width/2,cy=cv.height/2,sc=Math.min(cv.width,cv.height)*0.36;
     var now=performance.now(),spin=Math.sin(now*0.0007)*0.35;
-    var pulse=(state==='talking'||state==='listening')?(1+0.05*Math.sin(now*0.012)):1;
-    // hologram rings + blue lines
-    g.strokeStyle='rgba(70,180,255,.35)';g.lineWidth=1;
-    for(var r=0;r<3;r++){g.beginPath();g.ellipse(cx,cy,sc*(1.05+r*0.16),sc*(0.32+r*0.07),spin*0.4,0,6.283);g.stroke();}
+    var speakingNow=state==='talking',elapsed=(now-rise.t0)/1150;
+    var pulse=1+(speakingNow ? .012 : .004)*Math.sin(now*.008);
     var cols=['rgba(90,200,255,','rgba(190,235,255,','rgba(255,150,40,'];
     for(var i=0;i<rise.pts.length;i++){var p=rise.pts[i];
-      p.x+=(p.tx-p.x)*0.055; p.y+=(p.ty-p.y)*0.055;
-      var wob=Math.sin(now*0.002+p.ph)*0.006;
-      var x=cx+(p.x*Math.cos(spin)+wob)*sc*pulse, y=cy+p.y*sc*pulse;
-      g.fillStyle=cols[p.c]+(0.55+0.4*Math.sin(now*0.004+p.ph))+')';
-      g.beginPath();g.arc(x,y,p.c===2?2.2:1.7,0,6.283);g.fill();
-    }
-    if(rise.img&&rise.img.complete&&rise.img.naturalWidth){
-      g.save();g.globalAlpha=0.85;g.shadowColor='rgba(0,160,255,.8)';g.shadowBlur=18;
-      var iw=sc*1.15,ih=iw*rise.img.naturalHeight/rise.img.naturalWidth;
-      g.drawImage(rise.img,cx-iw/2,cy-ih/2,iw,ih);g.restore();
-      g.strokeStyle='rgba(90,200,255,.8)';g.strokeRect(cx-iw/2,cy-ih/2,iw,ih);
+      var t=Math.min(1,Math.max(0,elapsed-p.delay)),ease=1-Math.pow(1-t,3);
+      var swirl=p.ph+8*t,spread=(1-ease)*(.12+.32*t),wob=Math.sin(now*.002+p.ph)*.004;
+      var lip=speakingNow && rise.kind==='human' && Math.abs(p.ty+.48)<.02 && p.c===2;
+      var x=cx+sc*((-cx/sc-.16)*(1-ease)+Math.cos(swirl)*spread+(p.tx*Math.cos(spin)+wob)*ease*pulse);
+      var y=cy+sc*(Math.sin(swirl)*spread+(p.ty+(lip?(p.ty+.48)*1.4*(1+Math.sin(now*.028)):0))*ease*pulse);
+      g.fillStyle=cols[t<.62?0:p.c]+(.64+.34*Math.sin(now*.004+p.ph))+')';
+      g.fillRect(x,y,p.c===2?2.6:1.65,p.c===2?2.6:1.65);
     }
     // no writing on Rise
   }
+  function wikiTopic(q){
+    return /^(?:meta )?quest(?: vr)?$/i.test(q)?'Meta Quest':q.charAt(0).toUpperCase()+q.slice(1);
+  }
   function hologramImage(query){
-    rise.img=null;
-    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(query))
+    var stamp=rise.t0;
+    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(wikiTopic(query)))
       .then(function(r){return r.json();}).then(function(j){
-        var src=j&&j.thumbnail&&j.thumbnail.source; if(!src)return;
-        var im=new Image(); im.crossOrigin='anonymous'; im.src=src; rise.img=im;
+        var src=j&&j.thumbnail&&j.thumbnail.source;if(!src)return;
+        var im=new Image();im.crossOrigin='anonymous';
+        im.onload=function(){
+          if(!rise.on||rise.t0!==stamp)return;
+          try{
+            var c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
+            var scale=68/Math.max(im.naturalWidth,im.naturalHeight);
+            c.width=Math.max(1,Math.round(im.naturalWidth*scale));c.height=Math.max(1,Math.round(im.naturalHeight*scale));
+            ctx.drawImage(im,0,0,c.width,c.height);
+            var data=ctx.getImageData(0,0,c.width,c.height).data,points=[];
+            for(var y=0;y<c.height;y++)for(var x=0;x<c.width;x++){
+              var i=4*(y*c.width+x),l=(data[i]*.3+data[i+1]*.59+data[i+2]*.11);
+              if(data[i+3]>80&&l<246&&(l>40||((x+y)%3===0)))points.push({x:(x-c.width/2)/38,y:(y-c.height/2)/38,c:l>190?1:data[i]>data[i+2]+45?2:0});
+            }
+            if(points.length>50)riseShow(points,query);
+          }catch(e){}
+        };im.src=src;
       }).catch(function(){});
   }
   function showNews(topic){
     var box=document.getElementById('newsPanels'); if(!box)return;
-    enterPanelMode();
+    ++researchId;box.classList.remove('research');var generation=researchId;enterPanelMode();
     box.innerHTML='<div class="newsCard wide"><b>News</b><br>Loading today\'s news…</div>';box.classList.add('show');
     fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=6')
       .then(function(r){return r.json();}).then(function(j){
+        if(generation!==researchId)return;
         var hits=(j&&j.hits)||[]; var shapes=['wide','tall','small','wide','small','tall'];
         box.innerHTML=hits.slice(0,6).map(function(h,i){
           var host=''; try{host=new URL(h.url||'').hostname;}catch(e){}
           var img=host?'<img alt="" src="https://www.google.com/s2/favicons?domain='+host+'&sz=64">':'';
           return '<div class="newsCard '+shapes[i]+'">'+img+'<b>News '+(i+1)+'</b><br>'+String(h.title||'').replace(/</g,'&lt;')+'</div>';
         }).join('')||'<div class="newsCard wide"><b>News</b><br>No news came back. Check internet.</div>';
-      }).catch(function(){box.innerHTML='<div class="newsCard wide"><b>News</b><br>News could not load. Check internet.</div>';});
+      }).catch(function(){if(generation!==researchId)return;box.innerHTML='<div class="newsCard wide"><b>News</b><br>News could not load. Check internet.</div>';});
   }
   var APP_URLS={tiktok:'https://www.tiktok.com',youtube:'https://www.youtube.com',instagram:'https://www.instagram.com',google:'https://www.google.com',gmail:'https://mail.google.com',spotify:'https://open.spotify.com',twitch:'https://www.twitch.tv',discord:'https://discord.com/app',whatsapp:'https://web.whatsapp.com',telegram:'https://web.telegram.org',github:'https://github.com',shopify:'https://admin.shopify.com',facebook:'https://www.facebook.com',x:'https://x.com',twitter:'https://x.com',netflix:'https://www.netflix.com'};
   // ===== v2.17 multi-panel manager: smaller, left-top, white border/grid,
@@ -2713,13 +2743,30 @@
   function panelLayoutSave(){ var o={}; Object.keys(panels).forEach(function(k){var p=panels[k];o[k]={x:p.x,y:p.y,w:p.w,h:p.h};});
     try{localStorage.setItem('jarvisPanelLayout',JSON.stringify(Object.assign(panelLayoutLoad(),o)));}catch(e){}
     if(API&&API.selfChange)API.selfChange({kind:'layout',layout:o}).catch(function(){}); }
-  function panelBackup(){ try{localStorage.setItem('jarvisSelfBackup',JSON.stringify({layout:panelLayoutLoad(),at:Date.now()}));}catch(e){} }
+  function panelBackup(){
+    var layout=panelLayoutLoad();
+    Object.keys(panels).forEach(function(k){var p=panels[k];layout[k]={x:p.x,y:p.y,w:p.w,h:p.h};});
+    try{localStorage.setItem('jarvisSelfBackup',JSON.stringify({layout:layout,at:Date.now()}));}catch(e){}
+  }
   function enterPanelMode(){ closeSettings(); externalDocked=true; panelMode=true; setMini(true,true); }
-  function exitPanelModeIfEmpty(){ if(Object.keys(panels).length)return; panelMode=false; externalDocked=false; setMini(false); }
+  function exitPanelModeIfEmpty(){if(Object.keys(panels).length||document.getElementById('newsPanels').classList.contains('show'))return;panelMode=false; externalDocked=false; setMini(false);}
   function panelSlot(w,h){ var x=18,y=54,keys=Object.keys(panels);
-    for(var i=0;i<keys.length;i++){var p=panels[keys[i]]; if(x+w>innerWidth-140){x=18;y+=p.h+12;} else x+=p.w+12;}
-    if(y+h>innerHeight-90)y=Math.max(54,innerHeight-h-90); return {x:x,y:y}; }
-  function applyPanelGeom(p){ p.el.style.left=p.x+'px';p.el.style.top=p.y+'px';p.el.style.width=p.w+'px';p.el.style.height=p.h+'px'; }
+    var limit=innerWidth-18, floor=innerHeight-18;
+    var rows=[54],cols=[18];
+    keys.forEach(function(k){var p=panels[k];cols.push(p.x+p.w+12);rows.push(p.y+p.h+12);});
+    for(var row of rows.sort(function(a,b){return a-b;}))for(var col of cols.sort(function(a,b){return a-b;})){
+      if(col+w<=limit && row+h<=floor && keys.every(function(k){var p=panels[k];
+        return col+w<=p.x||row+h<=p.y||col>=p.x+p.w||row>=p.y+p.h;
+      }))return {x:col,y:row};
+    }
+    return {x:x+keys.length*28,y:y+keys.length*32};
+  }
+  function applyPanelGeom(p){
+    p.w=Math.max(120,Math.min(p.w,innerWidth-28));p.h=Math.max(96,Math.min(p.h,innerHeight-68));
+    p.x=Math.max(12,Math.min(innerWidth-p.w-12,p.x));p.y=Math.max(42,Math.min(innerHeight-p.h-12,p.y));
+    p.el.style.left=p.x+'px';p.el.style.top=p.y+'px';p.el.style.width=p.w+'px';p.el.style.height=p.h+'px';
+  }
+  window.addEventListener('resize',function(){Object.values(panels).forEach(applyPanelGeom);});
   function focusPanel(key) {
     lastPanelKey=key;
     Object.keys(panels).forEach(function(k){panels[k].el.style.zIndex=k===key?'21':'20';});
@@ -2735,22 +2782,23 @@
     }
     var vertical=shape?shape==='vertical':(key==='tiktok'||key==='instagram');
     var w=vertical?300:420, h=vertical?520:320;
+    if(shape==='square')w=h=320;
     var saved=panelLayoutLoad()[key]; var slot=saved||panelSlot(w,h);
     if(saved){w=saved.w||w;h=saved.h||h;}
     var el=document.createElement('div'); el.className='jarvisPanel'+(vertical?' vertical':' horizontal');
     el.innerHTML='<div class="jarvisPanelHead"><span></span></div>'; // v2.18 NO X: Jarvis closes panels by voice
     el.querySelector('span').textContent=String(name).toUpperCase();
-    var wv=document.createElement('webview'); wv.setAttribute('src',url);
-    wv.setAttribute('partition','persist:jarvis-panel'); wv.setAttribute('allowpopups','');
+    var wv=document.createElement('webview');
+    wv.setAttribute('partition','persist:jarvis-panel'); wv.setAttribute('src',url);
     el.appendChild(wv); document.body.appendChild(el);
     var p={key:key,el:el,wv:wv,x:slot.x,y:slot.y,w:w,h:h}; panels[key]=p; focusPanel(key);
     applyPanelGeom(p);
     el.addEventListener('pointerdown',function(){focusPanel(key);});
     // drag by head with mouse
     var head=el.querySelector('.jarvisPanelHead'),drag=null;
-    head.addEventListener('pointerdown',function(e){drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
+    head.addEventListener('pointerdown',function(e){panelBackup();drag={dx:e.clientX-p.x,dy:e.clientY-p.y};head.setPointerCapture(e.pointerId);});
     head.addEventListener('pointermove',function(e){if(!drag)return;p.x=Math.max(0,Math.min(innerWidth-p.w,e.clientX-drag.dx));p.y=Math.max(0,Math.min(innerHeight-p.h,e.clientY-drag.dy));applyPanelGeom(p);});
-    head.addEventListener('pointerup',function(){if(drag){panelBackup();panelLayoutSave();}drag=null;});
+    head.addEventListener('pointerup',function(){if(drag){panelLayoutSave();}drag=null;});
     return true;
   }
   function openManyPanels(names){ names.forEach(function(n){openInsidePanel(n);}); return names.length; }
@@ -2772,21 +2820,24 @@
     if(dir==='left')p.x=18; else if(dir==='right')p.x=Math.max(18,innerWidth-p.w-18);
     else if(dir==='top')p.y=54; else if(dir==='bottom')p.y=Math.max(54,innerHeight-p.h-90);
     else if(dir==='center'){p.x=(innerWidth-p.w)/2;p.y=(innerHeight-p.h)/2;}
-    applyPanelGeom(p); panelLayoutSave(); lastPanelKey=p.key; return p.key; }
+    applyPanelGeom(p); panelLayoutSave(); focusPanel(p.key); return p.key; }
   function resizePanel(low,bigger){ var p=findPanel(low); if(!p)return false; panelBackup();
     var f=bigger?1.25:0.8; p.w=Math.round(Math.max(220,Math.min(innerWidth-36,p.w*f)));
     p.h=Math.round(Math.max(240,Math.min(innerHeight-110,p.h*f)));
     p.x=Math.min(p.x,innerWidth-p.w-8); p.y=Math.min(p.y,innerHeight-p.h-8);
-    applyPanelGeom(p); panelLayoutSave(); lastPanelKey=p.key; return p.key; }
+    applyPanelGeom(p); panelLayoutSave(); focusPanel(p.key); return p.key; }
   function scrollInsidePanel(dir,low){
     var p=findPanel(low||''); if(!p||!p.wv.executeJavaScript)return false;
-    var js='(function(){var d='+dir+';var h=window.innerHeight||700;'+
-      'try{document.dispatchEvent(new KeyboardEvent("keydown",{key:d>0?"ArrowDown":"ArrowUp",bubbles:true}));}catch(e){}'+
-      'try{window.scrollBy({top:d*h,behavior:"smooth"});}catch(e){window.scrollBy(0,d*h);}'+
-      'var els=document.querySelectorAll("div,main,section");'+
-      'for(var i=0;i<els.length;i++){var el=els[i];'+
-      'if(el.scrollHeight>el.clientHeight+200&&el.clientHeight>300){try{el.scrollBy({top:d*h,behavior:"smooth"});}catch(e){el.scrollTop+=d*h;}break;}}'+
-      'return true;})()';
+    if(p.key==='tiktok' && p.wv.sendInputEvent){
+      try{
+        var arrow=dir>0?'Down':'Up';
+        p.wv.sendInputEvent({type:'keyDown',keyCode:arrow});
+        p.wv.sendInputEvent({type:'keyUp',keyCode:arrow}); return true;
+      }catch(e){}
+    }
+    var js='(function(){var d='+dir+';var els=document.querySelectorAll("main,section,div");'+
+      'for(var i=0;i<Math.min(els.length,200);i++){var el=els[i];if(el.scrollHeight>el.clientHeight+150&&el.clientHeight>280&&/auto|scroll/.test(getComputedStyle(el).overflowY)){el.scrollBy({top:d*el.clientHeight,behavior:"smooth"});return;}}'+
+      'window.scrollBy({top:d*innerHeight,behavior:"smooth"});})()';
     try{p.wv.executeJavaScript(js).catch(function(){});}catch(e){return false;}
     return true;
   }
@@ -2795,53 +2846,86 @@
   // vertical / square, charts + images + text + TikTok/YouTube panels.
   // No X buttons anywhere: say "close everything". Click middle = zoom.
   function escHtml(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  var researchId=0;
   function showResearch(topic){
     enterPanelMode();
-    var box=document.getElementById('newsPanels'); if(!box)return;
-    var bars=[82,64,45,58,30,72].map(function(h){return '<i style="height:'+h+'%"></i>';}).join('');
-    box.innerHTML=
-      '<div class="newsCard chart"><b>CHART // '+escHtml(topic).toUpperCase()+'</b><div class="bars">'+bars+'</div>Tap this chart, or say click the middle one, to zoom.</div>'+
-      '<div class="newsCard square"><b>'+escHtml(topic).toUpperCase()+'</b><br><span id="resWiki">Loading information…</span><img class="bigImg" id="resImg" alt="" style="display:none"></div>'+
-      '<div class="newsCard tall"><b>RESEARCH</b><br>News, videos and TikTok are opening beside this. Say move it left, make it bigger, or close everything.</div>'+
-      '<div class="newsCard small"><b>100+</b><br>sources checked in the panels</div>';
-    box.classList.add('show');
-    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(topic))
+    var id=++researchId, box=document.getElementById('newsPanels'), q=encodeURIComponent(topic);
+    box.innerHTML='<div class="newsCard square"><b>'+escHtml(topic).toUpperCase()+'</b><img class="bigImg" id="resImg" alt="" hidden><div id="resWiki">Loading Wikipedia…</div></div>'+
+      '<div class="newsCard chart"><b>CHART // HACKER NEWS</b><div id="resChart">Fetching matching stories…</div></div>'+
+      '<div class="newsCard wide"><b>RELATED NEWS</b><div id="resNews">Loading headlines…</div></div>';
+    box.classList.add('show','research');
+    function put(key,value){var target=document.getElementById(key);if(id===researchId&&target)target.textContent=value;}
+    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(wikiTopic(topic)))
       .then(function(r){return r.json();}).then(function(j){
-        var w=document.getElementById('resWiki');
-        if(w)w.textContent=(j&&j.extract)?j.extract.slice(0,420):'No summary found. The panels have more.';
+        if(id!==researchId)return;
+        put('resWiki',j.extract?j.extract.slice(0,540):'No Wikipedia summary found.');
         var im=document.getElementById('resImg');
-        if(im&&j&&j.thumbnail&&j.thumbnail.source){im.src=j.thumbnail.source;im.style.display='block';}
-      }).catch(function(){var w=document.getElementById('resWiki');if(w)w.textContent='Information could not load. Check internet.';});
-    openInsidePanel(topic+' videos','https://www.youtube.com/results?search_query='+encodeURIComponent(topic),'horizontal');
-    openInsidePanel('tiktok','https://www.tiktok.com/search?q='+encodeURIComponent(topic),'vertical');
-    showNews(topic);
+        if(im && j.thumbnail && j.thumbnail.source){im.src=j.thumbnail.source;im.alt=topic;im.hidden=false;}
+      }).catch(function(){put('resWiki','Wikipedia is unavailable.');});
+    fetch('https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=30&query='+q)
+      .then(function(r){if(r.ok===false)throw Error();return r.json();}).then(function(j){
+        if(id!==researchId)return;
+        var hits=(j.hits||[]).filter(function(h){return h.title && h.objectID && /^\d+$/.test(h.objectID);});
+        var chart=document.getElementById('resChart'),news=document.getElementById('resNews');
+        if(!hits.length||!chart||!news)throw Error();
+        var recent=hits.slice(0,5),top=Math.max.apply(null,recent.map(function(h){return h.points||0;}).concat(1));
+        chart.innerHTML='<small>Points per story, newest first</small>'+recent.map(function(h,i){
+          var n=Math.max(0,Number(h.points)||0);
+          return '<div class="score"><span>'+(i+1)+'</span><i style="width:'+Math.round(n/top*100)+'%"></i><span>'+n+'</span></div>';
+        }).join('');
+        news.innerHTML=recent.map(function(h,i){return '<button type="button" data-story="'+h.objectID+'">'+(i+1)+'. '+escHtml(h.title)+'</button>';}).join('');
+      }).catch(function(){put('resChart','No verified scores available.');put('resNews','No matching headlines available.');});
+    openInsidePanel('youtube','https://www.youtube.com/results?search_query='+q,'horizontal');
+    openInsidePanel('tiktok','https://www.tiktok.com/search?q='+q,'vertical');
+    // Reserve the top row for the source cards. Keep both media panels usable.
+    var topY=Math.max(208,Math.min(310,innerHeight*.4)), h=innerHeight-topY-22;
+    var yt=panels.youtube,tt=panels.tiktok;
+    Object.assign(tt,{x:18,y:topY,w:Math.min(300,innerWidth*.36,h*.63),h:Math.min(520,h)});
+    Object.assign(yt,{x:tt.w+30,y:topY,w:Math.min(500,innerWidth-tt.w-50),h:Math.min(316,h)});
+    applyPanelGeom(tt);applyPanelGeom(yt);
   }
   function zoomMiddle(){
     var items=[];
-    document.querySelectorAll('.newsCard').forEach(function(c){var r=c.getBoundingClientRect();items.push({el:c,d:Math.abs(r.left+r.width/2-innerWidth/2)+Math.abs(r.top+r.height/2-innerHeight/2),card:true});});
+    document.querySelectorAll('#newsPanels.show .newsCard').forEach(function(c){var r=c.getBoundingClientRect();items.push({el:c,d:Math.abs(r.left+r.width/2-innerWidth/2)+Math.abs(r.top+r.height/2-innerHeight/2),card:true});});
     Object.keys(panels).forEach(function(k){var p=panels[k];items.push({el:p.el,p:p,d:Math.abs(p.x+p.w/2-innerWidth/2)+Math.abs(p.y+p.h/2-innerHeight/2)});});
     if(!items.length)return false;
     items.sort(function(a,b){return a.d-b.d;});
-    var it=items[0];
+    var it=items.find(function(item){return item.card && item.el.classList.contains('chart');})||items[0];
     if(it.card){document.querySelectorAll('.newsCard.zoomed').forEach(function(c){c.classList.remove('zoomed');});it.el.classList.add('zoomed');}
     else{panelBackup();it.p.w=Math.min(innerWidth-120,760);it.p.h=Math.min(innerHeight-140,560);
       it.p.x=(innerWidth-it.p.w)/2;it.p.y=Math.max(40,(innerHeight-it.p.h)/2);
       it.el.classList.add('zoomed');applyPanelGeom(it.p);panelLayoutSave();lastPanelKey=it.p.key;}
     return true;
   }
+  var familyMapTimer=0;
   function trackFamily(who){
+    var token=askSeq;
+    clearInterval(familyMapTimer);
     if(!API||!API.familyList){speak('Family tracking is not ready. Open Settings, Family.');return;}
     API.familyList().then(function(list){
+      if(token!==askSeq)return;
       list=list||[];
       var dev=list.find(function(d){return d.name.toLowerCase()===who;})||
               list.find(function(d){return d.name.toLowerCase().indexOf(who)>=0;});
       if(!dev){speak('I do not have '+who+' saved yet. In Settings, Family, they scan the QR on their phone and tap I agree themselves. Then I can track them.');return;}
       if(dev.lat!=null&&dev.lon!=null){
-        openInsidePanel(dev.name+' map','https://www.google.com/maps?q='+dev.lat+','+dev.lon,'horizontal');
-        var p=findPanel(dev.name.toLowerCase()+' map');
-        if(p){p.w=Math.min(innerWidth-80,900);p.h=Math.min(innerHeight-120,640);p.x=40;p.y=54;applyPanelGeom(p);}
-        speak(dev.name+' is on the big map. '+(dev.moving?'They are moving.':'They look stopped.')+
-          ' Last update '+new Date(dev.lastSeen).toLocaleTimeString()+'.');
+        var mapName=dev.name+' map',key=mapName.toLowerCase().trim().replace(/\s+/g,'-');
+        function urlFor(d){return 'https://www.google.com/maps?q='+d.lat+','+d.lon;}
+        openInsidePanel(mapName,urlFor(dev),'horizontal');
+        var p=panels[key];
+        if(p){p.w=Math.min(innerWidth-80,980);p.h=Math.min(innerHeight-120,690);p.x=40;p.y=54;applyPanelGeom(p);}
+        var recent=dev.fixAt && Date.now()-dev.fixAt<90000;
+        var motion=recent && dev.moving!=null?(dev.moving?'They appear to be moving. ':'They appear stopped. '):'';
+        speak(dev.name+'’s last shared point is on the map. '+motion+(dev.fixAt?'Updated '+new Date(dev.fixAt).toLocaleString()+'.':'The time of that position is unknown.'));
+        familyMapTimer=setInterval(function(){
+          if(!p||panels[key]!==p){clearInterval(familyMapTimer);return;}
+          API.familyList().then(function(rows){
+            if(panels[key]!==p)return;
+            var next=rows.find(function(r){return r.id===dev.id;});
+            if(!next || next.lat==null || next.lon==null){clearInterval(familyMapTimer);closeInsidePanel(key);return;}
+            if(urlFor(next)!==urlFor(dev)){p.wv.setAttribute('src',urlFor(next));dev=next;}
+          }).catch(function(){});
+        },10000);
       } else {
         speak(dev.name+' is saved, but no map spot yet. '+(dev.checkinAt?
           'They checked in at '+new Date(dev.checkinAt).toLocaleTimeString()+'. Their phone browser blocks GPS on the family page, so check-in is what I have.':
@@ -2856,15 +2940,15 @@
     openInsidePanel(topic+' videos','https://www.youtube.com/results?search_query='+encodeURIComponent(topic),'horizontal');
   }
   function clearEverything(){ // close Rise + ALL panels + cards, logo back normal
-    riseHide(); closeInsidePanel(); hideInfo();
+    ++researchId; riseHide(); closeInsidePanel(); hideInfo();
     var nb=document.getElementById('newsPanels');
-    if(nb){nb.innerHTML='';nb.classList.remove('show');}
+    if(nb){nb.innerHTML='';nb.classList.remove('show','research');}
     var hl=document.getElementById('hlBox'); if(hl)hl.style.display='none';
     panelMode=false; externalDocked=false; setMini(false);
     emblemTarget=1; window.jarvisState.set('idle');
   }
   function highlightObject(name){
-    if(!API||!API.vision){speak('Vision needs my brain key in Settings first.');return;}
+    if(!API||!API.vision){speak('Local vision is unavailable.');return;}
     enterCameraMode('Find the '+name+'. Reply ONLY JSON {"found":true,"x":0.1,"y":0.1,"w":0.2,"h":0.2,"label":"'+name+'"} with x,y,w,h as fractions of the image. If not visible reply {"found":false}.','highlight '+name);
     // enterCameraMode auto-scans with scanQuestion; intercept result via poll of cards is messy,
     // so do our own capture after camera opens:
@@ -2875,7 +2959,7 @@
         var frame=captureFrame(); if(!frame){speak('Camera gave no picture yet. Say highlight again.');return;}
         API.vision(frame,'Find the '+name+'. Reply ONLY JSON {"found":true,"x":0.1,"y":0.1,"w":0.2,"h":0.2} fractions of image. If not visible {"found":false}.','highlight '+name)
         .then(function(res){
-          if(res&&res.noKey){speak('I need a brain key in Settings to highlight things. Camera view still works.');return;}
+          if(res&&res.unavailable){speak(res.message);return;}
           var t=(res&&res.text)||''; var m=t.match(/\{[\s\S]*\}/); var box=null;
           try{box=m?JSON.parse(m[0]):null;}catch(e){}
           if(box&&box.found){
@@ -2886,14 +2970,86 @@
             setTimeout(function(){el.style.display='none';},12000);
             speak('There. I highlighted the '+name+'.');
           } else speak('I cannot see a '+name+' right now. Move it in front of the camera.');
-        }).catch(function(){speak('Highlight failed. Check internet and brain key.');});
+        }).catch(function(){speak('I could not identify that object.');});
       },900);
     },300);
   }
   function riseCommand(text){
-    var t=String(text||'').trim(); var low=t.toLowerCase();
-    if (/\b(open|close|move|make|scroll)\b/.test(low))
+    var t=String(text||'').trim(); var low=t.toLowerCase().replace(/\s+/g,' ').replace(/^launch /,'open ');
+    if (/\b(open|close|move|make|scroll|swipe|show|put)\b/.test(low))
       low=low.replace(/\btik\s+tok\b/g,'tiktok').replace(/\byou\s+tube\b/g,'youtube');
+    low=low.replace(/[.!?]+$/,'').replace(/^(?:please |can you |could you )(?=(?:open|show|put|close|scroll|move|make|research|rise|press|play|start|launch|scan)\b)/,'');
+    if(/^(?:tik ?tok|you ?tube)(?: app| on (?:the |my )?screen)?$/.test(low))
+      low='open '+low.replace(/^tik tok/,'tiktok').replace(/^you tube/,'youtube');
+    if(/^(?:war thunder|gta ?(?:5|v|five)) (?:test (?:a )?jet|test flight|single player)$/.test(low)) low='start '+low;
+    var turn=askSeq;
+    if(/^stop (?:talking|speaking|listening to yourself)$/.test(low)){stopSpeakingNow();return true;}
+    function report(result){if(turn===askSeq)speak(result && (result.message||result.result)||'No confirmation came back.');}
+    function failure(){report({message:'That did not finish.'});}
+    if(/^(?:close|hide|exit) (?:the )?settings$/.test(low)){closeSettings();speak('Closed.');return true;}
+    // Route the named display before matching open-app or generic screen commands.
+    var display=/\b(?:second|other|small|2nd) (?:display|monitor|screen)\b|\b(?:display|monitor|screen) (?:two|2)\b/;
+    var second=display.test(low);
+    var rest=low.replace(/(?:\b(?:on|to|onto|from) )?(?:(?:my|the) )?(?:(?:second|other|small|2nd) (?:display|monitor|screen)|(?:display|monitor|screen) (?:two|2))\b/,' ').replace(/[\s,]+/g,' ').trim();
+    var replace=rest.match(/^(?:replace|swap|change) (?:the |my )?(?:3d )?(?:jet|fighter|car|robot|house|model|plane|it|that) (?:with|to|for) (?:a |the |an )?(.+)$/);
+    var act=rest.match(/^(zoom in|zoom out|stop spinning|start spinning|spin again)(?: .*)?$/);
+    if(second || replace || act && (typeof secondActive!=='undefined'&&secondActive)){
+      var payload=null;
+      var subject=replace?replace[1]:rest.replace(/^(?:please )?(?:put|show|display|send|open|load|make|launch)(?: me)? (?:a |an |the )?/,'');
+      var model=subject.match(/\b(jet|airplane|fighter|plane|car|robot|heart|house)\b/);
+      if( /^(?:close|hide|turn off|clear)$/.test(rest) && second && API && API.closeSecond){
+        secondActive=false; API.closeSecond().then(report).catch(failure);return true;
+      }
+      if(second && /^(?:open|show|turn on|start)$/.test(rest) && API && API.openSecond){
+        API.openSecond().then(function(r){secondActive=!!(r&&r.ok);report(r);}).catch(failure);return true;
+      }
+      if(act)payload={action:{'zoom in':'zoomIn','zoom out':'zoomOut','stop spinning':'stopSpin','start spinning':'startSpin','spin again':'startSpin'}[act[1]]};
+      else if(model && (replace || /^(put|show|display|send|open|make|load|launch)\b/.test(rest)))payload={sample:/plane|fighter/.test(model[1])?'jet':model[1]};
+      else if(second && /^(?:put|open|show|launch|display)\b/.test(rest) && !/\.(obj|glb|stl|gltf)$/.test(rest)){
+        var webApp=subject.replace(/^(?:the |my )/,'').replace(/ app$/,'');
+        if(!Object.prototype.hasOwnProperty.call(APP_URLS,webApp)){speak('That app is unavailable on the second display. Try YouTube or TikTok.');return true;}
+        payload={app:webApp,url:APP_URLS[webApp]};
+      }
+      if(payload && API && API.secondModel){
+        payload.explicit=second;
+        API.secondModel(payload).then(function(r){if(r&&r.confirmed)secondActive=true;report(r);}).catch(failure);
+        return true;
+      }
+      if(second)return false;
+    }
+    if(/^(?:open |show )?(?:the )?family (?:qr|qr code)$/.test(low)){
+      openSettings();refreshFamily();
+      var qr=document.getElementById('familyQr');if(qr){var section=qr.closest('details');if(section)section.open=true;qr.scrollIntoView({block:'center'});}
+      return true;
+    }
+    if(/^(?:close|hide) (it|that|this|the panel|panel)$/.test(low) && !rise.on && lastPanelKey){
+      closeInsidePanel(lastPanelKey);speak('Closed.');return true;
+    }
+    if(/^(?:close|hide) (it|that|this|rise|the hologram)$/.test(low) && rise.on){
+      riseHide();if(!Object.keys(panels).length)setMini(false);speak('Closed.');return true;
+    }
+    var shape=low.match(/^(?:make|set|change) (.+?)(?: to)? (?:a )?(square|horizontal|vertical|tall|wide)(?: panel)?$/);
+    if(shape){
+      var sized=findPanel(shape[1]);if(!sized){speak('Open a panel first.');return true;}
+      panelBackup();
+      var sizes=shape[2]==='square'?[320,320]:/vertical|tall/.test(shape[2])?[300,520]:[460,300];
+      sized.w=sizes[0];sized.h=sizes[1];applyPanelGeom(sized);focusPanel(sized.key);panelLayoutSave();
+      speak('Resized.');return true;
+    }
+    if(/^(?:press|hit|type) /.test(low)&&API&&API.keyboard){
+      dockForExternal();API.keyboard(t.replace(/[.!?]$/,'')).then(report).catch(failure);return true;
+    }
+    var mouse=low.match(/^move (?:the )?(?:mouse|cursor)(?: to)? (\d{1,5})[, x]+(\d{1,5})$/);
+    if(mouse&&API&&API.mouseMove){dockForExternal();API.mouseMove(+mouse[1],+mouse[2]).then(report).catch(failure);return true;}
+    if(low==='install ollama' && API && API.ollamaInstall){API.ollamaInstall().then(report).catch(failure);return true;}
+    if(/^(?:setup|set up|install|download) (?:the )?(?:local |free )?vision(?: model)?$/.test(low)){
+      if(API && API.ollamaPull)API.ollamaPull('qwen2.5vl:3b').then(report).catch(failure);
+      return true;
+    }
+    if(/^((?:make|grow|increase|upgrade) (?:my |your |the )?brain(?: bigger| larger)?|bigger brain|download (?:the )?(?:free |local )?brain)$/.test(low)){
+      if(API&&API.ollamaPull)API.ollamaPull(/bigger|larger|grow|increase|upgrade/.test(low)?'llama3.1:8b':'qwen2.5:1.5b').then(report).catch(failure);
+      return true;
+    }
     // Close only the named app. Preserve the existing "close everything" command.
     var closeApp = low.match(/^(?:please )?(?:close|hide|remove) (?:the )?(.+?)(?: (?:panel|app))?[.?!]*$/);
     if (closeApp) {
@@ -2912,13 +3068,18 @@
       clearEverything(); speak('Closed.'); return true;
     }
     // ===== v2.17 owner self-change + multi-panel (Jarvis does it himself) =====
-    if(/\b(undo|put it back|change it back)\b/.test(low)){
-      var bk=null; try{bk=JSON.parse(localStorage.getItem('jarvisSelfBackup')||'null');}catch(e){}
-      if(bk&&bk.layout){try{localStorage.setItem('jarvisPanelLayout',JSON.stringify(bk.layout));}catch(e){}
-        Object.keys(panels).forEach(function(k){var g=bk.layout[k];if(g){Object.assign(panels[k],g);applyPanelGeom(panels[k]);}});
-        if(API&&API.selfChange)API.selfChange({kind:'undo'}).catch(function(){});
-        speak('Undone. Back how it was.');}
-      else speak('Nothing to undo yet.');
+    if(/^(?:undo|undo (?:that|last change)|put it back|change it back)$/.test(low)){
+      if(!API||!API.selfChange){speak('Undo is unavailable.');return true;}
+      API.selfChange({kind:'undo'}).then(function(r){
+        if(r && r.ok && r.kind==='layout'){
+          var bk=JSON.parse(localStorage.getItem('jarvisSelfBackup')||'null');
+          if(bk&&bk.layout){
+            localStorage.setItem('jarvisPanelLayout',JSON.stringify(bk.layout));
+            Object.keys(panels).forEach(function(k){if(bk.layout[k]){Object.assign(panels[k],bk.layout[k]);applyPanelGeom(panels[k]);}});
+          }
+        }
+        if(r&&r.state)applyState(r.state);report(r);
+      }).catch(failure);
       return true;
     }
     var mv=low.match(/\bmove\b[^.]*\b(left|right|top|bottom|center|middle)\b/);
@@ -2928,25 +3089,20 @@
       var rk=resizePanel(low,/bigger|larger/.test(low));
       speak(rk?('Done. '+rk+' is '+(/bigger|larger/.test(low)?'bigger':'smaller')+'.'):'Open a panel first, then say make it smaller.'); return true; }
     var col=low.match(/\bchange (?:your |the )?(?:color|colour) to (rose|pink|red|blue|white|green|purple|orange)\b/);
-    if(col){ panelBackup(); var emb={pink:'rose',red:'rose'}[col[1]]||col[1];
-      if(API&&API.saveTheme)API.saveTheme({emblem:emb,background:'grid'}).then(applyState).catch(function(){});
-      if(API&&API.selfChange)API.selfChange({kind:'theme',emblem:emb}).catch(function(){});
-      speak('Done. My color is '+col[1]+' now. The grid squares stay white. Say undo to go back.'); return true; }
+    if(col){var emb={pink:'rose',red:'rose'}[col[1]]||col[1];
+      if(API&&API.selfChange)API.selfChange({kind:'theme',emblem:emb}).then(function(r){if(r.state)applyState(r.state);report(r);}).catch(failure);
+      return true; }
     if(/\b(change yourself|fix yourself|change your (settings|layout|code))\b/.test(low)){
       // Known changes above already applied instantly. Save the owner's
       // request in Jarvis himself (backup kept); risky delete/buy/send ask.
-      panelBackup();
-      if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).then(function(r){
-        speak((r&&r.message)||'Saved in me. I will do the safe parts myself and ask before delete, buy, or send.');
-      }).catch(function(){speak('Saved. Tell me the exact change, like move it left, make it smaller, or change your color to blue, and I do it now.');});
-      else speak('Tell me the exact change, like move it left or make it smaller, and I do it now.');
+      if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).then(report).catch(failure);
       return true;
     }
 
     // ===== v2.18 research / family / learn / games / school / devices =====
     if(/\b(click|zoom|open|make big)\b[^.]*\b(middle|center|that one|chart)\b/.test(low)){
       speak(zoomMiddle()?'Zoomed. Say close everything to clear it.':'Nothing to zoom yet. Say research Meta Quest first.'); return true; }
-    var ringM=low.match(/\bring\b[^.]*\b(mom|dad|mother|father|brother|sister|my phone|the phone)\b/);
+    var ringM=low.replace(/\b(?:my |the )?lost phone\b/,'my phone').match(/\bring\b[^.]*\b(mom|dad|mother|father|brother|sister|my phone|the phone)\b/);
     if(ringM){ var rwho=ringM[1]==='mother'?'mom':ringM[1]==='father'?'dad':ringM[1];
       if(API&&API.familyRing)API.familyRing(rwho==='my phone'||rwho==='the phone'?'':rwho)
         .then(function(r){speak((r&&r.message)||'Ringing now.');}).catch(function(){speak('Ring did not start.');});
@@ -2959,60 +3115,71 @@
       openInsidePanel('map','https://www.google.com/maps?q='+encodeURIComponent(place),'horizontal');
       var mp=findPanel('map'); if(mp){mp.w=Math.min(innerWidth-80,900);mp.h=Math.min(innerHeight-120,640);mp.x=40;mp.y=54;applyPanelGeom(mp);}
       speak('Here is '+place+' on the big map, sir. Say close everything to clear it.'); return true; }
-    var track=low.match(/\b(?:track|find|where is|locate)\b[^.]*\b(mom|dad|mother|father|brother|sister)\b/);
+    var track=low.match(/\b(?:track|find|where is|locate|show|map)\b[^.]*\b(mom|dad|mother|father|brother|sister)\b/);
     if(track){ trackFamily(track[1]==='mother'?'mom':track[1]==='father'?'dad':track[1]); return true; }
-    if(/\b(learn|study)\b[^.]*\b(today|new|every day|daily)\b/.test(low)||/\blearn new stuff\b/.test(low)){
-      speak('Learning now. I will save what I find in my own memory.');
+    var note=t.match(/^(?:learn that|learn this|remember(?: that)?)\s+(.+)$/i);
+    if(note&&API&&API.selfChange){API.selfChange({kind:'learn',text:note[1]}).then(report).catch(failure);return true;}
+    // Old jarvisLearnDaily flags are deliberately ignored. Only an explicit request learns.
+    if(/^(?:learn|study)(?: new stuff| something new)?(?: today| daily| every day)?$/.test(low)){
       fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=3').then(function(r){return r.json();})
-      .then(function(j){var hits=((j&&j.hits)||[]).map(function(h){return h.title;}).filter(Boolean);
-        var note='Learned '+new Date().toDateString()+': '+hits.join(' | ');
-        if(API&&API.selfChange)API.selfChange({kind:'learn',text:note}).catch(function(){});
-        if(API&&API.addFact)API.addFact(note).catch(function(){});
-        try{localStorage.setItem('jarvisLearnDay',new Date().toDateString());localStorage.setItem('jarvisLearnDaily','1');}catch(e){}
-        speak(hits.length?('I learned today: '+hits[0]+'. Saved in me, with a backup. Say undo to forget the change.'):'I could not learn today. Check internet.');
-      }).catch(function(){speak('Learning failed. Check internet.');});
-      return true; }
-    if(/\b(make|grow|bigger)\b[^.]*\bbrain\b|\bbrain (bigger|larger)\b/.test(low)){
-      speak('I can grow my brain, but bigger is slower on this PC. Starting the bigger free brain download in the background. Your voice and speed stay first.');
-      if(API&&API.ollamaPull)API.ollamaPull('llama3.1:8b').then(function(r){
-        speak((r&&r.message)||'Bigger brain ready.');}).catch(function(){speak('Bigger brain download did not finish. I keep the fast brain.');});
-      if(API&&API.selfChange)API.selfChange({kind:'request',text:t}).catch(function(){});
-      return true; }
-    if(/\b(?:upgrade yourself|update yourself)\b/.test(low)){
-      panelBackup();
-      if(API&&API.selfChange)API.selfChange({kind:'upgrade'}).then(function(r){speak((r&&r.message)||'I checked myself.');})
-        .catch(function(){speak('I checked. Updates install when you close and reopen me.');});
-      else speak('Updates install when you close and reopen me.');
-      return true; }
-    var game=low.match(/\b(open|play|start|test|level up|grind)\b[^.]*\b(gta ?5|grand theft auto|war thunder|fortnite|roblox|minecraft)\b/);
-    if(game){
-      var gname=/war thunder/.test(low)?'War Thunder':/gta|grand theft/.test(low)?'Grand Theft Auto V':game[2];
-      var wantsPlay=/\b(play|test|level|grind|jet)\b/.test(low);
-      speak('Opening '+gname+' now.'+(wantsPlay?' Then I look at the screen and help step by step. Online level grinding can get your account banned, so I will not cheat online. Test flight and single player, yes.':''));
-      var openP=(API&&API.openGame)?API.openGame(gname):Promise.resolve({message:'Games are not ready.'});
-      openP.then(function(r){
-        if(r&&r.ok===false){speak(r.message);return;}
-        if(wantsPlay&&API&&API.computerTask){
-          setTimeout(function(){API.computerTask('In '+gname+', '+( /jet|test/.test(low)?'open test flight / test drive and fly the jet slowly':'play single player / practice mode only, never online cheating')+'. Use mouse and keyboard, one safe step at a time, stop and ask before buying, deleting, or online matches.')
-            .then(function(rr){speak((rr&&rr.message)||'Done.');}).catch(function(){speak('Game control stopped. I opened the game; playing needs my vision brain.');});
-          },6000);
+        .then(function(j){
+          var hit=(j.hits||[]).find(function(h){return h.title;});
+          if(!hit||turn!==askSeq)return;
+          return API.selfChange({kind:'learn',text:'Hacker News headline, '+new Date().toDateString()+': '+hit.title})
+            .then(function(r){if(r.ok)r.message='I saved this headline. '+hit.title; report(r);});
+        }).catch(failure);return true;
+    }
+    if(/^(?:upgrade yourself|update yourself|check for updates)$/.test(low)){
+      if(API&&API.selfChange)API.selfChange({kind:'upgrade'}).then(report).catch(failure);
+      return true;
+    }
+    if(/\b(online|multiplayer|ranked|grind|cheat|aimbot|auto aim)\b/.test(low)&&/\b(play|level|grind|fight|win|automate|cheat|aimbot)\b/.test(low)){
+      speak('Automating online matches can get the account banned. I can help with settings or single-player practice.');return true;
+    }
+    var game=low.match(/^(?:open|play|start|launch|test|fly|practice|run)\b[^.]*\b(gta ?(?:5|v|five)|grand theft auto(?: v| five)?|war thunder|fortnite|roblox|minecraft)\b/);
+    if(game && !/\bsettings\b/.test(low)){
+      var gname=/war thunder/.test(low)?'War Thunder':/gta|grand theft/.test(low)?'Grand Theft Auto V':game[1];
+      var practice=/\b(test|practice|single player|jet|flight)\b/.test(low);
+      dockForExternal();
+      if(API&&API.openGame)API.openGame(gname).then(function(r){
+        if(turn!==askSeq)return;
+        if(!r||!r.ok){report(r);return;}
+        speak('Launch requested for '+gname+'.');
+        if(practice && API.computerTask){
+          // Look at the menu only on an explicit request for practice. A slow launcher
+          // or an online match is never evidence that the requested menu is ready.
+          setTimeout(function(){
+            if(turn!==askSeq)return;
+            var mode=gname==='War Thunder'?'Test Flight for the selected jet':'Story Mode or offline practice';
+            API.computerTask('In '+gname+' only, open '+mode+'. Use only a verified game menu. Stop if the launcher or a match is visible.').then(report).catch(failure);
+          },3200);
         }
-      }).catch(function(){speak('I could not open '+gname+'. Say what games do I have.');});
-      return true; }
-    if(/\b(canvas|homework|school work|essay|powerpoint|word document)\b/.test(low)&&/\b(open|help|do|write|make|start)\b/.test(low)){
-      if(/\bcanvas\b/.test(low)&&!/\b(essay|powerpoint|word)\b/.test(low)){
-        openInsidePanel('canvas','https://clever.com','horizontal');
-        speak('School is open. Sign in yourself — I never see or save your password. Then tell me the homework and I help you step by step. I will not submit graded work for you.');
-        return true; }
-      speak('Working on your school help. I open it and draft with you. You check it and submit it yourself.');
-      if(API&&API.computerTask)API.computerTask('School help only, owner gave permission: '+t+'. Open Word or PowerPoint as needed, draft the essay/slides, explain simply, do NOT submit graded work, do NOT type any password.')
-        .then(function(r){speak((r&&r.message)||'Draft ready for you to check.');})
-        .catch(function(){speak('School help needs my vision brain key. I can still open Canvas for you.');});
-      return true; }
+      }).catch(failure);
+      return true;
+    }
+    if(/^(?:help with |start |open )?(?:test (?:a |the )?jet|test flight|single player|practice flight|game settings)(?: mode)?$/.test(low)||
+       /^(?:open|adjust|change|set up|fix) .*(?:gta|war thunder|game).*settings/.test(low)){
+      dockForExternal();
+      if(API&&API.computerTask)API.computerTask('Only in a clearly visible game menu, help with '+low+'. Stop before going online.').then(report).catch(failure);
+      return true;
+    }
+    if(/\b(submit|hand in|turn in)\b/.test(low)&&/\b(work|assignment|essay|homework|test|exam|canvas|school|quiz)\b/.test(low)){
+      speak('I can review the work with you. You submit it yourself.');return true;
+    }
+    if(/^(?:open|launch|start|sign in to) (?:my )?(canvas|clever|school portal)\b/.test(low)){
+      var canvas=/canvas/.test(low);
+      openInsidePanel(canvas?'canvas':'clever',canvas?'https://canvas.instructure.com/login/canvas':'https://clever.com/login','horizontal');
+      speak('Sign in yourself. I never see or save your password. I can help you study, and I will not submit graded work for you.');return true;
+    }
+    if(/^(?:open|launch|start) (?:microsoft )?(word|power ?point)\b/.test(low)){
+      if(API&&API.openApp)API.openApp(/word/.test(low)?'Word':'PowerPoint').then(report).catch(failure);
+      return true;
+    }
+    if(/\b(homework|school work|essay|power ?point|word document)\b/.test(low))return false;
     if(/\b(find|detect|scan|connect)\b[^.]*\b(all )?(my )?(devices|house|home|everything)\b/.test(low)){
       speak('Scanning your house devices now: monitors, Wi-Fi, headset, LED.');
       var parts=[];
-      var done=function(){speak(parts.join(' ')||'Scan finished.');};
+      var done=function(){if(turn===askSeq)speak(parts.join(' ')||'Scan finished.');};
       var jobs=[];
       if(API&&API.getDisplays)jobs.push(API.getDisplays(false).then(function(r){parts.push('You have '+(((r&&r.displays)||[]).length)+' screen(s).');}).catch(function(){}));
       if(API&&API.scanWifi)jobs.push(API.scanWifi().then(function(r){
@@ -3023,54 +3190,52 @@
         if(devs.some(function(d){return d.isPS4;}))parts.push('PS4 found.');
         if(devs.some(function(d){return d.isFireStick;}))parts.push('Fire Stick found.');
       }).catch(function(){parts.push('Wi-Fi scan did not answer.');}));
-      parts.push('Headset mic: I pick it by myself when you talk. LED: say turn LED on and I send it through Flipper.');
+      if(API&&API.flipperStatus)jobs.push(API.flipperStatus().then(function(r){if(r.connected)parts.push('Flipper connected.');}).catch(function(){}));
+      if(typeof micStream!=='undefined'&&micStream && micStream.getAudioTracks()[0])parts.push('Mic: '+micStream.getAudioTracks()[0].label+'.');
       Promise.all(jobs).then(done);
       return true; }
-    var research=low.match(/\b(?:research|tell me about|what is|what's|show me everything about)\s+(.+?)[.!?]?$/);
+    var research=low.match(/^(?:research|look up|show me everything about|show research (?:on|about))\s+(.+?)[.!?]?$/);
     if(research&&!/^(?:up|today|the date|today's date|my (?:screen|monitor)s?)$/i.test(research[1]) &&
        !/\b(time|weather|news today|your name)\b/.test(research[1])){
       var rtopic=research[1].replace(/\b(please|for me)\b/g,'').trim();
       showResearch(rtopic);
-      speak('Researching '+rtopic+'. Charts, pictures, news, videos and TikTok on your screen. Click the middle one to zoom. Say close everything to clear.');
+      speak('Looking up '+rtopic+'.');
       return true; }
     // Open MULTIPLE apps at the same time: "open TikTok, Instagram and YouTube"
-    if(/\bopen\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real|roku|fire tv|fire ?stick)\b/.test(low)){
+    if(/^open\b/.test(low)&&!/\b(app|windows|laptop|computer|pc|real|roku|fire tv|fire ?stick)\b/.test(low)){
       var known=['tiktok','instagram','youtube','spotify','twitch','discord','whatsapp','telegram','github','shopify','facebook','netflix','gmail','google'];
       var found=known.filter(function(k){return new RegExp('\\b'+k+'\\b').test(low);});
       if(found.length>=2){ openManyPanels(found);
         speak('Opening '+found.join(', ')+' on your screen at the same time. Say move, smaller, or close everything.'); return true; }
       if(found.length===1&&found[0]!=='netflix'){ // open <app> = panel on screen; 'open <app> app/windows' = real app
-        openInsidePanel(found[0]); speak(found[0]+' on your screen, left side. Say scroll down, move right, or make it smaller.'); return true; }
+        openInsidePanel(found[0]); speak('Opening '+found[0]+'.');return true; }
     }
-    var topic=low.match(/\b(?:news|what happened|update|updates) (?:about|on|for|at) (.+?)[.!?]?$/)||low.match(/\bwhat(?:'s| is) happening (?:at|with) (.+?)[.!?]?$/);
+    var topic=low.match(/^(?:(?:show me |open |get )?(?:news|headlines) (?:about|on|for|at|from)|what happened at) (.+?)[.!?]?$/);
     if(topic&&!/today/.test(topic[1])){ showResearch(topic[1].trim());
-      speak('Here is '+topic[1].trim()+' from everywhere. News, information, and videos.'); return true; }
+      speak('Looking up '+topic[1].trim()+'.');return true; }
     // TikTok ON SCREEN: vertical rectangle inside Jarvis + voice scroll.
-    if(/\b(scroll|swipe)\s+(down|up)\b/.test(low)||/\b(next|previous|prev|last)\s+video\b/.test(low)){
+    if(/^(?:scroll|swipe) (?:\w+ )?(?:down|up)\b/.test(low)||/^(?:next|previous|prev|last) video\b/.test(low)){
       var dir=/\b(up|previous|prev|last)\b/.test(low)?-1:1;
       if(Object.keys(panels).length){
-        scrollInsidePanel(dir,low); speak(dir>0?'Next video.':'Back up.'); return true;
+        speak(scrollInsidePanel(dir,low)?(dir>0?'Next.':'Back.'):'That panel is still loading.');return true;
       }
       if(/tiktok/.test(low)){ openInsidePanel('tiktok');
         speak('TikTok on your screen. Say scroll down for the next video.');
         setTimeout(function(){scrollInsidePanel(dir);},3500); return true; }
       return false;
     }
-    if(/\bopen\b[^.]*\btiktok\b/.test(low)&&!/\b(roku|fire tv|fire ?stick)\b/.test(low)){
+    if(/^open\b[^.]*\btiktok\b/.test(low)&&!/\b(roku|fire tv|fire ?stick)\b/.test(low)){
       if(/\b(app|windows|laptop|computer|pc|real)\b/.test(low)){
         // Real TikTok app on Windows (not the inside panel).
-        if(API&&API.openApp)API.openApp('TikTok').then(function(r){
-          var m=(r&&r.result)||'Opening the TikTok app.';
-          speak(/could not/i.test(m)?'I could not find the TikTok app on Windows. Say open TikTok on the screen and I will put it here.':m);
-        }).catch(function(){speak('I could not open the TikTok app. Say open TikTok on the screen.');});
-        else speak('Opening TikTok.'); return true;
+        if(API&&API.openApp){dockForExternal();API.openApp('TikTok').then(report).catch(failure);}
+        else speak('I cannot open the Windows app here.');return true;
       }
       openInsidePanel('tiktok');
       speak('TikTok on your screen. Say scroll down or scroll up.');
       return true;
     }
     // v2.10: rise anywhere in sentence, then Roku home if asked
-    if(/\brise\b/.test(low)&&!/show me|give me/.test(low)){
+    if(/^(?:jarvis )?(?:rise|wake up)(?: (?:and |then )?(?:go home|close|turn off|home).*| please)?$/.test(low)){
       riseShow('human','Jarvis');
       var wantsTv=/\b(close|turn off|home)\b[^.]*\b(tv|roku)\b|\b(tv|roku)\b[^.]*\b(close|home)\b/.test(low);
       speak(wantsTv?'Rising. Then Roku home.':'I am here. What do you need?');
@@ -3088,28 +3253,23 @@
       clearEverything();
       speak('Back to normal.'); return true;
     }
-    if(/\b(connect|find|open|control)\b[^.]*\b(playstation ?4|ps4)\b/.test(low)||/\bps4\b[^.]*\bconnect\b/.test(low)){
+    if(/\b(connect|find|scan|open|control)\b[^.]*\b(playstation ?4|ps ?4)\b/.test(low)||/\bps ?4\b[^.]*\bconnect\b/.test(low)){
       speak('Scanning your Wi-Fi for the PlayStation 4.');
       if(API&&API.connectDevice)API.connectDevice({kind:'ps4'}).then(function(r){speak((r&&r.message)||'I could not find the PS4.');}).catch(function(){speak('PS4 scan failed.');});
       return true;
     }
-    if(/\b(fire ?stick|fire tv)\b/.test(low)){
-      var fa=/netflix/.test(low)?'netflix':/\bhome\b/.test(low)?'home':'connect';
+    if(/\b(fire ?stick|fire tv)\b/.test(low)&&/\b(home|close|connect|open|find|scan|netflix)\b/.test(low)){
+      var fa=/netflix/.test(low)?'netflix':/\b(home|close)\b/.test(low)?'home':'connect';
       speak(fa==='netflix'?'Opening Netflix on the Fire Stick.':fa==='home'?'Fire Stick home.':'Scanning for your Fire Stick.');
       if(API&&API.connectDevice)API.connectDevice({kind:'firestick',action:fa}).then(function(r){speak((r&&r.message)||'Fire Stick did not answer.');}).catch(function(){speak('Fire Stick scan failed.');});
       return true;
     }
-    if(/\b(open|play)\b[^.]*\bnetflix\b/.test(low)&&!/inside|jarvis/.test(low)&&API&&API.rokuControl){
+    if(/^(open|play)\b[^.]*\bnetflix\b/.test(low)&&!/inside|jarvis/.test(low)&&API&&API.rokuControl){
       API.rokuControl({app:'netflix'}).then(function(r){speak(r&&r.ok?'Netflix is opening on the Roku TV.':((r&&r.result)||'Roku did not answer. Say scan my Wi-Fi.'));}).catch(function(){speak('Roku did not answer.');});
       return true;
     }
-    if(/\b(zoom in|zoom out|stop spinning|start spinning|spin again)\b/.test(low)&&API&&API.secondModel){
-      var za=/zoom in/.test(low)?'zoomIn':/zoom out/.test(low)?'zoomOut':/stop/.test(low)?'stopSpin':'startSpin';
-      API.secondModel({action:za}).then(function(r){speak((r&&r.message)||'Done.');}).catch(function(){speak('Second screen did not answer.');});
-      return true;
-    }
     if(/\b(news|headlines)\b/.test(low)&&/\b(what|show|today|give|tell|open)\b/.test(low)){
-      showNews(); showTopicPanels('today news'); speak('Here is today\'s news, from everywhere.'); return true;
+      showNews(); speak('Here are the latest Hacker News headlines.');return true;
     }
     var hl=low.match(/\bhighlight (?:the )?(.+?)[.!?]?$/);
     if(hl){highlightObject(hl[1].trim());return true;}
@@ -3123,7 +3283,7 @@
       clearEverything();
       speak('Workspace cleared.'); return true;
     }
-    if(/\b(how much|storage|hard drive|disk space|space left)\b/.test(low)&&API&&API.systemStats){
+    if(/\b(storage|hard drive|disk space|space left)\b/.test(low)&&API&&API.systemStats){
       API.systemStats().then(function(st){
         var m=(st&&st.diskFreeGb!=null)?('You have '+st.diskFreeGb+' gigabytes free of '+st.diskTotalGb+'.'):'I could not read the disk.';
         showCards([{head:'STORAGE',big:(st&&st.diskFreeGb!=null?st.diskFreeGb+' GB free':'—'),text:m}]); speak(m);
@@ -3134,14 +3294,17 @@
     var pic=low.match(/\b(?:picture|photo|image) of (?:a |an |the )?(.+?)[.!?]?$/)||low.match(/\bshow me (?:a |an |the )?(cat|iron ?man|parrot|dog|spider[- ]?man)[.!?]?$/);
     if(pic){ var thing2=pic[1].trim(); riseShow('orb',thing2); hologramImage(thing2==='ironman'?'Iron Man':thing2);
       speak('Here is the '+thing2+'.'); return true; }
-    var show=low.match(/^(?:show|give|make|rise|display)(?: me)? (?:a |an |the )?(.+?)[.!?]?$/);
-    if(show&&!/\b(time|date|weather|settings|skills|games|monitors|screen)\b/.test(show[1])){
-      var thing=show[1].replace(/\b(3d|hologram|please)\b/g,'').trim();
-      var kind=/gun|pistol|rifle/.test(thing)?'gun':/car/.test(thing)?'car':/mask|spider/.test(thing)?'mask':
-        /heart/.test(thing)?'heart':/rocket/.test(thing)?'rocket':/phone/.test(thing)?'phone':
-        /human|person|man|robot/.test(thing)?'human':'orb';
+    var show=low.match(/^(?:show|make|rise|display|form|become|turn into|change into)(?: me)? (?:a |an |the )?(.+?)[.!?]?$/);
+    if(!show && typeof rise!=='undefined'&&rise.on)show=low.match(/^(?:a |an |the )?(car|rocket|jet|plane|heart|phone|mask|human|robot|gun)$/);
+    if(!show && typeof rise!=='undefined' && rise.on) show=low.match(/^(?:an? |the )([a-z][a-z -]{1,40})$/);
+    if(show&&!/\b(time|date|weather|settings|skills|games|monitors?|screens?|display|model file|video|blender|computer|camera|devices|homework|my|how|essay)\b/.test(show[1])){
+      var thing=show[1].replace(/\b(3d|hologram|please|out of particles)\b/g,'').trim();
+      var kind=/\b(gun|pistol|rifle)\b/.test(thing)?'gun':/\bcar\b/.test(thing)?'car':/mask/.test(thing)?'mask':
+        /heart/.test(thing)?'heart':/rocket/.test(thing)?'rocket':/phone/.test(thing)?'phone':/jet|plane/.test(thing)?'jet':
+        /\b(human|person|man|robot)\b/.test(thing)?'human':'orb';
+      if(kind==='orb' && !/^(?:rise|form|become|turn into|change into|display|show me (?:a |an |the ))/.test(low) && !rise.on)return false;
       riseShow(kind,thing); if(kind==='orb')hologramImage(thing);
-      speak('Here is the '+thing+'.'); return true;
+      speak(kind==='orb'?'Looking for a picture of '+thing+'.':'Here is the '+thing+'.');return true;
     }
     if(/\b(close|hide) (?:the )?(panel|app panel|inside app)\b/.test(low)){
       var cp=findPanel(low); closeInsidePanel(cp?cp.key:null); speak('Closed.'); return true;
@@ -3149,6 +3312,8 @@
     return false;
   }
   document.addEventListener('click',function(e){ // click a research card = zoom it big
+    var story=e.target && e.target.getAttribute && e.target.getAttribute('data-story');
+    if(story && /^\d+$/.test(story)){openInsidePanel('story','https://news.ycombinator.com/item?id='+story,'square');return;}
     var card=e.target&&e.target.closest?e.target.closest('.newsCard'):null;
     if(card){var was=card.classList.contains('zoomed');
       document.querySelectorAll('.newsCard.zoomed').forEach(function(c){c.classList.remove('zoomed');});
@@ -3156,7 +3321,7 @@
   });
   // devicechange: headphone mic plugged/unplugged -> re-pick + reconnect
   if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
-    var _devT=null; navigator.mediaDevices.addEventListener('devicechange',function(){ window._micAutoSwitched=false; clearTimeout(_devT); _devT=setTimeout(function(){
+    var _devT=null; navigator.mediaDevices.addEventListener('devicechange',function(){ window._micAutoSwitched=false; selectedMicId=''; clearTimeout(_devT); _devT=setTimeout(function(){
       refreshMicList(false).then(function(){
         stopMicStream(); micWorks=false;
         if(autoListenWanted)setTimeout(startAutoListen,600);
@@ -3196,24 +3361,25 @@
     if (rest) { streamQueue.push(rest); streamSpeakNext(); }
   }
 
-  var greetedOnce=false, helloAgainCount=0; // v2.20: full greeting ONCE per session, never a loop
+  var greetedOnce=false, helloAgainCount=0, localContext=[],secondActive=false;
+  var socialCount=0;
   function localGreeting(text) { // instant, no brain, no network; exact small talk only
     var t = text.toLowerCase().replace(/[!?.\s]+$/, '').replace(/,\s*jarvis$/, ' jarvis');
     if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
       if (!greetedOnce) { greetedOnce=true;
         var h=new Date().getHours(); var part=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
         return part+', sir. How are you doing today?'; }
-      var again=['Hello, sir. I am here.','Hey, sir. What would you like to do?','I am listening, sir.','Hello again, sir.'];
+      var again=['I am here.','What’s on your mind?','Go ahead.','I’m with you.'];
       return again[(helloAgainCount++)%again.length];
     }
     if (/^(hello |hi |hey )?(how are you( doing)?( today)?|how is it going|whats up|what's up)$/.test(t)) {
-      greetedOnce=true; return 'I am good, thank you, sir. How about you?'; }
+      greetedOnce=true;return ['I’m doing well, thanks. How about you?','Pretty good.','Doing well, thanks for asking.'][socialCount++%3]; }
     if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
     if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
     if (/^(can you hear me|do you hear me|are you there|you there)( jarvis)?$/.test(t))
       return 'Yes, I hear you. I am here.';
     if (/^(i am|i'm|im) (good|fine|okay|ok|great)( thank you| thanks)?$/.test(t)) {
-      greetedOnce=true; return 'Good, I am glad to hear that, sir.';
+      greetedOnce=true; return ['I’m glad to hear that.','That’s good to hear.','Nice.'][socialCount++%3];
     }
     if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)||/\bbad day\b/.test(t))
       return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
@@ -3221,22 +3387,42 @@
     if(topic) return 'Of course, sir. Let us talk about '+topic[1]+'. Tell me what you are thinking.';
     if(/^(we are not here to talk about that|not that|another thing|something else)/.test(t))
       return 'Of course, sir. We can talk about something else. What is on your mind?';
-    if (/^(yes|yeah|yep|okay|ok|sure)$/.test(t)) return 'Good. Tell me more, sir.';
-    if (/^(no|nope|not really)$/.test(t)) return 'Okay, sir. What would you like instead?';
     return '';
   }
-  var askSeq=0;
-  function askJarvis(rawText) {
+  try{greetedOnce=window.sessionStorage.getItem('jarvisGreeted')==='1';}catch(e){}
+  function markGreeted(){
+    if(!greetedOnce || !greetingSaved){
+      try{window.sessionStorage.setItem('jarvisGreeted','1');}catch(e){}
+      greetingSaved=true;greetedOnce=true;
+    }
+  }
+  var greetingSaved=false,askSeq=0;
+  function askJarvis(rawText, speechEndedAt) {
     var text = String(rawText || '').trim();
     if (!text) return;
     if (busy || speaking || streamActive || streamSpeaking) stopSpeakingNow();
+    else if(API && API.cancelTurn)API.cancelTurn(askSeq);
     var myAsk=++askSeq;
+    if(!Number.isFinite(speechEndedAt))speechEndedAt=0;
+    voiceDeadline=(speechEndedAt || Date.now())+4700;
+    if (/^(?:stop|stop talking|quiet|cancel|never mind)[.!?]*$/i.test(text)) {
+      if(API && API.cancelTurn)API.cancelTurn(myAsk);
+      window.jarvisState.set('idle'); return;
+    }
     // Don't strip the name from a standalone "Hello, Jarvis".
     var leadGreet = text.match(/^(?:(?:hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)(?:[,\s]+jarvis)?|jarvis)[,!.?\s]+(.+)$/i);
     if (leadGreet && !/^(?:jarvis)?[!?,.\s]*$/i.test(leadGreet[1])) text = leadGreet[1].trim();
-    if (riseCommand(text)) { busy = false; greetedOnce = true; return; }
-    var greet = localGreeting(text);
-    if (greet) { speak(greet); return; }
+    text=text.replace(/^(?:please |could you |can you )(?=(?:open|close|press|move|scan|connect|start|play|show|launch)\b)/i,'');
+    if(riseCommand(text)){busy=false;markGreeted();return;}
+    var greet=localGreeting(text);
+    markGreeted();
+    if(greet){
+      if(!/^(?:hello|hi|hey|yo|good morning|good afternoon|good evening)\b/i.test(text)){
+        localContext.push({role:'user',text:text},{role:'assistant',text:greet});
+        localContext=localContext.slice(-6);
+      }
+      speak(greet);return;
+    }
     hideInfo(); // a new question dismisses the previous panel
 
     // "remember X" — saved locally, no AI needed
@@ -3335,7 +3521,7 @@
     var blenderMatch = text.match(/\b(?:make|create|build|give me)\b[^.]*\b(?:detailed\s+)?(?:3d\s+)?(car|robot|house|rocket|chair|table)\b/i);
     if (blenderMatch && /\b(blender|detailed|3d)\b/i.test(text) &&
         !/^\s*(show|open|see)\b/i.test(text)) {
-      makeBlender3d(blenderMatch[1].toLowerCase(), /\b(big|main) screen\b/i.test(text));
+      makeBlender3d(blenderMatch[1].toLowerCase(), !/\b(second|other|small) (screen|monitor)\b/i.test(text));
       return;
     }
     if (/\bopen blender\b/i.test(text)) {
@@ -3363,12 +3549,12 @@
       var task = agentMatch[1] ? ('Set up ' + agentMatch[1] + ' settings ' + (agentMatch[3]||'')) :
                  agentMatch[2] ? ('Fix ' + agentMatch[2] + ' settings ' + (agentMatch[3]||'')) : (agentMatch[3]||text);
       dockForExternal(); speak('Working on it. I will look at your screen and do it step by step.');
-      API.computerTask(task).then(function(r){ speak((r&&(r.message||r.result))||'Done.'); })
+      API.computerTask(task).then(function(r){ if(myAsk===askSeq)speak((r&&(r.message||r.result))||'Done.'); })
         .catch(function(){ speak('Computer task failed.'); });
       return;
     }
     // v2.14 mouse left/right click control (fast, honest anti-cheat)
-    var clickMatch = text.match(/\b(left|right)[- ]?click\b(?:\s+(?:at|on))?\s*(\d{2,5})?\s*[,x ]?\s*(\d{2,5})?/i);
+    var clickMatch = text.match(/^(left|right)[- ]?click(?:\s+(?:at|on))?(?:\s+(\d{1,5})[,x ]+(\d{1,5}))?[.!?]?$/i);
     if (clickMatch && API && API.mouseClick) {
       dockForExternal();
       API.mouseClick(Number(clickMatch[2]||0), Number(clickMatch[3]||0), clickMatch[1].toLowerCase())
@@ -3396,7 +3582,7 @@
     // "brighter/dimmer" (only when LED/light is mentioned, or bare
     // brighter/dimmer which almost always means the light).
     var ledAction = null;
-    if (/\b(led|light)\b/i.test(text)) {
+    if (/^(?:turn|set|switch|make|change|led|lights?)\b/i.test(text) && /\b(led|lights?)\b/i.test(text)) {
       if (/\b(off|turn off|shut off)\b/i.test(text)) ledAction = 'off';
       else if (/\b(on|turn on)\b/i.test(text)) ledAction = 'on';
       else if (/\bred\b/i.test(text)) ledAction = 'red';
@@ -3417,11 +3603,6 @@
         }).catch(function () { speak('The LED signal could not be sent' + addr() + '.'); });
       } else speak('LED control is not available in this preview' + addr() + '.');
       return;
-    }
-    // auto-save a stated name
-    var nameMatch = text.match(/\b(?:my name is|call me)\s+([A-Za-z][A-Za-z ]{0,40})/i);
-    if (nameMatch && API) {
-      API.addFact('His name is ' + nameMatch[1].trim() + '.');
     }
 
     var local = offlineReply(text);
@@ -3542,27 +3723,6 @@
       } else speak('Second screen is not available in this preview.');
       return;
     }
-    // v2.12 second monitor control: replace X with Y, put anything there
-    var repMatch = text.match(/\b(?:replace|change|swap)\b[^.]*?\b(?:with|to|for)\s+(?:a\s+|an\s+|the\s+)?([a-z ]+?)[.!?]?$/i);
-    var putMatch = text.match(/\b(?:put|show|display|send)\s+(?:a\s+|an\s+|the\s+)?(.+?)\s+(?:on|to)\s+(?:the\s+)?(?:second|small|other)\s+(?:screen|monitor)[.!?]?$/i);
-    var secondThing = repMatch ? repMatch[1].trim() : (putMatch ? putMatch[1].trim() : '');
-    if (secondThing && API && API.secondModel) {
-      var kind2 = /jet|plane|airplane|fighter/.test(secondThing) ? 'jet'
-        : /car/.test(secondThing) ? 'car' : /robot/.test(secondThing) ? 'robot'
-        : /heart/.test(secondThing) ? 'heart' : /house/.test(secondThing) ? 'house' : '';
-      var pl2 = kind2 ? { sample: kind2 } : { text: secondThing, title: 'Jarvis' };
-      API.secondModel(pl2).then(function(res){
-        speak((res&&res.ok) ? ('Done. '+secondThing+' is on the second screen.') : ((res&&res.message)||'Second screen did not answer.'));
-      }).catch(function(){ speak('The second screen did not answer.'); });
-      return;
-    }
-    var openSecondApp = text.match(/\bopen\s+(.+?)\s+on\s+(?:the\s+)?(?:second|small|other)\s+(?:screen|monitor)[.!?]?$/i);
-    if (openSecondApp && API && API.openSecond) {
-      API.openSecond().then(function(){ if(API.openTarget) return API.openTarget(openSecondApp[1].trim()); })
-        .then(function(r){ speak((r&&r.result)||('Opening '+openSecondApp[1]+'.')); })
-        .catch(function(){ speak('I could not open that.'); });
-      return;
-    }
     // 3D routing: second screen vs big screen, samples, files
     var secondScreen = /\b(second|small|other) (screen|monitor)\b/i.test(text);
     var bigScreen = /\b(big|main) screen\b/i.test(text);
@@ -3578,7 +3738,7 @@
       if (API && API.secondModel) {
         var payload = sampleMatch ? { sample: sampleMatch[1].toLowerCase() } : { sample: 'robot' };
         var sendSecond = function (pl) {
-          API.secondModel(pl).then(function (res) {
+          pl.explicit=true;API.secondModel(pl).then(function (res) {
             var m = (res && res.message) || 'Done.';
             showReply(m, 'Second screen'); speak(m);
           }).catch(function () { speak('The second screen did not answer.'); });
@@ -3738,8 +3898,13 @@
     streamActive = true; streamSpoken = ''; streamQueue = [];
     window.jarvisState.set('thinking');
     showAction('Thinking…');
-    Promise.race([API.chat(text, myAsk), new Promise(function (res) {
-      setTimeout(function () { res({ text: 'Sorry, sir, I missed that. Can you say it again?' }); }, 5000);
+    var recent=localContext; localContext=[];
+    Promise.race([API.chat(text, myAsk, recent), new Promise(function (res) {
+      setTimeout(function(){
+        if(myAsk!==askSeq||!streamActive)return;
+        if(API.cancelTurn)API.cancelTurn(myAsk);
+        res({unavailable:true,text:'I could not get a reply in time.'});
+      },Math.max(400,Math.min(3000,voiceDeadline-Date.now()-700)));
     })]).then(function (res) {
       if (myAsk !== askSeq) return; // interrupted: old reply never speaks
       busy = false; streamActive = false;
@@ -3754,12 +3919,7 @@
         return;
       }
       if (!speaking) window.jarvisState.set('idle');
-      if (res && res.noKey) {
-        var msg = 'My free brain is resting for a minute. Ask me again soon — no key needed.';
-        showReply(msg, 'Brain');
-        speak(msg);
-        return;
-      }
+      if(res && res.unavailable && streamSpoken){streamFinish(streamSpoken);return;}
       var reply = (res && res.text) || 'I am here' + addr() + '.';
       // if he asked the time, the answer goes in the clock panel
       if (/\b(time|clock)\b/i.test(text)) showClock();
@@ -3769,9 +3929,7 @@
       if (myAsk !== askSeq) return;
       busy = false; streamActive = false;
       window.jarvisState.set('idle');
-      var msg = 'My brain is resting for a minute. Ask me again soon — no key needed.';
-      showReply(msg, 'Connection');
-      speak('I could not reach the AI' + addr() + '. Please check my connection in Settings.');
+      speak('I could not reach the free chat service right now.');
     });
   }
 
@@ -3808,6 +3966,7 @@
   }
   function stopAutoListen() {
     listeningUi = false;
+    if(!micTestMode)stopMicStream();
     vadStopSegment(true);
     try { if (recog && recogRunning) recog.stop(); } catch (e) { /* ignore */ }
     recogRunning = false;
@@ -4074,37 +4233,6 @@
   }
 
   // ------------------------------------------------------- settings ----
-  var currentProvider = 'free';
-  var PROVIDER_LABELS = {
-    free: 'Free brain (no key) — built in', gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude (Anthropic)',
-    groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek',
-    mistral: 'Mistral', together: 'Together',
-    local: 'Local brain (offline, free, no key)'
-  };
-  var PROVIDER_NOTES = {
-    free: 'Built-in free brain. No key, no payment. Limit: about 100 replies a day with a wait between replies — small talk is instant and a small local brain (Local Brain below) is fastest for talking a lot.',
-    gemini: 'Google Gemini — free tier available.',
-    openai: 'OpenAI (ChatGPT models) — pay as you go.',
-    anthropic: 'Anthropic Claude — pay as you go.',
-    groq: 'Groq — free tier, very fast.',
-    openrouter: 'OpenRouter — one key for many models; some models are free.',
-    deepseek: 'DeepSeek — very cheap. Chat only: it cannot look at camera pictures.',
-    mistral: 'Mistral — free experiment tier.',
-    together: 'Together — free models available.',
-    local: 'Offline brain on this PC. Download a size in Settings, Local Brain. No key, no internet.'
-  };
-  var provSelect = document.getElementById('provSelect');
-  var provNote = document.getElementById('provNote');
-  Object.keys(PROVIDER_LABELS).forEach(function (id) {
-    var opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = PROVIDER_LABELS[id];
-    if (provSelect) provSelect.appendChild(opt);
-  });
-
-  var keyInput = document.getElementById('keyInput');
-  var keyLabel = document.getElementById('keyLabel');
-  var testResult = document.getElementById('testResult');
   var voiceSelect = document.getElementById('voiceSelect');
   var rateRange = document.getElementById('rateRange');
   var pitchRange = document.getElementById('pitchRange');
@@ -4144,16 +4272,14 @@
   function applyState(s) {
     if (!s) return;
     appState = s;
-    currentProvider = s.provider || 'free';
     voiceCfg = {
       name: (s.voice && s.voice.name) || '',
       rate: (s.voice && s.voice.rate) || 1.06,
-      pitch: (s.voice && s.voice.pitch == null ? 0.95 : s.voice.pitch),
+      pitch: (!s.voice || s.voice.pitch == null ? 0.95 : s.voice.pitch),
       provider: (s.voice && s.voice.provider) || 'piper',
       kokoroVoice: (s.voice && s.voice.kokoroVoice) || 'am_michael',
       piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
       piperDeclined: !!(s.voice && s.voice.piperDeclined),
-      elevenVoiceId: (s.voice && s.voice.elevenVoiceId) || 'pNInz6obpgDQGcFmaJgB'
     };
     // 10 man voices: fill the picker once from main's catalog,
     // mark downloaded ones, show honest status.
@@ -4169,25 +4295,25 @@
       });
       pSel.value = want;
       var pRes = document.getElementById('piperResult');
-      if (pRes && !pRes.dataset.busy) {
+      if (pRes && !pRes.dataset.busy && !pRes.dataset.hold) {
         pRes.textContent = s.piper.message;
         pRes.className = 'miniResult ' + (s.piper.installed ? 'ok' : '');
       }
     }
     var kSel = document.getElementById('kokoroVoiceSelect');
     if (kSel) kSel.value = voiceCfg.kokoroVoice;
+    var updVer = document.getElementById('updateVersion');
+    if (updVer && s.version) updVer.textContent = 'You have Jarvis v' + s.version;
     var spSel = document.getElementById('voiceSpeedSelect');
-    if (spSel) spSel.value = voiceCfg.rate<1.02?'0.98':(voiceCfg.rate>1.10?'1.15':'1.06');
+    if(spSel){
+      var rateString=String(voiceCfg.rate);
+      if(spSel.options && !Array.from(spSel.options).some(function(o){return o.value===rateString;})){
+        var extra=document.createElement('option');extra.value=rateString;extra.textContent=rateString+'×';spSel.appendChild(extra);
+      }
+      spSel.value=rateString;
+    }
     var vpSel = document.getElementById('voiceProviderSelect');
     if (vpSel) vpSel.value = voiceCfg.provider;
-    var evSel = document.getElementById('elevenVoiceSelect');
-    if (evSel) evSel.value = voiceCfg.elevenVoiceId;
-    var eBlock = document.getElementById('elevenBlock');
-    if (eBlock) eBlock.hidden = false; // ElevenLabs = extra option, collapsed
-    var eKey = document.getElementById('elevenKeyInput');
-    if (eKey) eKey.placeholder = s.hasElevenKey
-      ? 'Voice key saved on this PC ✓ — paste a new one to replace it'
-      : 'Paste your ElevenLabs API key here';
     var callUserEl = document.getElementById('callUsernameInput');
     if (callUserEl && document.activeElement !== callUserEl) callUserEl.value = s.callUsername || '';
     speakAlerts = s.speakAlerts === true;
@@ -4236,7 +4362,7 @@
     }
     if (notFocused(folderInput)) folderInput.value = s.projectFolder || '';
     // v2.4: auto-listen + Friends Talk + daily briefing (once)
-    if (typeof s.micId === 'string' && s.micId) selectedMicId = s.micId;
+    // Keep the automatically selected live mic across unrelated Settings saves.
     if (s.whisper) whisperReady = !!s.whisper.installed;
     if (!window._autoSetupPoll) {
       window._autoSetupPoll = setInterval(function(){
@@ -4274,8 +4400,9 @@
   }
 
   function openSettings() {
-    if (miniMode) return; // logo bottom-right mode: Settings never opens/blocks
+    if(miniMode){externalDocked=false;setMini(false);}
     settingsEl.classList.add('open');
+    if (typeof refreshUpdateStatus === 'function') refreshUpdateStatus();
     if (typeof refreshDisplaysInfo === 'function') refreshDisplaysInfo();
     if (typeof refreshBrains === 'function') refreshBrains();
   }
@@ -4310,9 +4437,9 @@
   function drawFamily(info){
     var cv=document.getElementById('familyQr'); if(!cv||!info)return;
     var g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,230,230);
-    var qr=info.qr||[]; if(qr.length){var cell=230/(qr.length+8);g.fillStyle='#000';
-      qr.forEach(function(row,y){row.split('').forEach(function(ch,x){if(ch==='1')g.fillRect((x+4)*cell,(y+4)*cell,cell+0.5,cell+0.5);});});}
-    var u=document.getElementById('familyUrl'); if(u)u.textContent='Scan with Mom or Dad phone (same Wi-Fi): '+info.url;
+    var qr=info.qr||[];if(qr.length){var cell=Math.floor(230/(qr.length+8)),pad=Math.floor((230-cell*qr.length)/2);g.fillStyle='#000';
+      qr.forEach(function(row,y){row.split('').forEach(function(ch,x){if(ch==='1')g.fillRect(pad+x*cell,pad+y*cell,cell,cell);});});}
+    var u=document.getElementById('familyUrl');if(u)u.textContent=info.message||'Scan on the same home Wi-Fi. '+info.url;
     var list=document.getElementById('familyList');
     if(list){var devs=info.devices||[];
       list.innerHTML=devs.length?devs.map(function(d){
@@ -4699,31 +4826,60 @@
   });
 
 
+  var previewToken = 0;
   function previewVoice() {
-    if (!kokoroReady) { loadKokoro(); var r=document.getElementById('piperResult');
-      if (r) r.textContent='Best man voice is loading in background — backup voice speaks now, tap Test voice again in a minute for the best voice.'; }
-    speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice. Relaxing and normal.');
+    // Test the voice he picked, with the BEST man voice. Before, the
+    // backup voice spoke while Kokoro loaded, so every choice sounded
+    // bad. Now: wait for Kokoro (plain status), give it a longer
+    // budget, and only the latest pick speaks if he browses choices.
+    var my = ++previewToken;
+    var r = document.getElementById('piperResult');
+    var say = function () {
+      if (my !== previewToken) return;
+      if (r) { r.dataset.hold = '1';
+        r.textContent = 'This is the voice you picked. It stays saved across updates.';
+        r.className = 'miniResult ok';
+        setTimeout(function () { delete r.dataset.hold; }, 12000); }
+      voiceDeadline = Date.now() + 7000;
+      speak('Hello, I am ' + (assistantName || 'Jarvis') + '. This is my voice. Relaxing and normal.');
+    };
+    if (kokoroReady) { say(); return; }
+    loadKokoro();
+    if (r) { r.dataset.hold = '1';
+      r.textContent = 'Loading the best man voice… one moment, then he speaks.';
+      r.className = 'miniResult'; }
+    var waited = 0;
+    var iv = setInterval(function () {
+      waited += 400;
+      if (my !== previewToken) { clearInterval(iv); return; }
+      if (kokoroReady) { clearInterval(iv); say(); }
+      else if (waited >= 15000) {
+        clearInterval(iv);
+        say();
+        if (r) r.textContent = 'Best voice is still loading. Backup voice speaks now — tap Test voice again in a minute.';
+      }
+    }, 400);
   }
   function collectVoiceFromUi() {
     var vp = document.getElementById('voiceProviderSelect');
-    var ev = document.getElementById('elevenVoiceSelect');
     var pv = document.getElementById('piperVoiceSelect');
     var kvSel = document.getElementById('kokoroVoiceSelect');
     var spSel2 = document.getElementById('voiceSpeedSelect');
     return {
-      name: (voiceSelect && voiceSelect.value) ? voiceSelect.value : (voiceCfg.name||''),
+      name: (voiceSelect && voiceSelect.value) ? voiceSelect.value : (voiceCfg.name||''), // empty hidden control keeps saved name
       rate: spSel2 ? (parseFloat(spSel2.value)||1.06) : (voiceCfg.rate||1.06),
       pitch: pitchRange ? (parseFloat(pitchRange.value)||0.95) : (voiceCfg.pitch==null?0.95:voiceCfg.pitch),
       provider: vp ? vp.value : (voiceCfg.provider || 'piper'),
-      kokoroVoice: kvSel ? kvSel.value : (voiceCfg.kokoroVoice || 'am_michael'),
-      piperVoice: pv ? pv.value : (voiceCfg.piperVoice || 'ryan'),
+      kokoroVoice: kvSel ? kvSel.value||voiceCfg.kokoroVoice||'am_michael' : (voiceCfg.kokoroVoice || 'am_michael'),
+      piperVoice: (pv && pv.value) ? pv.value : (voiceCfg.piperVoice || 'ryan'),
       piperDeclined: !!voiceCfg.piperDeclined,
-      elevenVoiceId: ev ? ev.value : (voiceCfg.elevenVoiceId || 'pNInz6obpgDQGcFmaJgB')
     };
   }
+  var voiceSaveOrder=0;
   function saveVoiceFromUi() {
     voiceCfg = collectVoiceFromUi();
-    if (API) API.saveVoice(voiceCfg).then(applyState).catch(function () { /* ignore */ });
+    var choice=++voiceSaveOrder;
+    if(API)API.saveVoice(voiceCfg).then(function(s){if(choice===voiceSaveOrder)applyState(s);}).catch(function(){});
   }
   // Picking a different voice speaks a sample right away.
   // Sliders: update labels live, then save + preview once he stops
@@ -4986,8 +5142,9 @@
       }).catch(function () {});
     }
   });
+  // Refresh checks the HDMI state only.
   var btnDisplays = document.getElementById('btnDisplaysRefresh');
-  if (btnDisplays) btnDisplays.addEventListener('click', function () { refreshDisplaysInfo(true); });
+  if (btnDisplays) btnDisplays.addEventListener('click', function () { refreshDisplaysInfo(false); });
 
   function saveBackgroundFromUi() {
     var opts = {
@@ -5201,14 +5358,49 @@
     }
   });
 
-  // v2.13: no Upgrade button. Updates check/download on open and
-  // install on close/reopen by themselves. Tiny status only in Settings.
+  // v2.22: big Update button at the top of Settings (owner asked).
+  // Auto-update on open is kept; the button checks/downloads/installs
+  // now and always shows the version + plain status.
   function onUpdateStatus(st) {
-    var el = document.getElementById('piperResult');
-    if (!st || !el) return;
-    if (st.phase === 'downloaded') el.textContent = 'Update ready — close and reopen Jarvis to install it.';
-    else if (st.phase === 'downloading') el.textContent = 'Downloading update in background…';
+    if (!st) return;
+    var btn = document.getElementById('btnUpdate');
+    var status = document.getElementById('updateStatus');
+    var ver = document.getElementById('updateVersion');
+    if (ver && st.currentVersion)
+      ver.textContent = 'You have Jarvis v' + st.currentVersion +
+        (st.version && st.version !== st.currentVersion ? '  →  new v' + st.version : '');
+    if (status && st.message) status.textContent = st.message;
+    if (!btn) return;
+    var busy = st.phase === 'checking' || st.phase === 'available' ||
+      st.phase === 'downloading' || st.phase === 'installing';
+    btn.disabled = busy;
+    if (st.phase === 'checking') btn.textContent = 'Checking…';
+    else if (st.phase === 'available') btn.textContent = 'Downloading new Jarvis…';
+    else if (st.phase === 'downloading')
+      btn.textContent = 'Downloading… ' + (st.percent == null ? '' : st.percent + '%');
+    else if (st.phase === 'downloaded') btn.textContent = 'Install update and restart';
+    else if (st.phase === 'installing') btn.textContent = 'Installing…';
+    else if (st.phase === 'not-available') btn.textContent = 'Update Jarvis — check again';
+    else btn.textContent = 'Update Jarvis';
   }
+  function refreshUpdateStatus() {
+    if (API && API.updateStatus)
+      API.updateStatus().then(onUpdateStatus).catch(function () {});
+  }
+  var btnUpdateEl = document.getElementById('btnUpdate');
+  if (btnUpdateEl) btnUpdateEl.addEventListener('click', function () {
+    if (!API || !API.checkUpdate) {
+      onUpdateStatus({ phase: 'unavailable',
+        message: 'The Update button works in the installed Jarvis app.' });
+      return;
+    }
+    btnUpdateEl.disabled = true;
+    btnUpdateEl.textContent = 'Checking…';
+    API.checkUpdate().then(onUpdateStatus).catch(function () {
+      onUpdateStatus({ phase: 'error',
+        message: 'Could not check for updates. Check the internet, then tap Update again.' });
+    });
+  });
 
   // --------------------------------------------------------- memory ----
   var memViewer = document.getElementById('memViewer');
@@ -5301,13 +5493,10 @@
     if (API.onCloseSettings) API.onCloseSettings(function () { closeSettings(); });
     if (API.onConfirmRequest) API.onConfirmRequest(onConfirmRequest);
     if (API.onDeviceAlert) API.onDeviceAlert(onDeviceAlert);
-    // v2.18 learn daily ONLY after owner told Jarvis to learn
-    try{ if(localStorage.getItem('jarvisLearnDaily')==='1'&&localStorage.getItem('jarvisLearnDay')!==new Date().toDateString())
-      setTimeout(function(){askJarvis('learn new stuff today');},20000); }catch(e){}
+    // Owner commands are the only way to schedule learning or a model download.
   } else {
     applyState({
-      provider: 'gemini',
-      hasKey: { gemini: false, openai: false, anthropic: false },
+      provider: 'free',
       voice: voiceCfg,
       perms: { control: false, camera: false, apps: false, system: false, devices: false },
       setup: { done: true, userTitle: 'Sir', assistantName: 'Jarvis' },

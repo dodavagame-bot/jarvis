@@ -99,6 +99,22 @@ function jsonRes(obj, ok = true, status = 200) {
   r = await providers.runChat({ provider: 'free', userText: 'hello', onToken: t => toks.push(t) });
   assert.strictEqual(r.text, 'Hello. I am here.');
   assert.strictEqual(toks[toks.length - 1], 'Hello. I am here.');
+  // Anonymous endpoints can send one JSON message, an interrupted stream or a final line without LF.
+  fetchImpl=async (url,opts)=>{
+    assert.strictEqual(url,providers.PROVIDERS.free.baseUrl);
+    assert.strictEqual(opts.headers.Authorization,undefined);
+    return jsonRes({choices:[{message:{content:'A non-streamed answer.'}}]});
+  };
+  assert.strictEqual((await providers.runChat({provider:'free',userText:'Question'})).text,'A non-streamed answer.');
+  fetchImpl=async()=>new Response('data: {"choices":[{"delta":{"content":"Last line."}}]}');
+  assert.strictEqual((await providers.runChat({provider:'local',userText:'Question'})).text,'Last line.');
+  fetchImpl=async()=>new Response('{"error":"busy"}');
+  await assert.rejects(()=>providers.runChat({provider:'free',userText:'Question'}));
+  fetchImpl=async (url,options)=>new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('cancelled'))));
+  const abort=new AbortController();
+  const pending=providers.runChat({provider:'local',signal:abort.signal,userText:'Question'});
+  abort.abort();
+  await assert.rejects(pending,/cancelled/);
   // v2.8 Gemini model fallback: first model 404 -> next model answers
   let gCalls = 0;
   fetchImpl = async () => (++gCalls === 1)

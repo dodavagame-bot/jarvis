@@ -1,29 +1,54 @@
-# Jarvis v2.21.0
+# Jarvis v2.22.0
 
-- Checked ChatGPT fix zip against v2.20 and took only the good parts
-  into Jarvis himself. No separate app, no shared API key.
-- FIXED family ring: the ring button/voice command now reaches the
-  main process (handler was missing), and STOP RINGING on the phone
-  really stops it instead of ringing again on the next poll.
-- FIXED automatic ears/voice setup: Whisper listening and Piper voice
-  setup were stuck in a capture-only branch and never ran on a normal
-  start. They now set up by themselves in the background.
-- FIXED Flipper fallback crash (called a function that did not exist)
-  and monitor question crash (undefined variable).
-- Listening/barge-in hardening: stale recordings are thrown away when
-  the mic stops or unplugs, own-voice echo is not counted as speech,
-  and an interrupted old reply can never speak over the new one.
-- Panels: "close TikTok" closes only TikTok, reopening an app updates
-  its page, "open You Tube" / "tik tok" are understood, Roku/Fire TV
-  commands no longer also open a panel, "find Mom on the map" tracks
-  Mom instead of searching the words.
-- Conversation: brain no longer greets again (greeting is local, once),
-  streamed answers are tied to their turn so two brains racing cannot
-  mix sentences, empty local-brain reply falls back instead of
-  pretending.
-- Kept: greeting once, commands first, realistic relaxing man voice,
-  QR family/ring/map, research panels no X, games, school, devices,
-  Rise, multi-app, auto-update, free.
+ChatGPT's v2.20.1 fixes checked and merged on top of v2.21 (ring phone,
+ears/voice auto-setup kept). Features added:
+
+- Big Update button at the very top of Settings: shows your version,
+  tap to check, download percent shows, tap Install update and Jarvis
+  restarts with the new version. Auto-update on open is kept too.
+- Voice test fixed: Test voice / picking a man voice waits for the
+  best relaxing man voice instead of speaking the backup voice while
+  it loads, so choices sound like themselves. Choice stays saved.
+
+- Commands first: a normal question no longer opens research panels.
+  Greeting once, then normal varied talk. Talk over Jarvis and the old
+  answer is cancelled for real.
+- Voice: Michael default of 12 man voices, choice never wiped by an
+  update. Kokoro + Piper backup share one time budget. Faster ears:
+  whisper uses more threads, transcribes while you talk.
+- No API-key boxes, no ElevenLabs key path. Free brain or local model.
+  Screen vision uses a free local vision model (say "set up local
+  vision") instead of asking for a key. Computer agent: practice /
+  single-player only, asks before typing, honest stops.
+- Keyboard by voice: "press enter", "type ..." (never passwords).
+- Rise: left-hand particle spiral. Research cards show real results
+  with scores, click to zoom. Panels: close one, voice size, undo.
+- Family QR: better Wi-Fi pick, Stop sharing clears location, GPS
+  time separate from contact time, ring STOP really dismisses.
+- Second screen: actions need your request + confirmation back.
+  Refresh monitors / turning it on still pops it on the other monitor.
+- Undo restores theme/brain/learned fact/layout, one step.
+- Mac mic/camera permission text added. Test script added.
+
+Honest: 2-3 second answer is a target, not proven on your PC yet.
+Local vision model is a separate free download when you ask.
+
+# Jarvis v2.20.1
+
+This patch updates the existing Jarvis source and keeps the same app ID and user profile.
+
+- Commands have priority. A normal question no longer opens research tabs. The first greeting is separate from follow-up replies.
+- Michael remains the default among 12 Kokoro voices. The voice worker and the offline backup share a time budget. Speech recognition can process earlier sections while recording continues.
+- Rise uses a left-hand particle spiral. Research cards show actual retrieved results and scores. Panels support individual close, voice sizing and undo.
+- Second-display actions require a request and a matching confirmation. The jet wings, tire placement and model cleanup are corrected.
+- Family sharing separates GPS time from contact time. Stop sharing clears the location. Stopping a ring dismisses the current request.
+- Screen analysis uses an optional local vision model. Game automation is limited to practice and menus. School sign-in and submission stay with the student.
+- Saved model, memory and theme changes support one-step undo. Update checks stay automatic.
+- The downloads page reads the attached release filenames, including the Chromebook Terminal command.
+
+The 2–3 second response is a target. Speech downloads, the online service and local hardware affect timing. Windows device testing, actual game launches and release builds are separate from automated checks.
+
+## Earlier releases
 
 # Jarvis v2.20.0
 

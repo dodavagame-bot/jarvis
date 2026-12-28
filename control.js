@@ -50,6 +50,7 @@ function runPs(script, timeoutMs) {
 // Known app shortcuts → Start-Process targets. Anything else is tried as a
 // plain Start-Process name and honestly reported if Windows can't find it.
 const APP_MAP = {
+  word: 'winword.exe', powerpoint: 'powerpnt.exe',
   notepad: 'notepad',
   calculator: 'calc',
   calc: 'calc',
@@ -154,6 +155,11 @@ async function openApp(name) {
   if (key === 'obs' || key === 'obs studio') return openObs();
   if (['meta', 'meta horizon', 'meta quest', 'meta horizon link', 'horizon', 'quest', 'oculus'].indexOf(key) >= 0) return openQuest();
   if (key === 'flipper' || key === 'flipper zero' || key === 'qflipper') return openFlipper();
+  if(key==='tiktok'){
+    if(!IS_WIN)return {ok:false,result:'The native TikTok launcher requires Windows. Say open TikTok for the panel.'};
+    const launch=await runPs("$ErrorActionPreference='Stop'; $app=Get-StartApps | Where-Object { $_.Name -match '^Tik\\s*Tok(?: |$)' } | Select-Object -First 1; if(!$app){throw 'No TikTok entry'}; Start-Process -FilePath explorer.exe -ArgumentList ('shell:AppsFolder\\'+$app.AppID)",3500);
+    return launch.ok?{ok:true,result:'I requested the installed TikTok app.'}:{ok:false,result:'I could not start an installed TikTok app. Say open TikTok for the tall panel.'};
+  }
   const target = APP_MAP[key] || raw;
   const r = await runPs('Start-Process ' + psQuote(target));
   if (r.ok) return { ok: true, result: 'Opened ' + raw + '.' };
@@ -185,6 +191,7 @@ async function typeText(text) {
 }
 
 async function pressKey(keys) {
+  if(keys===' ')return typeText(' ');
   const k = String(keys || '').trim();
   if (!k) return { ok: false, result: 'No keys were given.' };
   const r = await runPs(WINFORMS_PREAMBLE + '[System.Windows.Forms.SendKeys]::SendWait(' + psQuote(k) + ')');
@@ -1039,7 +1046,10 @@ async function listGames() {
 async function openGame(name) {
   const want = String(name || '').trim().toLowerCase();
   if (!want) return { ok: false, message: 'Which game? Say "what games do I have" first.' };
-  const games = await listGames();
+  // Prefer a known local launcher over waiting for the Start Menu search.
+  let known=[];
+  try{known=parseSteamGames().concat(parseEpicGames());}catch(e){}
+  const games=known.some(g=>g.name.toLowerCase().includes(want))?known:await listGames();
   const game = games.find(g => g.name.toLowerCase() === want) ||
     games.find(g => g.name.toLowerCase().indexOf(want) >= 0) ||
     games.find(g => want.indexOf(g.name.toLowerCase()) >= 0);
@@ -1095,12 +1105,11 @@ async function connectPS4() {
   const [direct, scan] = await Promise.all([ps4Discover(1600), scanWifi().catch(() => null)]);
   let ps = direct[0] || null;
   if (!ps && scan && scan.devices) {
-    const d = scan.devices.find(x => x.isPS4) ||
-      scan.devices.find(x => x.vendor === 'Sony' && !x.isThisPc && !x.isGateway);
+    const d = scan.devices.find(x => x.isPS4 && !x.isThisPc && !x.isGateway);
     if (d) ps = { ip: d.ip, name: d.name || 'PlayStation 4' };
   }
   if (!ps) return { ok: false, message: 'I scanned your Wi-Fi and did not find a PlayStation 4. Turn the PS4 on, same Wi-Fi as this PC, then say connect to my PS4 again.' };
-  return { ok: true, ip: ps.ip, message: 'Found your PlayStation 4 at ' + ps.ip + '. To control it, one time only: on the PS4 go Settings, Remote Play Connection Settings, Add Device, and tell me the code it shows. After that I connect fast. There is no API key to scan — Sony uses that pairing code.' };
+  return {ok:true,ip:ps.ip,message:'Found a PlayStation 4 at '+ps.ip+'. This scan does not pair it or control it. Use Remote Play for that.'};
 }
 function tcpOpen(ip, port, timeoutMs) {
   return new Promise(resolve => {
@@ -1115,15 +1124,7 @@ async function connectFireStick(action) {
   const scan = await scanWifi().catch(() => null);
   const devices = (scan && scan.devices) || [];
   let fire = devices.find(d => d.isFireStick) || null;
-  if (!fire) { // ADB port 5555 is the Fire Stick control door
-    const cands = devices.filter(d => !d.isThisPc && !d.isGateway && !d.isRoku).slice(0, 30);
-    for (let i = 0; i < cands.length && !fire; i += 10) {
-      const batch = cands.slice(i, i + 10);
-      const open = await Promise.all(batch.map(d => tcpOpen(d.ip, 5555, 900)));
-      const idx = open.indexOf(true);
-      if (idx >= 0) fire = batch[idx];
-    }
-  }
+  // An open Android debugging port alone does not identify a Fire TV.
   if (!fire) return { ok: false, message: 'I scanned your Wi-Fi and did not find the Fire Stick. Turn the TV/monitor on so the Fire Stick wakes, same Wi-Fi, then ask again. If it still hides: Fire Stick Settings, My Fire TV, Developer Options, turn ADB debugging on.' };
   const adb = findAdb();
   if (!adb) return { ok: true, ip: fire.ip, message: 'Found your Fire Stick at ' + fire.ip + '. Control needs the free ADB tool on this PC, which I do not see yet — so I found it, but I cannot press its buttons yet.' };
@@ -1132,11 +1133,14 @@ async function connectFireStick(action) {
       resolve({ err, out: String(stdout || '') + String(stderr || '') }));
   });
   const conn = await run(['connect', fire.ip + ':5555']);
-  if (/unable|failed|refused/i.test(conn.out)) {
+  if (conn.err || /unable|failed|refused|unauthorized/i.test(conn.out)) {
     return { ok: false, ip: fire.ip, message: 'Found the Fire Stick at ' + fire.ip + ', but it refused control. On the Fire Stick: Settings, My Fire TV, Developer Options, turn ADB debugging on, then tap Allow when it asks. Then ask me again.' };
   }
-  if (action === 'home') await run(['-s', fire.ip + ':5555', 'shell', 'input', 'keyevent', '3']);
-  else if (action === 'netflix') await run(['-s', fire.ip + ':5555', 'shell', 'monkey', '-p', 'com.netflix.ninja', '-c', 'android.intent.category.LAUNCHER', '1']);
+  let command=null;
+  if(action==='home')command=await run(['-s',fire.ip+':5555','shell','input','keyevent','3']);
+  if(action==='netflix')command=await run(['-s',fire.ip+':5555','shell','monkey','-p','com.netflix.ninja','-c','android.intent.category.LAUNCHER','1']);
+  if(command && (command.err||/unauthorized|offline|aborted|no activities|error/i.test(command.out)))
+    return {ok:false,message:'The Fire Stick did not accept that command. Check the pairing prompt on the TV.'};
   return { ok: true, ip: fire.ip, message: action === 'netflix'
     ? 'Netflix is opening on the Fire Stick at ' + fire.ip + '.'
     : action === 'home' ? 'Fire Stick is going home.'

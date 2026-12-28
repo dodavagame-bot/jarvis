@@ -212,21 +212,21 @@ async function synthesize(userDataDir, text, rate, voiceId) {
   }
   const wav = path.join(p.root, 'say-' + process.pid + '-' + (++synthSeq) + '.wav');
   // Piper length_scale: bigger = slower. rate 0.95 -> about 1.05.
-  const lengthScale = Math.min(1.6, Math.max(0.6, 1 / (Number(rate) || 0.95)));
+  const lengthScale = Math.min(1.6, Math.max(0.6, 1 / (Number(rate) || 1.06)));
   const r = await run(p.exe, [
     '--model', p.model,
     '--output_file', wav,
     '--length_scale', lengthScale.toFixed(2),
-    '--sentence_silence', '0.25'
+    '--sentence_silence', '0.15'
   ], { input: clean + '\n', cwd: p.binDir, timeoutMs: 7000 });
   try {
     if (!r.ok || !fileOk(wav, 1000)) {
       return { ok: false, message: 'The human voice could not speak that. Using the normal voice.' };
     }
-    const buf = fs.readFileSync(wav);
+    const buf = await fs.promises.readFile(wav);
     return { ok: true, base64: buf.toString('base64'), mime: 'audio/wav' };
   } finally {
-    try { fs.unlinkSync(wav); } catch (e) {}
+    await fs.promises.unlink(wav).catch(()=>{});
   }
 }
 
