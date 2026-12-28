@@ -100,5 +100,5 @@
     "dist:mac": "electron-builder --mac dmg --universal",
     "start": "electron ."
   },
-  "version": "2.20.0"
+  "version": "2.21.0"
 }
