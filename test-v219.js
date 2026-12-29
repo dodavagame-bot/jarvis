@@ -19,7 +19,7 @@ ok('kokoro no truncation',R.includes('never cut the reply short')&&!R.includes('
 ok('ring voice+button',R.includes('familyRing')&&R.includes('data-family-ring')&&I.includes('ring Mom phone'));
 ok('map address big panel',R.includes('on the big map, sir')&&R.includes('google.com/maps?q='));
 ok('skills added',R.includes('Normal conversation')&&R.includes('Ring a lost phone'));
-ok('version 2.20',JSON.parse(fs.readFileSync(path.join(__dirname,'package.json'),'utf8')).version==='2.26.0');
+ok('version 2.20',JSON.parse(fs.readFileSync(path.join(__dirname,'package.json'),'utf8')).version==='2.27.0');
 ok('no shared api key added',!R.includes('sk-')&&!M.includes('sk-'));
 function post(port,pth,body){return new Promise((resolve,reject)=>{const data=JSON.stringify(body);
  const req=http.request({host:'127.0.0.1',port,path:pth,method:'POST',headers:{'Content-Type':'application/json'}},res=>{let b='';res.on('data',c=>b+=c);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(b||'{}')}));});
