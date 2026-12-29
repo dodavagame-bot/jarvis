@@ -7,11 +7,12 @@ ok(m.indexOf("attempt('free'")<m.indexOf("attempt(localReady"),'cloud tried befo
 ok(m.includes("attempt('free','openai'"),'second free cloud model retry');
 ok(m.includes('prepareConversation(true)'),'local setup silent background');
 ok(m.includes("Sorry, I missed that. Say it again?"),'plain fallback only');
-ok(r.includes("var kv='am_michael',ks=1.06"),'kokoro fallback voice is Michael at fixed speed');
-ok(!r.includes('canUseSystem')&&r.includes('API.ttsPiper(clean)')&&r.includes('tryPiper')&&r.includes('tryBuiltin'),'Piper is primary, Kokoro then browser are fallbacks');
-ok(r.includes('tryBuiltin')&&!r.includes('canUseSystem'),'browser voice is last resort only');
-ok(r.includes('voiceWaits')&&r.includes('kokoroSpeak(clean,6500)'),'Kokoro waits while loading, then falls back');
+ok(r.includes("var kv='am_michael',ks=1.06"),'Kokoro Michael fixed speed');
+ok(r.includes('API.ttsPiper(clean)')&&r.includes('Piper Sam first, Kokoro Michael second, browser male last')&&r.includes('browserSpeak'),'Piper Sam, Kokoro, browser chain');
+ok(m.includes("piperVoice: 'sam'")&&r.includes("piperVoice: 'sam'"),'Sam default');
 ok(fs.readFileSync('piper.js','utf8').includes('timeoutMs: 15000'),'piper timeout 15000');
 ok(fs.readFileSync('whisper.js','utf8').includes('timeoutMs: 30000'),'whisper timeout 30000');
+ok(r.includes('playBlob(null,r.mime')&&r.includes('kokoroAttempt'),'Piper play error advances chain');
+ok(r.includes('kokoroSpeak(clean,6500)')&&!r.includes('Voice is still loading'),'never hangs silent');
 ok(r.includes('virtualAudio'),'v2.26 mic fix kept');
 console.log(f?`FAIL ${f}/${n}`:`ALL PASS ${n}/${n}`);process.exit(f?1:0);

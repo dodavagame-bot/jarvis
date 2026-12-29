@@ -182,6 +182,12 @@ const ALL_TOOLS = [
     }
   },
   {
+    name: 'close_app',
+    description: 'Close only the named application on the PC. Close Instagram only, never other apps.',
+    perm: 'apps',
+    parameters:{type:'object',properties:{app:{type:'string',description:'App name to close.'}},required:['app']}
+  },
+  {
     name: 'open_url',
     description: 'Open a web page in the default browser, e.g. https://youtube.com.',
     perm: 'apps',
@@ -376,16 +382,6 @@ const ALL_TOOLS = [
     description: 'Open the Meta Quest app on this PC (for the Quest 3S headset / casting) if it is installed.',
     perm: 'devices',
     parameters: { type: 'object', properties: {} }
-  },
-  {
-    name: 'close_app',
-    description: 'Close an application on the PC by name, e.g. Instagram, TikTok, Chrome, Notepad. Only close the app the user names — leave everything else running.',
-    perm: 'apps',
-    parameters: {
-      type: 'object',
-      properties: { app: { type: 'string', description: 'App name to close, e.g. "Instagram" or "TikTok".' } },
-      required: ['app']
-    }
   }
 ];
 

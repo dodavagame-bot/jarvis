@@ -464,6 +464,11 @@ async function executeTool(name, args, cfg) {
       const r = await control.openApp(args.app);
       return { result: r.result };
     }
+    case 'close_app': {
+      if (!perms.apps) return deny('closing apps');
+      const r = await control.closeApp(args.app);
+      return { result: r.result };
+    }
     case 'open_url': {
       if (!perms.apps) return deny('opening apps');
       dockJarvis();
@@ -740,18 +745,15 @@ ipcMain.handle('jarvis:tts-piper', async (_e, text) => {
   }
   return piper.synthesize(app.getPath('userData'), text, cfg.voice.rate, cfg.voice.piperVoice);
 });
+ipcMain.handle('jarvis:close-app', async (_e,target)=>{
+ const cfg=loadConfig(); if(!cfg.perms.apps)return{result:'Closing apps is turned off in Settings.'};
+ const r=await control.closeApp(String(target||'').trim()); return{result:r.result};
+});
 ipcMain.handle('jarvis:open-app', async (_e, target) => {
   const cfg = loadConfig();
   if (!cfg.perms.apps) return { result: 'Opening apps is turned off — turn it on in Settings, sir.' };
   dockJarvis();
   const r = await control.openApp(String(target || '').trim());
-  return { result: r.result };
-});
-ipcMain.handle('jarvis:close-app', async (_e, target) => {
-  const cfg = loadConfig();
-  if (!cfg.perms.apps) return { result: 'Opening apps is turned off — turn it on in Settings, sir.' };
-  dockJarvis();
-  const r = await control.closeApp(String(target || '').trim());
   return { result: r.result };
 });
 

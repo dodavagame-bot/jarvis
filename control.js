@@ -166,29 +166,16 @@ async function openApp(name) {
   return { ok: false, result: 'Could not open "' + raw + '": ' + r.out };
 }
 
-// Close only the app(s) the user names. Never closes anything else.
-async function closeApp(name) {
-  const raw = String(name || '').trim();
-  if (!raw) return { ok: false, result: 'No app name was given to close.' };
-  if (!IS_WIN) return { ok: false, result: 'Closing apps only works on Windows.' };
-  const key = raw.toLowerCase();
-  const alias = {
-    tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube',
-    chrome: 'chrome', edge: 'msedge', firefox: 'firefox',
-    notepad: 'notepad', calculator: 'Calculator', spotify: 'Spotify',
-    discord: 'Discord', steam: 'steam', obs: 'obs',
-    'file explorer': 'explorer', explorer: 'explorer',
-    settings: 'SystemSettings', 'task manager': 'Taskmgr',
-    cmd: 'cmd', powershell: 'powershell'
-  };
-  const proc = alias[key] || raw;
-  const safe = proc.replace(/'/g, "''");
-  const script = "$ErrorActionPreference='SilentlyContinue'; " +
-    "Get-Process | Where-Object { $_.ProcessName -eq '" + safe + "' -or $_.MainWindowTitle -match '" + safe + "' } | Stop-Process; 'closed'";
-  const r = await runPs(script, 15000);
-  return { ok: true, result: 'Closed ' + raw + '.' };
+async function closeApp(name){
+ const raw=String(name||'').trim(); if(!raw)return{ok:false,result:'No app name was given.'};
+ if(!IS_WIN)return{ok:false,result:'Closing apps by name works on Windows.'};
+ const aliases={instagram:['Instagram'],tiktok:['TikTok'],youtube:['YouTube'],chrome:['chrome'],spotify:['Spotify'],discord:['Discord'],twitch:['Twitch'],netflix:['Netflix'],facebook:['Facebook'],whatsapp:['WhatsApp'],telegram:['Telegram'],github:['GitHub']};
+ const names=aliases[raw.toLowerCase()]||[raw];
+ const list=names.map(n=>psQuote(n)).join(',');
+ const script="$names=@("+list+"); $closed=@(); foreach($n in $names){ Get-Process | Where-Object { $_.ProcessName -ieq $n -or $_.MainWindowTitle -match [regex]::Escape($n) } | ForEach-Object { try{ Stop-Process -Id $_.Id -Force -ErrorAction Stop; $closed+=$n }catch{} } }; if($closed.Count){'closed'}else{'none'}";
+ const r=await runPs(script,8000);
+ return r.ok&&/closed/.test(r.out)?{ok:true,result:'Closed '+raw+'.'}:{ok:false,result:raw+' was not open.'};
 }
-
 async function openUrl(url) {
   const u = String(url || '').trim();
   if (!/^https?:\/\//i.test(u)) return { ok: false, result: 'That is not a valid http(s) URL.' };

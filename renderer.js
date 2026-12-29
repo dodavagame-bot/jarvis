@@ -1317,66 +1317,52 @@
         },800);
       } catch (e) { if(onFail)onFail();else endOk(); }
     };
-    // Piper first: a real relaxed man's voice, local and free, no key.
-    // Kokoro is the fast synthetic fallback if Piper cannot speak, then the
-    // browser's own male voice as last resort — an answer never hangs.
-    function tryPiper(){
-      tried.piper=true;
-      if(!API || !API.ttsPiper){nextEngine();return;}
-      window.jarvisState.set('thinking');
-      API.ttsPiper(clean).then(function(r){
-        if(my!==speakToken)return;
-        if(r && r.ok && r.base64){
-          playBlob(null,r.mime||'audio/wav',r.base64,nextEngine);
-        }else nextEngine();
-      }).catch(function(){if(my===speakToken)nextEngine();});
-    }
-    function tryKokoro(){
-      tried.kokoro=true;
-      if(!kokoroReady && !kokoroLoading)loadKokoro();
-      if(kokoroReady){
-        window.jarvisState.set('thinking');
-        kokoroSpeak(clean,6500).then(function(blob){
-          if(my===speakToken)playBlob(blob,null,null,nextEngine);
-        }).catch(function(){
-          if(my===speakToken)nextEngine();
-        });
-        return;
-      }
-      if(kokoroLoading && (tried.voiceWaits=(tried.voiceWaits||0)+1)<=6){
-        var resume;
-        var wait=new Promise(function(resolve){resume=resolve;voiceWaiters.push(resume);});
-        withinSpeechBudget(wait,500).then(function(){
-          var pos=voiceWaiters.indexOf(resume);if(pos>=0)voiceWaiters.splice(pos,1);
-          if(my===speakToken)tryKokoro();
-        });
-        return;
-      }
-      nextEngine();
-    }
-    function tryBuiltin(){
-      tried.builtin=true;
-      var v=window.speechSynthesis && pickVoice();
-      if(!v){endOk();return;}
-      window.jarvisState.set('talking');
-      var u=new SpeechSynthesisUtterance(clean);
-      u.voice=v;u.rate=Math.max(0.5,Math.min(2,voiceCfg.rate||1.06));
-      u.pitch=Math.max(0.5,Math.min(2,voiceCfg.pitch||1));u.lang=v.lang||'en-US';
-      u.onstart=function(){if(my===speakToken){rememberPlayback(clean);window.jarvisState.set('talking');}};
-      u.onend=function(){if(my===speakToken)endOk();};
-      u.onerror=function(){if(my===speakToken)endOk();};
-      try{window.speechSynthesis.cancel();window.speechSynthesis.speak(u);}catch(e){endOk();}
-    }
-    function nextEngine(){
+    // v2.28: Piper Sam first, Kokoro Michael second, browser male last.
+    // Every engine failure advances the chain; speech never hangs silent.
+    var browserSpeak=function(){
       if(my!==speakToken)return;
-      if(!tried.piper){tryPiper();return;}
-      if(!tried.kokoro){tryKokoro();return;}
-      if(!tried.builtin){tryBuiltin();return;}
-      endOk();
+      try{
+        if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined')throw Error('No browser voice');
+        if(!voices.length)loadVoices();
+        var u=new SpeechSynthesisUtterance(clean);
+        var v=pickVoice();if(v)u.voice=v;
+        u.rate=1.06;u.pitch=1;
+        u.onstart=function(){if(my===speakToken){rememberPlayback(clean);window.jarvisState.set('talking');}};
+        u.onend=endOk;u.onerror=endOk;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }catch(e){
+        var n=typeof document!=='undefined'&&document.getElementById('speechNotice');
+        if(n)n.textContent='Voice could not play. Try again in a moment.';
+        endOk();
+      }
+    };
+    var kokoroAttempt=function(){
+      if(my!==speakToken||tried.kokoro)return;
+      tried.kokoro=true;
+      if(!kokoroReady&&!kokoroLoading)loadKokoro();
+      if(!kokoroReady){browserSpeak();return;}
+      window.jarvisState.set('thinking');
+      kokoroSpeak(clean,6500).then(function(blob){
+        if(my===speakToken)playBlob(blob,null,null,browserSpeak);
+      }).catch(function(){if(my===speakToken)browserSpeak();});
+    };
+    if(forceBuiltin){browserSpeak();return;}
+    if(API&&API.ttsPiper&&!tried.piper){
+      tried.piper=true;
+      window.jarvisState.set('thinking');
+      var piperCall;
+      try{piperCall=API.ttsPiper(clean);}catch(e){kokoroAttempt();return;}
+      Promise.resolve(piperCall).then(function(r){
+        if(my!==speakToken)return;
+        if(r&&r.ok&&r.base64)playBlob(null,r.mime||'audio/wav',r.base64,kokoroAttempt);
+        else kokoroAttempt();
+      }).catch(function(){if(my===speakToken)kokoroAttempt();});
+      return;
     }
-    if(forceBuiltin){tryBuiltin();return;}
-    nextEngine();
+    kokoroAttempt();
   }
+
   // ---------------------------------------------------- on-screen text -
   var actionTimer = null;
   function showAction(text) { actionEl.textContent=''; actionEl.classList.remove('show'); } // v2.12 no writing
@@ -3191,7 +3177,10 @@
         speak('Closed '+closeApp[1]+'.'); return true;
       }
       if (Object.prototype.hasOwnProperty.call(APP_URLS,closeKey)) {
-        speak('That panel is already closed.'); return true;
+        if(API&&API.closeApp){API.closeApp(closeApp[1]).then(report).catch(failure);}
+        else speak('Closed '+closeApp[1]+'.');
+        if(API&&API.addFact)API.addFact('Last closed app: '+closeApp[1]+'.');
+        return true;
       }
     }
     // v2.15 close/clear FIRST: "close rise" must close, not rise again.
@@ -3555,8 +3544,6 @@
       .replace(/[, ]+please[.!?]*$/i,'').trim();
     var t=line.toLowerCase().replace(/[.!?]+$/,'').trim();
     if(!t)return '';
-    // Do not act on reported/quoted speech ("I said close X", "he told me to open Y").
-    if(/^(?:i (?:said|told|asked|wanted)|he|she|they|we|my (?:friend|brother|sister|mom|dad|mother|father|wife|husband|son|daughter) (?:said|told|asked))\b/.test(t))return '';
     // Do not interpret instructions quoted for discussion as requests. Dictation,
     // saved notes and explicit messages still need their original text.
     if(/^(?:type |remember (?:that )?|learn (?:that|this) )/.test(t))return line;
@@ -3567,6 +3554,7 @@
         (who && typeof myFriends==='function' && myFriends().includes(who[1])))return line;
       return /^tell me (?:the )?(?:current time|time|date|news|headlines)(?: today| right now)?$/.test(t)?line:'';
     }
+    if(/^(?:i said|he said|she said|they said)\b/.test(t))return '';
     if(/\b(?:do not|don't|dont|not|never|instead of|without|except|unless|whether|if i)\b/.test(t))return '';
     if(/^(?:show me )?what(?:'s| is) on my screen$/.test(t))return line;
     if(/^(?:is my flipper(?: zero)? connected|check (?:my )?flipper(?: zero)?|flipper(?: zero)? status|is (?:my )?ps ?4 connected)$/.test(t))return line;
@@ -3596,13 +3584,9 @@
       window.jarvisState.set('idle'); return;
     }
     var original=text;
-    // Guaranteed local greeting: "hello", "hi", "hey", "good morning" etc.
-    // always get a short, human answer — never "Sorry, I missed that" —
-    // even when the free brain is slow or unreachable.
-    var hello = /^(?:hi|hey|hello|yo|good (?:morning|afternoon|evening)|howdy)[\s,!?]*(?:jarvis)?[\s,!?]*(?:how are you|how.s it going|what.s up)?[.!?]*$/i.test(original);
-    if (hello) {
-      var greet = 'Hello' + addr() + '. I am doing well, thanks. How about you?';
-      showReply(greet); speak(greet); return;
+    if(/^(?:hello|hi|hey|good (?:morning|afternoon|evening))(?: jarvis)?(?:[, ]+how are you(?: doing)?)?[.!?]*$/i.test(text.trim())){
+      var greet='Hello'+(typeof addr==='function'?addr():'')+'. I am doing well, thanks. How about you?';
+      if(typeof showReply==='function')showReply(greet,'Jarvis'); speak(greet); return;
     }
     text=commandRequest(original);
     if(!text)return converse(original,myAsk);
@@ -4038,34 +4022,6 @@
       return;
     }
 
-    // "close Instagram" — close only the app(s) the user names, confirm what closed.
-    // "close TikTok and Instagram" closes those two and leaves everything else running.
-    var closeMatch = original.match(/\bclose\b/i);
-    if (closeMatch && API && API.closeApp) {
-      var after = String(original).slice(closeMatch.index + 5).trim();
-      after = after.replace(/^(?:the\s+)+/i, '').replace(/[.!?]+$/, '').trim();
-      var names = after.split(/\s*,\s*|\s+and\s+/i).map(function (n) {
-        return n.replace(/[.!?]+$/, '').trim();
-      }).filter(Boolean);
-      if (names.length) {
-        dockForExternal();
-        var pending = names.map(function (n) {
-          return API.closeApp(n).then(function (r) { return { name: n, ok: !!(r && r.ok) }; });
-        });
-        Promise.all(pending).then(function (results) {
-          var closed = results.filter(function (r) { return r.ok; }).map(function (r) { return r.name; });
-          var failed = results.filter(function (r) { return !r.ok; });
-          var msg = '';
-          if (closed.length) msg = 'Closed ' + closed.join(', ') + '.';
-          if (failed.length) msg += (msg ? ' ' : '') + 'Could not close ' + failed.map(function (r) { return r.name; }).join(', ') + '.';
-          if (!msg) msg = 'Nothing to close.';
-          showReply(msg); speak(msg);
-          closed.forEach(function (n) { if (API && API.addFact) API.addFact('Closed ' + n + '.'); });
-        }).catch(function () { speak('I could not close that.'); });
-        return;
-      }
-    }
-
     // "open YouTube / open Chrome" — direct command, works from any chat
     // message when the Open-apps permission is on (no AI key needed).
     var openMatch = text.match(/^open\s+(.+)/i);
@@ -4082,7 +4038,6 @@
         var msg = (res && res.result) || 'Done' + addr() + '.';
         showReply(msg);
         speak(msg);
-        if (API && API.addFact) API.addFact('Opened ' + target + '.');
       }).catch(function () {
         window.jarvisState.set('idle');
         speak('I could not open that' + addr() + '.');

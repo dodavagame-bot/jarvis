@@ -1,4 +1,4 @@
-# Jarvis v2.28.0
+# Jarvis v2.29.0
 
 ## What is new
 - Chat never unavailable while the local model sets up: free cloud brain answers first (two free models tried), local Qwen sets up silently in the background and is only used when fully ready. The "chat unavailable while the local model sets up" line is removed.
