@@ -1,4 +1,4 @@
-# Jarvis v2.27.0
+# Jarvis v2.28.0
 
 This is the source for Dodava's existing Electron app. The application ID stays `com.dodava.jarvis`. Use the same Windows account to keep the installed app's profile. Keep a copy of your previous source before replacing it.
 
@@ -49,12 +49,12 @@ This ZIP is source. To build locally after installing dependencies, run the matc
 On an Intel or AMD Chromebook with Linux enabled, move the released Debian package into **Linux files**. Open Terminal there and run the matching version's command.
 
 ```sh
-sudo apt install ./Jarvis-Chromebook-Linux-v2.27.0.deb
+sudo apt install ./Jarvis-Chromebook-Linux-v2.28.0.deb
 ```
 
 For installed Windows copies, **Settings → Update** checks for published releases. Quit fully and reopen after a download if prompted. A window hidden in the tray is still running. On Mac and Linux, use the matching release download when an automatic update is unavailable.
 
-For the release maintainer, review the files together and stage `package.json` last. Keep the release version at 2.27.0 only if it has not yet been published. Test a clean install and an upgrade before distributing binaries. The seven test suites use fixtures for online services, hardware and audio. They cannot establish live latency, subjective voice quality or compatibility with a particular device.
+For the release maintainer, review the files together and stage `package.json` last. Keep the release version at 2.28.0 only if it has not yet been published. Test a clean install and an upgrade before distributing binaries. The seven test suites use fixtures for online services, hardware and audio. They cannot establish live latency, subjective voice quality or compatibility with a particular device.
 
 ## License
 

@@ -176,7 +176,7 @@ async function transcribe(userDataDir, wavBase64) {
     const exe = exePath(p);
     const threads = Math.max(1, Math.min(4, require('os').cpus().length - 1));
     const r = await run(exe, ['-m', p.model, '-f', wav, '-nt', '-np', '-l', 'en', '-t', String(threads), '-bs', '1', '-bo', '1'],
-      { cwd: path.dirname(exe), windowsHide:true, timeoutMs: 5000 });
+      { cwd: path.dirname(exe), windowsHide:true, timeoutMs: 30000 });
     const text = String(r.out || '')
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')

@@ -4,7 +4,7 @@ const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.27.0','version 2.26.0');
+ok(pkg.version==='2.28.0','version 2.28.0');
 ok(r.includes("var w=vertical?300:420, h=vertical?520:320"),'panels smaller (TikTok 300x520, was 430x780)');
 ok(r.includes("var x=18,y=54"),'panels start left-top, not middle');
 ok(!h.includes('80,180,255')&&!h.includes('0,140,255'),'no blue panel border/glow');

@@ -73,7 +73,7 @@ const MALE_VOICES=['am_michael','am_adam','am_echo','am_eric','am_liam','am_puck
 const DEFAULT_CONFIG = {
   provider: 'free',
   keys: {}, // provider -> { enc: base64 } or { plain: base64 } fallback
-  voice: { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false },
+  voice: { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'sam', piperDeclined: false },
   // v2.1: Dodava's direct instruction — "I give him permission for
   // everything." All toggles start ON (still switchable in Settings).
   perms: { control: true, camera: true, apps: true, system: true, devices: true },
@@ -168,7 +168,7 @@ function loadConfig() {
   // A release must never migrate a saved voice or speed just because it matches an older default.
   if (!MALE_VOICES.includes(out.voice.kokoroVoice)) out.voice.kokoroVoice='am_michael';
   out.voice.provider='kokoro';
-  out.voice.piperVoice = piper.voiceById(out.voice.piperVoice).id;
+  out.voice.piperVoice = 'sam'; // v2.28 Sam first, even on old installs
   out.voice.piperDeclined = false; // v2.7: voice auto-downloads, old No is cleared
   // One-time v2.1 migration: configs saved by v2.0 stored the permissions
   // OFF. His instruction for v2.1 is that they start ON, so flip them once;

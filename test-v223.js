@@ -5,10 +5,10 @@ ok(!idx.includes('<h2>Voice</h2>')&&idx.includes('vibSelect'),'voice section gon
 ok(!idx.includes('Business — design shirts')&&!idx.includes('shirtIdeaInput'),'business gone');
 ok(idx.includes('#settings #btnUpdate{') && idx.includes('padding:3px 9px') && idx.indexOf('id="btnUpdate"')<idx.indexOf('id="vibSelect"'),'compact Update at the top');
 ok(!idx.includes('type="password"')&&!idx.includes('type="email"')&&!idx.includes('id="kokoroVoiceSelect"'),'no credentials or picker');
-ok(r.includes('signalVoice(true)')&&r.includes('withinSpeechBudget(wait,')&&!r.includes('tried.until = Math.max'),'voice load shares the first-audio deadline');
+ok(r.includes('signalVoice(true)')&&r.includes('API.ttsPiper(clean)')&&!r.includes('tried.until = Math.max'),'Piper first, no voice-load hang');
 ok(!idx.includes('canvas id="familyQr"') && idx.includes('id="familyQr" hidden'),'no blank placeholder');
 ok(r.includes('function prepareMic(')&&r.includes('wakeMicContext();'),'resume audio on a new test');
-ok(JSON.parse(fs.readFileSync('package.json')).version==='2.27.0','version');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.28.0','version');
 function part(a,b){
  const i=r.indexOf(a),j=r.indexOf(b,i+1);
  if(i<0 || j<i)throw Error('missing section '+a);

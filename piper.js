@@ -207,7 +207,7 @@ async function synthesize(userDataDir, text, rate, voiceId) {
     '--output_file', wav,
     '--length_scale', lengthScale.toFixed(2),
     '--sentence_silence', '0.15'
-  ], { input: clean + '\n', cwd: p.binDir, timeoutMs: 7000 });
+  ], { input: clean + '\n', cwd: p.binDir, timeoutMs: 15000 });
   try {
     if (!r.ok || !fileOk(wav, 1000)) {
       return { ok: false, message: 'The human voice could not speak that. Using the normal voice.' };

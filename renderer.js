@@ -76,7 +76,7 @@
   if (params.get('pulse') === 'peak') forcedPulse = 1;
 
   var appState = null; // last publicState() from main
-  var voiceCfg = { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'ryan', piperDeclined: false };
+  var voiceCfg = { name: '', rate: 1.06, pitch: 1, provider: 'kokoro', kokoroVoice: 'am_michael', piperVoice: 'sam', piperDeclined: false };
   var selectedCameraId = '';
   var speakAlerts = false; // v2.5.3 silent alerts by default // v2.4.1 camera picker ('' = default)
 
@@ -1292,7 +1292,7 @@
       speaking = false; if (!busy) window.jarvisState.set('idle');
       speechFinished(); finish();
     };
-    var playBlob = function (blob, mime, next) {
+    var playBlob = function (blob, mime, next, onFail) {
       try {
         var audio = new Audio(blob ? URL.createObjectURL(blob)
           : 'data:' + mime + ';base64,' + next);
@@ -1306,41 +1306,61 @@
           else if(typeof streamQueue!=='undefined' && streamQueue.length)prefetchSpeech(streamQueue[0]);
         };
         audio.onended = endOk;
-        audio.onerror = function () { if (my === speakToken && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean, done, false, tried);} else if(my===speakToken)endOk(); };
-        audio.play().catch(function () { if (my === speakToken && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean, done, false, tried);} else if(my===speakToken)endOk(); });
+        var failed=false;
+        var fail=function(){if(failed||hasPlayed||my!==speakToken)return;failed=true;stopElevenAudio();if(onFail)onFail();else endOk();};
+        audio.onerror = fail;
+        var playResult;
+        try{playResult=audio.play();}catch(e){fail();return;}
+        if(playResult&&playResult.catch)playResult.catch(fail);
         setTimeout(function(){
-          if(my===speakToken && !hasPlayed && speaking && audio.currentTime===0 && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean,done,false,tried);}
+          if(my===speakToken && !hasPlayed && speaking && audio.currentTime===0)fail();
         },800);
-      } catch (e) { endOk(); }
+      } catch (e) { if(onFail)onFail();else endOk(); }
     };
-    // v2.27: Michael only. Wait/queue while Kokoro loads or generates.
-    // Never flip to system/Piper/bad voice between sentences.
-    if(!kokoroReady && !kokoroLoading)loadKokoro();
-    if(kokoroReady && !tried.kokoro){
+    // v2.28: Piper Sam first, Kokoro Michael second, browser male last.
+    // Every engine failure advances the chain; speech never hangs silent.
+    var browserSpeak=function(){
+      if(my!==speakToken)return;
+      try{
+        if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined')throw Error('No browser voice');
+        if(!voices.length)loadVoices();
+        var u=new SpeechSynthesisUtterance(clean);
+        var v=pickVoice();if(v)u.voice=v;
+        u.rate=1.06;u.pitch=1;
+        u.onstart=function(){if(my===speakToken){rememberPlayback(clean);window.jarvisState.set('talking');}};
+        u.onend=endOk;u.onerror=endOk;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }catch(e){
+        var n=typeof document!=='undefined'&&document.getElementById('speechNotice');
+        if(n)n.textContent='Voice could not play. Try again in a moment.';
+        endOk();
+      }
+    };
+    var kokoroAttempt=function(){
+      if(my!==speakToken||tried.kokoro)return;
       tried.kokoro=true;
+      if(!kokoroReady&&!kokoroLoading)loadKokoro();
+      if(!kokoroReady){browserSpeak();return;}
       window.jarvisState.set('thinking');
       kokoroSpeak(clean,6500).then(function(blob){
-        if(my===speakToken)playBlob(blob);
-      }).catch(function(){
+        if(my===speakToken)playBlob(blob,null,null,browserSpeak);
+      }).catch(function(){if(my===speakToken)browserSpeak();});
+    };
+    if(forceBuiltin){browserSpeak();return;}
+    if(API&&API.ttsPiper&&!tried.piper){
+      tried.piper=true;
+      window.jarvisState.set('thinking');
+      var piperCall;
+      try{piperCall=API.ttsPiper(clean);}catch(e){kokoroAttempt();return;}
+      Promise.resolve(piperCall).then(function(r){
         if(my!==speakToken)return;
-        tried.kokoro=false;
-        if(!tried.voiceRetry){tried.voiceRetry=true;loadKokoro();setTimeout(function(){if(my===speakToken)speak(clean,done,false,tried);},1200);}
-        else{var n=document.getElementById('speechNotice');if(n)n.textContent='Voice is still loading. Try again in a moment.';endOk();}
-      });
+        if(r&&r.ok&&r.base64)playBlob(null,r.mime||'audio/wav',r.base64,kokoroAttempt);
+        else kokoroAttempt();
+      }).catch(function(){if(my===speakToken)kokoroAttempt();});
       return;
     }
-    if(!kokoroReady && (tried.voiceWaits=(tried.voiceWaits||0)+1)<=40){
-      var resume;
-      var wait=new Promise(function(resolve){resume=resolve;voiceWaiters.push(resolve);});
-      withinSpeechBudget(wait,500).then(function(){},function(){}).then(function(){
-        var pos=voiceWaiters.indexOf(resume);if(pos>=0)voiceWaiters.splice(pos,1);
-        if(my===speakToken)speak(clean,done,false,tried);
-      });
-      return;
-    }
-    var note=document.getElementById('speechNotice');
-    if(note)note.textContent='Voice is still loading. Try again in a moment.';
-    endOk();
+    kokoroAttempt();
   }
 
   // ---------------------------------------------------- on-screen text -
@@ -4325,7 +4345,7 @@
       pitch: (!s.voice || s.voice.pitch == null ? 1 : s.voice.pitch),
       provider: 'kokoro',
       kokoroVoice: (s.voice && s.voice.kokoroVoice) || 'am_michael',
-      piperVoice: (s.voice && s.voice.piperVoice) || 'ryan',
+      piperVoice: (s.voice && s.voice.piperVoice) || 'sam',
       piperDeclined: !!(s.voice && s.voice.piperDeclined),
     };
     var build=document.getElementById('updateVersion');
