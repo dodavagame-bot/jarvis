@@ -113,7 +113,7 @@
     "dist:linux": "electron-builder --linux deb --x64",
     "dist:mac": "electron-builder --mac dmg --universal",
     "start": "electron .",
-    "test": "node test-chat.js && node test-voice.js && node test-panels.js && node test-v218.js && node test-v219.js && node test-v220.js && node test-v223.js && node test-v226.js"
+    "test": "node test-chat.js && node test-voice.js && node test-panels.js && node test-v218.js && node test-v219.js && node test-v220.js && node test-v223.js && node test-v226.js && node test-v227.js"
   },
-  "version": "2.26.0"
+  "version": "2.27.0"
 }
