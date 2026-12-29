@@ -443,6 +443,10 @@
   .jarvisPanel{border-radius:5px}
   #settings .moreSettings .hint{line-height:1.5}
   @media(max-width:660px){#newsPanels.research.show{gap:5px}.newsCard{padding:6px}.score{grid-template-columns:1em 1fr 2em;gap:3px}}
+  #settings .micChoice {padding:2px 0 0}
+  #settings #micSelect {min-width:0;flex:1;margin:0;font-size:13px;text-overflow:ellipsis}
+  #settings #micSelect option:disabled {color:#aca6b5}
+  #settings #micSelect optgroup {background:#19181d;color:#eee}
   #btnWhisperInstall{display:none !important}
   .connBtns button[data-reconnect]{display:none !important}
   #settings .hint{font-size:11px}
@@ -462,7 +466,8 @@
   #settings .quick {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0}
   #settings .quick label,#settings .quick strong {margin:0;color:#f7f6fa;font-weight:500;font-size:14px}
   #settings #vibSelect {width:49%;font-size:13px}
-  #settings .micBarWrap{height:6px;margin:0;flex:1}
+  #settings .micBarWrap{display:block;height:9px;margin:0;flex:1;min-width:48px;background:#403d48}
+  #settings #micLevelBar{display:block;transition:width .05s linear}
   #settings .jbtn {border-color:#47434d;background:#201f25;opacity:1;padding:6px 11px;font-size:12px;min-height:30px}
   #settings .jbtn:hover{border-color:#ff768e;color:white}
   #settings .jbtn.primary {background:#ff4269;color:#12090c;border-color:transparent;font-weight:600}
@@ -591,14 +596,18 @@
         <label for="permAutoListen">Listen automatically</label>
         <label class="switch"><input type="checkbox" id="permAutoListen" checked><span class="slider"></span></label>
       </div>
-      <label for="micSelect">Microphone / headphones</label>
-      <select id="micSelect"><option value="">Finding microphones…</option></select>
-      <div class="btnRow"><button id="btnMicRefresh" type="button" class="jbtn">Refresh microphone list</button></div>
+      <div class="quick micChoice">
+        <label for="micSelect">Microphone</label>
+        <select id="micSelect" aria-describedby="micResult">
+          <option value="">Auto · Prefer headset</option>
+        </select>
+      </div>
       <div class="quick">
         <button id="btnMicTest" type="button" class="jbtn primary">Test microphone</button>
         <div class="micBarWrap" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="micMeter"><div id="micLevelBar"></div></div>
       </div>
-      <div class="miniResult" id="micResult" role="status">Real headphones are selected automatically. Oculus/virtual microphones are skipped.</div>
+      <div class="btnRow"><button id="btnMicRefresh" type="button" class="jbtn">Refresh microphone list</button></div>
+      <div class="miniResult" id="micResult" role="status">Auto prefers a headset mic. Virtual inputs require a manual choice.</div>
       <section id="familyArea" aria-label="Family">
         <div class="quick">
           <strong>Family</strong>

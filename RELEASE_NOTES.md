@@ -1,12 +1,13 @@
-# Jarvis v2.25.0
+# Jarvis v2.26.0
 
-## Features added
-
-- Brain reset: normal conversation, no canned command lines, never mentions YouTube/TikTok/apps unless asked, hello once, “I’m good” answered naturally by the brain.
-- Brain waits longer and races two free models; streamed words start speaking early. Fallback is only “Sorry, I missed that. Say it again?”
-- Settings microphone list: all headphones/mics shown, real headphones auto-selected, Oculus/virtual skipped, choice saved, Refresh list button.
-- Test microphone bar is more sensitive and shows which mic is used.
+## What is new
+- Normal conversation: no repeated greeting, no canned lines, no unasked YouTube/TikTok/app offers. Follow-ups keep the topic.
+- Microphones: Settings lists headset mics and headphone outputs, Auto prefers a real headset, Oculus/virtual inputs need a manual choice, choice is saved, Refresh list button back.
+- Test microphone uses the same stream as listening; the bar moves with your voice and test words do not go to chat.
+- Echo filter: Jarvis ignores its own voice picked up by the mic.
+- Voice stays Michael (Kokoro), free, no key. No bad system-voice backup while Michael loads.
+- Free brain with a small local Qwen backup only if free chat fails (first setup downloads about 512 MB, no key/account).
+- Simple Settings kept; Update button stays at the top of Settings.
 
 ## Checks
-
-Code tests only; real voice/mic/headphones untested on Windows PC.
+Code tests only. Real mic/headphones/voice/second monitor still need testing on Nemour's Windows PC. Not perfect until he tests it.

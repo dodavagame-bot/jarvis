@@ -102,7 +102,7 @@ const DEFAULT_CONFIG = {
   // chosen camera deviceId ('' = Windows default camera).
   connections: {},
   cameraId: '',
-  micId: '', // v2.6.3 chosen microphone (headset), '' = Windows default
+  micId: '', // Empty means Auto. Save only a manual device ID.
   // v2.4.2: Google Voice number he saved (display/open only — Jarvis
   // cannot answer calls), and the Flipper learned-remote name for LED.
   phoneNumber: '',
@@ -154,7 +154,7 @@ function loadConfig() {
       return out;
     })(),
     cameraId: typeof cfg.cameraId === 'string' ? cfg.cameraId.slice(0, 300) : '',
-    micId: typeof cfg.micId === 'string' ? cfg.micId.slice(0, 300) : '',
+    micId: typeof cfg.micId === 'string' && !/^(?:default|communications)$/i.test(cfg.micId) ? cfg.micId.slice(0, 300) : '',
     phoneNumber: typeof cfg.phoneNumber === 'string' ? cfg.phoneNumber.slice(0, 30) : '',
     ledRemote: typeof cfg.ledRemote === 'string' ? cfg.ledRemote.slice(0, 80) : '',
     secondMonitor: cfg.secondMonitor !== false,
@@ -1773,24 +1773,64 @@ ipcMain.handle('jarvis:clear-memory', () => {
   return publicState();
 });
 
-// v2.6.1: a plain greeting always gets an answer, even with no key or
-// a broken connection — and chat errors are plain words, never raw
-// TypeError text on screen.
-let greetedOnceMain=false, helloAgainMain=0; // v2.20 full greeting once per session
-function greetingReply(userText) {
-  const t = String(userText || '').trim().toLowerCase().replace(/[!?.\s]+$/, '');
-  if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening|bonjou|bonjour|hola)( jarvis)?$/.test(t)) {
-    if (!greetedOnceMain) { greetedOnceMain=true;
-      return 'Hey, I am here. What’s up?'; }
-    return ['I am here.','What’s on your mind?','Go ahead.','I’m with you.'][(helloAgainMain++)%4];
-  }
-  if (/^(i am|i'm|im) (tired|sad|bad|not good|having a bad day)$/.test(t)) return 'I am sorry, sir. I am here with you. Want to tell me what happened?';
-  if (/^(thank you|thanks|merci|gracias)( jarvis)?$/.test(t)) return 'You are welcome.';
-  if (/^(bye|goodbye|good night)( jarvis)?$/.test(t)) return 'Goodbye. I will be here when you need me.';
-  return '';
+// The existing free chat route remains the default. After a service failure,
+// prepare a small cached CPU model with the runtime already used for voice.
+// An explicitly selected local model never falls back to a network chat.
+let cpuProcess=null, cpuReady=false, cpuJob=null, cpuId=0, cpuRetry=0, cpuBootTimer;
+let internetRetry=0, sessionGreeted=false;
+function closeConversation(child){
+  if(!child || child!==cpuProcess)return;
+  cpuProcess=null;cpuReady=false;
+  clearTimeout(cpuBootTimer);
+  cpuRetry=Date.now()+90000;
+  if(cpuJob)cpuJob.finish(Error('Conversation process stopped'));
+  try{child.kill();}catch(_){}
 }
-function plainChatError(e) {
-  return 'Sorry, sir, I missed that. Can you say it again?';
+function prepareConversation(cachedOnly=false){
+  if(cpuProcess)return true;
+  if(Date.now()<cpuRetry || quitting)return false;
+  try{
+    const cache=path.join(app.getPath('userData'),'conversation');
+    const marker=path.join(cache,'ready-qwen-05');
+    if(cachedOnly && !fs.existsSync(marker))return false;
+    require.resolve('@huggingface/transformers');
+    const child=cpuProcess=require('electron').utilityProcess.fork(path.join(__dirname,'providers.js'),[],{serviceName:'Jarvis conversation'});
+    child.once('exit',()=>closeConversation(child));
+    child.once('error',()=>closeConversation(child));
+    child.on('message',msg=>{
+      if(child!==cpuProcess || !msg)return;
+      if(msg.ready===false){closeConversation(child);return;}
+      if(msg.ready===true){
+        clearTimeout(cpuBootTimer);cpuReady=true;
+        fs.promises.writeFile(marker,'1').catch(()=>{});
+      }else if(cpuJob && cpuJob.id===msg.id){
+        if(typeof msg.partial==='string')cpuJob.partial(msg.partial);
+        else cpuJob.finish(msg.error?Error('Local chat failed'):null,msg.text);
+      }
+    });
+    cpuBootTimer=setTimeout(()=>closeConversation(child),600000);
+    child.postMessage({type:'load',cache});return true;
+  }catch(_){closeConversation(cpuProcess);return false;}
+}
+function cpuChat({history,system,userText,signal,onToken}){
+  return new Promise((resolve,reject)=>{
+    if(!cpuReady || !cpuProcess || signal.aborted){reject(Error('Local chat unavailable'));return;}
+    const child=cpuProcess,id=++cpuId;
+    const cancel=()=>{
+      try{child.postMessage({type:'cancel',id});}catch(_){}
+      finish(Error('cancelled'));
+    };
+    function finish(error,text){
+      if(cpuJob?.id!==id)return;
+      cpuJob=null;
+      signal.removeEventListener('abort',cancel);
+      if(error)reject(error);else resolve({text});
+    }
+    cpuJob={id,partial:onToken,finish};
+    signal.addEventListener('abort',cancel,{once:true});
+    try{child.postMessage({type:'chat',id,system,history,userText,expires:Date.now()+8300});}
+    catch(e){finish(e);}
+  });
 }
 
 let cachedLocalModel='', localCacheAt=0;
@@ -1811,52 +1851,87 @@ ipcMain.on('jarvis:cancel-turn',(e,turn)=>{
   taskEpoch++;
   if(currentChat && currentChat.turn<=turn)currentChat.abort();
 });
-ipcMain.handle('jarvis:chat', async (_e, userText, turn, context) => {
-  if(!win || _e.sender!==win.webContents)return {text:''};
-  if(currentChat)currentChat.abort();
-  const ctrl=new AbortController();
-  const active=currentChat={turn,abort:()=>ctrl.abort()};
+ipcMain.handle('jarvis:chat',async(event,userText,turn)=>{
+  if(!win || event.sender!==win.webContents)return {text:''};
   const text=String(userText||'').trim().slice(0,8000);
+  if(!text)return {text:''};
+  currentChat?.abort();
+  const cancel=new AbortController();
+  const active=currentChat={turn,abort:()=>cancel.abort()};
+  const current=()=>!cancel.signal.aborted && currentChat===active;
+  let sent='';
   try{
-    const cfg=loadConfig(),mem0=loadMemory();
-    const history=mem0.history.filter(h=>h&&typeof h.text==='string'&&!/^(?:sorry, sir, I missed|my brain is resting|good (?:evening|morning|afternoon), sir|i could not reach chat|i can still handle your commands|hey, sir\. what would you like to do)/i.test(h.text) && !/i can still handle your commands/i.test(h.text)).slice(-12);
-    const priorCount=history.length;
-    if(Array.isArray(context)){
-      for(const h of context.slice(-6)){
-        if(h && ['user','assistant'].includes(h.role)&&typeof h.text==='string')history.push({role:h.role,text:h.text.slice(0,400)});
-      }
-    }
-    const greet=greetingReply(text);
-    if(greet)return {text:greet};
+    const cfg=loadConfig();
+    // Leave pre-update history in the user's file, but never prime a new
+    // conversation with scripted greetings, offers or old connection errors.
+    const history=loadMemory().history.filter(h=>h && h.dialogue===224 &&
+      (h.role==='user' || h.role==='assistant') && typeof h.text==='string').slice(-12);
+    const policy=providers.conversation(text,history,systemPromptWithMemory(),sessionGreeted);
     refreshLocalCache();
-    const local=cfg.provider==='local'?cfg.localModel:cachedLocalModel;
-    const raceLocal=!!local && cfg.provider!=='local';
-    const system=systemPromptWithMemory();
-    const runOne=(provider,model,deadlineMs)=>providers.runChat({
-      provider,model,deadlineMs,signal:ctrl.signal,key:null,tools:[],history,system,userText:text,
-      onToken:t=>{
-        if(!ctrl.signal.aborted&&active===currentChat&&win&&!win.isDestroyed()&&_e.sender===win.webContents)
-          win.webContents.send('jarvis:chat-token',t,turn);
+    async function attempt(provider,model,firstMs){
+      const ctrl=new AbortController();
+      const stop=()=>ctrl.abort();
+      cancel.signal.addEventListener('abort',stop,{once:true});
+      let timer=setTimeout(stop,firstMs);
+      const onToken=raw=>{
+        if(!current() || ctrl.signal.aborted)return;
+        const usable=providers.spokenAnswer(raw,policy,false);
+        if(!usable || usable.length<=sent.length || !usable.startsWith(sent))return;
+        if(!sent){clearTimeout(timer);timer=setTimeout(stop,7800);}
+        sent=usable;
+        if(policy.welcome)sessionGreeted=true;
+        if(win && !win.isDestroyed() && event.sender===win.webContents)win.webContents.send('jarvis:chat-token',sent,turn);
+      };
+      const opts={provider,model,deadlineMs:8500,signal:ctrl.signal,tools:[],history,system:policy.system,userText:text,onToken};
+      try{
+        const generate=()=>provider==='cpu'?cpuChat(opts):providers.runChat(opts);
+        const reply=await generate();
+        let clean=providers.spokenAnswer(reply?.text,policy,true);
+        if(!clean && !sent && current() && !ctrl.signal.aborted){
+          // Retry a reply made entirely of boilerplate within the same deadline.
+          opts.system+=' Give a different response. Ask one short, specific question about the last thing the person said. Skip every preamble.';
+          clean=providers.spokenAnswer((await generate())?.text,policy,true);
+        }
+        if(!clean || ctrl.signal.aborted)throw Error('No usable response');
+        return sent && !clean.startsWith(sent)?sent:clean;
+      }catch(error){
+        if(sent && current())return sent;
+        throw error;
+      }finally{
+        clearTimeout(timer);cancel.signal.removeEventListener('abort',stop);stop();
       }
-    }).then(r=>{if(!r?.text?.trim())throw Error('Empty reply');return r;});
-    let result;
-    if(cfg.provider==='local')result=await runOne('local',local,4200);
-    else{
-      const racers=[runOne('free','openai-fast',4200),runOne('free','openai',4200)];
-      if(raceLocal)racers.push(runOne('local',local,4200));
-      result=await Promise.any(racers);
     }
-    if(ctrl.signal.aborted||active!==currentChat)return {text:''};
-    const reply=result.text.trim();
-    const mem=loadMemory();
-    for(const h of history.slice(priorCount))mem.history.push({...h,ts:Date.now()});
-    mem.history.push({role:'user',text,ts:Date.now()},{role:'assistant',text:reply,ts:Date.now()});
+    let reply;
+    const selected=cfg.provider==='local';
+    const local=selected?cfg.localModel:cachedLocalModel;
+    const backup=local?'local':cpuReady?'cpu':'';
+    if(selected || (backup && Date.now()<internetRetry)){
+      reply=await attempt(backup,local,3450);
+    }else{
+      try{
+        reply=await attempt('free',providers.PROVIDERS.free.chatModel,backup?1250:3250);
+        internetRetry=0;
+      }catch(error){
+        if(!current())return {text:''};
+        internetRetry=Date.now()+60000;
+        const available=cachedLocalModel?'local':cpuReady?'cpu':'';
+        if(!available)throw error;
+        reply=await attempt(available,cachedLocalModel,2200);
+      }
+    }
+    if(!current())return {text:''};
+    sessionGreeted=true;
+    const mem=loadMemory(),ts=Date.now();
+    mem.history.push({role:'user',text,ts,dialogue:224},{role:'assistant',text:reply,ts,dialogue:224});
     saveMemory(mem);
     return {text:reply};
-  }catch(err){
-    if(ctrl.signal.aborted)return {text:''};
-    return {unavailable:true,text:'Sorry, I missed that. Say it again?'};
-  }finally{ctrl.abort();if(currentChat===active)currentChat=null;}
+  }catch(error){
+    if(!current())return {text:''};
+    if(sent)return {text:sent};
+    if(loadConfig().provider==='local')return {unavailable:true,text:'The selected local model didn’t respond.'};
+    const preparing=!cachedLocalModel && !cpuReady && prepareConversation();
+    return {unavailable:true,text:preparing?'Chat is unavailable while the local model sets up.':'Chat is unavailable right now.'};
+  }finally{cancel.abort();if(currentChat===active)currentChat=null;}
 });
 
 ipcMain.handle('jarvis:vision',async (event,imageBase64,question)=>{
@@ -1874,7 +1949,9 @@ ipcMain.handle('jarvis:save-auto-listen', (_e, on) => {
 });
 ipcMain.handle('jarvis:save-mic', (_e, deviceId) => {
   const cfg = loadConfig();
-  cfg.micId = String(deviceId || '').slice(0, 300);
+  if(!win || _e.sender!==win.webContents || typeof deviceId!=='string' ||
+     /^(?:default$|communications$|output:)/i.test(deviceId) || deviceId.length>300)return null;
+  cfg.micId = deviceId;
   saveConfig(cfg);
   return publicState();
 });
@@ -2611,7 +2688,8 @@ function createWindow() {
     // This setup was unreachable inside the capture-only branch.
     win.webContents.once('did-finish-load', () => {
       setTimeout(() => ensureWhisper().catch(() => {}), 1500);
-      setTimeout(refreshLocalCache, 3200);
+      setTimeout(refreshLocalCache, 700);
+      if(loadConfig().provider!=='local')setTimeout(()=>prepareConversation(true),2500);
       setTimeout(() => {
         if (!voiceProcess) ensurePiper(false).catch(() => {});
       }, 5500);
@@ -2748,7 +2826,7 @@ process.on('unhandledRejection', err => {
   console.error('Jarvis promise error (kept running): ' + (err && err.message));
 });
 
-app.on('before-quit',()=>{quitting=true;closeVoiceProcess(voiceProcess);if(familySvc)familySvc.close();});
+app.on('before-quit',()=>{quitting=true;currentChat?.abort();closeConversation(cpuProcess);closeVoiceProcess(voiceProcess);if(familySvc)familySvc.close();});
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {

@@ -832,7 +832,7 @@ async function scanWifi() {
     devices: devices.slice(0, 60),
     message: 'Found ' + devices.length + ' device' + (devices.length === 1 ? '' : 's') +
       ' on your Wi-Fi (' + info.base + '.x).' +
-      (roku ? ' Roku found at ' + roku.ip + ' — say "open YouTube on Roku" or "pause Roku".' : ' No Roku answered this time.')
+      (roku ? ' Roku found at ' + roku.ip + '.' : ' No Roku answered this time.')
   };
 }
 

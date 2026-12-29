@@ -25,7 +25,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   getMemory: () => ipcRenderer.invoke('jarvis:get-memory'),
   addFact: fact => ipcRenderer.invoke('jarvis:add-fact', fact),
   clearMemory: () => ipcRenderer.invoke('jarvis:clear-memory'),
-  chat: (userText, turn, context) => ipcRenderer.invoke('jarvis:chat', userText, turn, context),
+  chat: (userText, turn) => ipcRenderer.invoke('jarvis:chat', userText, turn),
   cancelTurn: turn => ipcRenderer.send('jarvis:cancel-turn', turn),
   keyboard: command => ipcRenderer.invoke('jarvis:keyboard', command),
   vision: (imageBase64, question, userText) =>

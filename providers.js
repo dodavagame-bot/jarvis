@@ -15,7 +15,7 @@ const PROVIDERS = {
     baseUrl: 'https://text.pollinations.ai/openai',
     chatModel: 'openai-fast',
     visionModel: null,
-    note: 'Built in, no key, no payment. Online availability and rate limits vary. Commands and greetings run locally.'
+    note: 'Built in, no key, no payment. Online availability and rate limits vary. Commands run locally.'
   },
   gemini: {
     label: 'Gemini',
@@ -90,15 +90,67 @@ const PROVIDERS = {
 };
 
 const SYSTEM_PROMPT = [
-  'You are {assistantName}, a helpful spoken assistant. Talk naturally like Gemini Live, in a calm conversational voice.',
-  'Answer directly. Lead with one short sentence and expand if asked. Use {userTitle} sparingly.',
-  'Talk like a normal person in a real conversation. Answer what he just said, remember the topic, and ask a natural follow-up only when it fits.',
-  'Never repeat a greeting, never repeat your last line, and never use canned lines. If he says he is good, respond to that naturally.',
-  'NEVER mention commands, YouTube, TikTok, apps, opening things, or what you can do unless he asked about that exact thing.',
-  'Commands run through local controls only when he asks. Never say do it yourself or open Settings for an action you can actually perform.',
-  'Do not claim you opened an app, changed a device, learned a preference or completed a task without confirmation.',
-  'Never ask for passwords. Help explain schoolwork and do not submit it. No online cheating.'
+  'You are {assistantName}, a voice assistant in an ongoing conversation. Speak directly to the person in a natural, relaxed voice.',
+  'Start with a short, specific answer. Use everyday language and contractions. Use {userTitle} only if appropriate.',
+  'Follow the latest topic. Resolve references from prior turns and respect topic changes. Acknowledge feelings briefly, then respond to the substance.',
+  'Ask one relevant question when it would help. Avoid a question at the end of every reply. Do not repeat a question the user just answered.',
+  'Skip introductions, generic offers of help, capability lists and unrelated suggestions. Never advertise apps, videos or tasks.',
+  'This channel is conversation only. Never claim to control a device, open an app or perform an action. Commands are handled separately.',
+  'Never ask for passwords. Explain schoolwork without submitting it. Do not assist with online cheating.'
 ].join(' ');
+
+// Use the same conversation policy for the network model and both local
+// engines. These instructions describe the turn, never the words to speak.
+function conversation(text,history,system,alreadyGreeted){
+  const user=text.trim().replace(/[’]/g,"'").replace(/\s+/g,' ');
+  const hello=/^(?:(?:hey|hi|hello|yo|good (?:morning|afternoon|evening)|bonjour|bonjou|hola)(?:[\s,!]+jarvis)?|jarvis)[\s.!?,]*$/i.test(user);
+  const welcome=hello && !alreadyGreeted;
+  const mood=/^(?:(?:i'm|im|i am|i feel|doing|i'm doing|i am doing) )?(?:pretty |really |not |very )?(?:well|good|fine|okay|ok|great|bad|sad|tired|bored|happy|alright|stressed|excited)(?:[, ]+(?:thanks?|thank you|and you|how about you))?[.!?]*$/i.test(user);
+  const previous=history.filter(h=>h.role==='user').slice(-2).map(h=>h.text).join(' ');
+  const apps=/\b(?:you\s*tube|tik\s*tok)\b/i;
+  const requested=/^(?:(?:hey |hello )?jarvis[, ]+)?(?:which|what) (?:other )?(?:apps?|sites?|websites?) (?:can|do|could) you (?:open|launch|support)\b/i.test(user) ||
+    (apps.test(user) && /^(?:(?:hey |hello )?jarvis[, ]+)?(?:(?:can|could|would|will|do) you (?:open|launch|access|play|support)|are you able to (?:open|launch|play))\b/i.test(user));
+  const related=apps.test(user) || (apps.test(previous) && !mood && !hello && /\b(?:it|they|that|there|those|them|its|their|these|this)\b/i.test(user));
+  let instruction=welcome
+    ? 'This is the first greeting. Greet briefly once and ask how they are, in your own words.'
+    : 'Continue without any greeting, introduction or return to small talk.';
+  if(hello && alreadyGreeted)instruction+=' The user is checking in again. Acknowledge them briefly in context without restarting the conversation.';
+  if(mood)instruction+=' They just told you how they feel. Respond to that specific feeling and ask one fresh, easy follow-up about it. Avoid topics they have not raised.';
+  if(!related && !requested)instruction+=' Stay on their subject. Leave out all app and website names.';
+  if(!requested)instruction+=' Do not offer to open, play or launch anything.';
+  const last=history.at(-1);
+  return {system:system+' '+instruction,welcome,mood,requested,related,prior:last?.role==='assistant'?last.text:''};
+}
+
+// Wait for a whole sentence before releasing generated text to audio. This
+// keeps a fragmented app pitch or a duplicate greeting out of both speech
+// and memory. The result is cumulative for the renderer's speech queue.
+function spokenAnswer(raw,policy,final){
+  let text=String(raw||'').replace(/\s+/g,' ').trim().replace(/^(?:assistant|jarvis)\s*:\s*/i,'');
+  if(!final){
+    const full=text.match(/^.*[.!?](?:["”')\]]+)?(?=\s|$)/);
+    if(!full)return '';
+    text=full[0];
+  }
+  const parts=text.split(/(?<=[.!?])\s+/);
+  const kept=[];
+  const greet=/^(?:hi(?: there)?|hey(?: there)?|hello(?: there)?|good (?:morning|afternoon|evening)|welcome back|greetings|bonjour|hola)\b(?:[ ,]+(?:again|sir|friend|jarvis|there))?[\s,!?.:–—-]*/i;
+  for(let s of parts){
+    s=s.replace(/^[#>*_~\s]+/,'').trim();
+    if(!policy.welcome || kept.length)s=s.replace(greet,'').trim();
+    if(!s)continue;
+    if(!policy.welcome && /^(?:and )?(?:how (?:are you|is your day|have you been)|how[’']s your day)(?: doing| going| feeling)?(?: today| now| lately)?[, ]*(?:sir)?(?:[, ]*(?:what did you do|what are you working on) today)?[?!. ]*$/i.test(s))continue;
+    if(policy.mood && /^(?:(?:i(?:[’']m| am) )?(?:so )?glad to hear (?:it|that)|that[’']s (?:great|good) to hear|nice|great|good)[, ]*(?:sir)?[.! ]*$/i.test(s))continue;
+    if(!policy.requested && /\b(?:you\s*tube|tik\s*tok)\b/i.test(s)){
+      if(!policy.related || /\b(?:i can|i could|i will|i[’']ll|we can|want me to|how about|shall (?:i|we)|would you like|let me|let[’']s|opening|launching)\b/i.test(s))continue;
+    }
+    if(!policy.requested && /\b(?:i can|i could|would you like me to|want me to|shall i|let me|i[’']ll) (?:also |always |still |just )?(?:open|launch|pull up|play)\b/i.test(s))continue;
+    if(!policy.requested && /^(?:what can i (?:do|help)|how can i (?:help|assist)|what are you working on today|what did you do today|i can still handle your commands)\b/i.test(s))continue;
+    if(policy.prior && /[?]$/.test(s) && policy.prior.toLowerCase().endsWith(s.toLowerCase()))continue;
+    if(s && s!==kept[kept.length-1])kept.push(s);
+  }
+  return kept.join(' ').trim();
+}
 
 // Tools the AI may use. The main process filters this list by the user's
 // permission toggles before sending it to the provider.
@@ -375,7 +427,7 @@ function normalizeChatOpts(opts) {
     key: typeof o.key === 'string' ? o.key : '',
     system: typeof o.system === 'string' && o.system ? o.system : 'You are Jarvis. Answer short and plain.',
     history: normalizeHistory(o.history),
-    userText: textOf(o.userText) || 'hello',
+    userText: textOf(o.userText),
     tools: normalizeTools(o.tools),
     model: typeof o.model === 'string' ? o.model : '', deadlineMs: o.deadlineMs||2800,
     onToken: typeof o.onToken === 'function' ? o.onToken : null,
@@ -472,7 +524,7 @@ async function spokenChat(opts,meta,local){
     external.addEventListener('abort',abort,{once:true});
   }
   let answer='',done=false;
-  const timer=setTimeout(abort,opts.deadlineMs||2500);
+  const timer=setTimeout(abort,opts.deadlineMs||3500);
   const messages=[{role:'system',content:opts.system}];
   for(const h of opts.history.slice(-12))messages.push({role:h.role,content:h.text.slice(0,800)});
   messages.push({role:'user',content:opts.userText});
@@ -485,6 +537,7 @@ async function spokenChat(opts,meta,local){
     const item=data.choices && data.choices[0];
     if(!item)return;
     const segment=textOf((item.delta||item.message||{}).content);
+    if(item.message && answer && segment.startsWith(answer))answer='';
     if(segment){
       answer+=segment;
       if(!controller.signal.aborted && opts.onToken)opts.onToken(answer);
@@ -494,7 +547,7 @@ async function spokenChat(opts,meta,local){
   try{
     const response=await fetch(local?meta.baseUrl+'/chat/completions':meta.baseUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-      body:JSON.stringify({model:opts.model||meta.chatModel,messages,temperature:.6,stream:true,max_tokens:112})
+      body:JSON.stringify({model:opts.model||meta.chatModel,messages,temperature:.72,stream:true,max_tokens:140})
     });
     if(!response.ok)throw Error('Chat HTTP '+response.status);
     if(!response.body?.getReader || /application\/json/i.test(response.headers?.get?.('content-type')||'')){
@@ -561,7 +614,7 @@ async function chatGemini(opts, meta) {
     const calls = parts.filter(p => p.functionCall);
     if (!calls.length) {
       const text = parts.filter(p => typeof p.text === 'string').map(p => p.text).join(' ').trim();
-      return { text: text || 'I am here.' };
+      return text ? {text} : {text:'',unavailable:true};
     }
     const responses = [];
     for (const p of calls) {
@@ -604,7 +657,8 @@ async function chatOpenAI(opts, meta) {
     messages.push(msg);
     const calls = asArray(msg.tool_calls).filter(c => c && c.function && typeof c.function.name === 'string');
     if (!calls.length) {
-      return { text: textOf(msg.content) || 'I am here.' };
+      const content=textOf(msg.content);
+      return content ? {text:content} : {text:'',unavailable:true};
     }
     for (const c of calls) {
       let args = {};
@@ -654,7 +708,7 @@ async function chatAnthropic(opts, meta) {
     const uses = content.filter(b => b.type === 'tool_use');
     if (!uses.length) {
       const text = content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ').trim();
-      return { text: text || 'I am here.' };
+      return text ? {text} : {text:'',unavailable:true};
     }
     const results = [];
     for (const u of uses) {
@@ -750,4 +804,65 @@ async function runVision(rawOpts) {
   return { text: content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ').trim() || 'I could not make out the image.' };
 }
 
-module.exports = { PROVIDERS, SYSTEM_PROMPT, ALL_TOOLS, toolsForPerms, testConnection, runChat, runVision, normalizeChatOpts, normalizeHistory, normalizeTools, textOf };
+// In Electron this module can also run as a utility process. Model loading
+// and CPU inference must stay off the window and the main event loop.
+function runConversationWorker(port){
+  let generate, runtime, active, queue=Promise.resolve(), newest=0;
+  async function load(cache){
+    const fs=require('node:fs');
+    await fs.promises.mkdir(cache,{recursive:true});
+    runtime=require('@huggingface/transformers');
+    runtime.env.cacheDir=cache;
+    runtime.env.allowLocalModels=false;
+    runtime.env.useFSCache=true;
+    generate=await runtime.pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{
+      device:'cpu',dtype:'q8',cache_dir:cache,
+      session_options:{intraOpNumThreads:3,interOpNumThreads:1}
+    });
+    port.postMessage({ready:true});
+  }
+  async function answer(job){
+    if(!generate || job.id!==newest || Date.now()>job.expires)return;
+    const stop=new runtime.InterruptableStoppingCriteria();
+    active={id:job.id,stop};
+    let text='';
+    const streamer=new runtime.TextStreamer(generate.tokenizer,{
+      skip_prompt:true,skip_special_tokens:true,
+      callback_function(delta){
+        if(newest!==job.id || Date.now()>job.expires){stop.interrupt();return;}
+        text+=delta;
+        port.postMessage({id:job.id,partial:text});
+      }
+    });
+    const messages=[{role:'system',content:job.system}];
+    for(const h of job.history.slice(-6))messages.push({role:h.role,content:h.text.slice(0,360)});
+    messages.push({role:'user',content:job.userText.slice(-3600)});
+    try{
+      const result=await generate(messages,{
+        streamer,stopping_criteria:[stop],max_new_tokens:88,do_sample:true,
+        temperature:.65,top_p:.9,repetition_penalty:1.12,return_full_text:false
+      });
+      const output=result?.[0]?.generated_text;
+      const final=typeof output==='string'?output:output?.at(-1)?.content;
+      if(newest===job.id)port.postMessage({id:job.id,text:String(final||text).trim()});
+    }finally{active=null;}
+  }
+  port.on('message',({data})=>{
+    if(data.type==='load'){
+      load(data.cache).catch(()=>port.postMessage({ready:false}));
+      return;
+    }
+    if(data.type==='cancel'){
+      if(newest===data.id)newest=0;
+      if(active?.id===data.id)active.stop.interrupt();
+      return;
+    }
+    if(data.type!=='chat')return;
+    newest=data.id;
+    if(active)active.stop.interrupt();
+    queue=queue.then(()=>answer(data)).catch(()=>port.postMessage({id:data.id,error:true}));
+  });
+}
+if(process.parentPort)runConversationWorker(process.parentPort);
+
+module.exports = { PROVIDERS, SYSTEM_PROMPT, conversation, spokenAnswer, runConversationWorker, ALL_TOOLS, toolsForPerms, testConnection, runChat, runVision, normalizeChatOpts, normalizeHistory, normalizeTools, textOf };

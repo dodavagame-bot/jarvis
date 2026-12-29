@@ -1,0 +1,10 @@
+const fs=require('fs');let n=0,f=0;const ok=(c,m)=>{n++;console.log((c?'ok ':'FAIL ')+m);if(!c)f++};
+const r=fs.readFileSync('renderer.js','utf8'),h=fs.readFileSync('index.html','utf8'),p=fs.readFileSync('providers.js','utf8'),m=fs.readFileSync('main.js','utf8');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.26.0','version 2.26.0');
+ok(h.includes('id="micSelect"')&&h.includes('id="btnMicRefresh"'),'mic list + refresh visible');
+ok(h.includes('#btnWhisperInstall{display:none'),'whisper install clutter hidden');
+ok(r.includes('virtualAudio')&&r.includes('manual only'),'oculus/virtual manual only');
+ok(r.includes('forceBuiltin || tried.kokoro'),'no system voice before Michael');
+ok(p.includes('spokenAnswer')&&p.includes('conversation'),'anti-canned conversation filter');
+ok(!/sk-[A-Za-z0-9]{20,}/.test(r+m+p),'no shared api key');
+console.log(f?`FAIL ${f}/${n}`:`ALL PASS ${n}/${n}`);process.exit(f?1:0);
