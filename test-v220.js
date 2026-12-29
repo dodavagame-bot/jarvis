@@ -77,6 +77,6 @@ ok('distinct jet outline',points('jet').length>800 && points('car').length>500);
 ok('greeting control moved to one place',P.includes('hello && !alreadyGreeted') && !R.includes('function localGreeting'));
 ok('family ring is wired to Electron',M.includes("ipcMain.handle('jarvis:family-ring'") &&
   read('preload.js').includes("ipcRenderer.invoke('jarvis:family-ring'"));
-ok('version 2.26.0',JSON.parse(read('package.json')).version==='2.26.0');
+ok('version 2.27.0',JSON.parse(read('package.json')).version==='2.27.0');
 console.log(pass+'/'+(pass+fail)+' routing checks');
 if(fail)process.exitCode=1;
