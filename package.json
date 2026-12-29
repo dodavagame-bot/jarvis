@@ -115,5 +115,5 @@
     "start": "electron .",
     "test": "node test-chat.js && node test-voice.js && node test-panels.js && node test-v218.js && node test-v219.js && node test-v220.js && node test-v223.js && node test-v226.js && node test-v227.js"
   },
-  "version": "2.28.0"
+  "version": "2.29.0"
 }

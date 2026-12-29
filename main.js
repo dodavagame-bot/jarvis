@@ -747,6 +747,13 @@ ipcMain.handle('jarvis:open-app', async (_e, target) => {
   const r = await control.openApp(String(target || '').trim());
   return { result: r.result };
 });
+ipcMain.handle('jarvis:close-app', async (_e, target) => {
+  const cfg = loadConfig();
+  if (!cfg.perms.apps) return { result: 'Opening apps is turned off — turn it on in Settings, sir.' };
+  dockJarvis();
+  const r = await control.closeApp(String(target || '').trim());
+  return { result: r.result };
+});
 
 // ---- v2.4.2 Jarvis phone number (Google Voice, honest) ----
 ipcMain.handle('jarvis:save-phone', (_e, number) => {

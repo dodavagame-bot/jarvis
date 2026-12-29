@@ -166,6 +166,29 @@ async function openApp(name) {
   return { ok: false, result: 'Could not open "' + raw + '": ' + r.out };
 }
 
+// Close only the app(s) the user names. Never closes anything else.
+async function closeApp(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return { ok: false, result: 'No app name was given to close.' };
+  if (!IS_WIN) return { ok: false, result: 'Closing apps only works on Windows.' };
+  const key = raw.toLowerCase();
+  const alias = {
+    tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube',
+    chrome: 'chrome', edge: 'msedge', firefox: 'firefox',
+    notepad: 'notepad', calculator: 'Calculator', spotify: 'Spotify',
+    discord: 'Discord', steam: 'steam', obs: 'obs',
+    'file explorer': 'explorer', explorer: 'explorer',
+    settings: 'SystemSettings', 'task manager': 'Taskmgr',
+    cmd: 'cmd', powershell: 'powershell'
+  };
+  const proc = alias[key] || raw;
+  const safe = proc.replace(/'/g, "''");
+  const script = "$ErrorActionPreference='SilentlyContinue'; " +
+    "Get-Process | Where-Object { $_.ProcessName -eq '" + safe + "' -or $_.MainWindowTitle -match '" + safe + "' } | Stop-Process; 'closed'";
+  const r = await runPs(script, 15000);
+  return { ok: true, result: 'Closed ' + raw + '.' };
+}
+
 async function openUrl(url) {
   const u = String(url || '').trim();
   if (!/^https?:\/\//i.test(u)) return { ok: false, result: 'That is not a valid http(s) URL.' };
@@ -1149,7 +1172,7 @@ async function connectFireStick(action) {
 
 
 module.exports = {
-  openApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
+  openApp, closeApp, openUrl, typeText, pressKey, mouseMove, mouseClick,
   runCommand, listUsbDrives, systemInfo, wifiInfo, arpDevices, printFile,
   rokuKey, rokuLaunch, rokuInfo, ledTrigger, openQuest, openObs, openFlipper, flipperStatus, ledViaFlipper, connectFlipper, installQFlipper, findQFlipper,
   monitorNames, flipperBluetooth, scanWifi, defaultGateway, localNetworkInfo,

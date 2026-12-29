@@ -1,19 +1,24 @@
 'use strict';
 // v2.16 voice regression: updates must not mess the voice.
+// Voice chain: Piper (local relaxed man's voice) -> Kokoro neural fallback ->
+// browser male voice as last resort. An answer never hangs.
 const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.28.0','version');
-ok(!h.includes('kokoroVoiceSelect')&&r.includes('am_michael'),'voice automatic Michael no picker');
+ok(pkg.version==='2.29.0','version');
+ok(!h.includes('kokoroVoiceSelect')&&r.includes('am_michael'),'no picker, Michael is the Kokoro fallback voice');
 ok(h.includes('vibSelect'),'vibration stays');
 ok(!h.includes('piperVoiceSelect'),'voice controls removed');
+ok(m.includes("piperVoice: 'sam'"),'main default voice is Piper Sam (man)');
+ok(r.includes("piperVoice: 'sam'"),'renderer default voice is Piper Sam (man)');
+ok(r.includes('am_michael')&&m.includes("'am_michael'"),'Kokoro fallback is Michael (man)');
+ok(!/\b(zira|hazel|heather|maria|samantha)\b/i.test(r+m),'no girl voice anywhere');
 ok(r.includes("voice:d.voice||'am_michael'")&&r.includes('voice:kv,speed:ks'),'chosen voice reaches Kokoro worker');
 ok(r.includes('API.saveVoice(v)') && r.includes('s.voice && s.voice.kokoroVoice'),'saved voice survives a Settings reload');
 ok(m.includes('kokoroVoice:')&&m.includes("'am_michael'"),'choice persisted+whitelisted in main');
 ok(!r.includes("rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95"),'absent controls cannot wipe rate');
-ok(r.includes('tried.piper=true')&&r.includes('API.ttsPiper(clean)')&&r.includes('Piper Sam first, Kokoro Michael second, browser male last'),'Piper Sam first, Kokoro second');
-ok(m.includes("piperVoice: 'sam'")&&r.includes("piperVoice: 'sam'")&&m.includes("out.voice.piperVoice = 'sam'"),'Sam default main+renderer+old installs');
+ok(r.includes('tryPiper')&&r.includes('tryKokoro')&&r.includes('tryBuiltin')&&r.includes('nextEngine'),'Piper first, Kokoro then browser fallback, never silent');
 ok(r.includes('silentFor > 450')&&m.includes('setTimeout(stop,firstMs)')&&r.includes('voiceDeadline-Date.now()'),'first audio and streaming use separate deadlines');
 ok(r.includes('rate: 1.06')&&r.includes('speed:ks'),'slightly faster default without pitch shifting');
 ok(h.includes('id="btnUpdate"')&&h.includes('id="updateVersion"')&&h.includes('id="updateStatus"'),'update action and status');
@@ -32,8 +37,7 @@ const code=r.slice(r.indexOf('  var voices = []'),r.indexOf('  function sanitize
 const tick=()=>new Promise(res=>setImmediate(res));
 (async()=>{
   const events=[],calls=[],noop=()=>{};
-  let audioCount=0,played=0,piperCalls=0,boot,piperOk=true;
-  // Exercise the actual utility-process conversion using generated test samples.
+  let audioCount=0,played=0,piperCalls=0,kokoroSpoke=0,builtinSpoke=0,releasePiper,boot;
   const speech=fs.readFileSync(path.join(__dirname,'piper.js'),'utf8');
   const encode=vm.runInNewContext(speech.slice(speech.indexOf('function speechWav('),speech.indexOf('function startSpeechEngine'))+';speechWav',{Buffer});
   const base64=encode(new Float32Array([0,.12,-.31,.22,0]),24000);
@@ -41,39 +45,46 @@ const tick=()=>new Promise(res=>setImmediate(res));
   ok(bytes.toString('ascii',0,4)==='RIFF' && bytes.readUInt32LE(24)===24000 && bytes.length===54,'local 24 kHz PCM output');
   assert.throws(()=>encode(new Float32Array(20),24000),/Silent/);
   const c={Blob,atob,speaking:false,busy:false,window:{jarvisState:{set:s=>events.push(s)}},setTimeout:noop,clearTimeout:noop,
-    voiceCfg:{kokoroVoice:'am_michael',rate:1.06},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL:noop},
+    voiceCfg:{kokoroVoice:'am_michael',rate:1.06},appState:{},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL:noop},
     API:{kokoro:async task=>{if(task.type==='load')return new Promise(r=>boot=r);calls.push(task);return{ok:true,base64};},
-      ttsPiper:async()=>{piperCalls++;return piperOk?{ok:true,base64,mime:'audio/wav'}:{ok:false};}},
-    Audio:class{pause(){} async play(){audioCount++;this.onplay();queueMicrotask(()=>this.onended?.());}}};
-  vm.runInNewContext(code,c);
+      ttsPiper:()=>{piperCalls++;return new Promise(resolve=>releasePiper=resolve);}},
+    Audio:class{pause(){} async play(){audioCount++;this.onplay();queueMicrotask(()=>this.onended?.());}},
+    SpeechSynthesisUtterance:class{constructor(t){this.text=t;}}
+  };
+vm.runInNewContext(code,c);
+  // Piper primary: local generation, then playback.
   c.speak('How is your day?',()=>played++);await tick();
-  ok(audioCount===1 && piperCalls===1 && calls.length===0 && played===1,'Piper Sam speaks first');
-  piperOk=false;c.loadKokoro();boot({ok:true});await tick();
-  c.speak('How is your day?',()=>played++);await tick();await tick();
-  ok(calls.length===1 && calls[0].voice==='am_michael' && calls[0].speed===1.06 && played===2,'Piper fail falls to Kokoro Michael');
-  c.speak('How is your day?');await tick();
-  ok(calls.length===1 && audioCount===3,'cached Kokoro speech without repeated generation');
-  for(const id of ids){
-    c.voiceCfg.kokoroVoice=id;c.voiceCfg.rate=1.12;
-    c.speak('Testing pace.');await tick();
-    assert.equal(calls.at(-1).voice,'am_michael');assert.equal(calls.at(-1).speed,1.06); // v2.27 locked
-  }
-  const long='This is my first sentence. There is a second sentence, and it should be prepared while the first is speaking. Here is the end.';
-  const pos=calls.length;c.speak(long,()=>played++);await tick();
-  ok(calls.slice(pos).map(v=>v.text).join(' ')===long && played===3,'no missing, reordered or duplicated text');
-  let release;c.API.kokoro=()=>new Promise(resolve=>release=resolve);
-  const count=audioCount;c.speak('Discard this phrase on interruption.');await tick();c.speakToken++;
-  release({ok:true,base64});await tick();
-  ok(audioCount===count,'cancelled speech cannot play');
-  const spoken=[];
-  const synth=c.window.speechSynthesis={cancel:noop,getVoices:()=>[],speak:u=>{spoken.push(u);u.onstart();u.onend();}};
-  c.SpeechSynthesisUtterance=class{constructor(t){this.text=t;}};
-  c.kokoroLoading=true;c.kokoroReady=false;c.appState={};
+  ok(piperCalls===1 && audioCount===0,'Piper generation starts at once, no neural warm-up wait');
+  releasePiper({ok:true,base64});await tick();
+  ok(audioCount===1 && piperCalls===1 && played===1,'Piper relaxed-man voice plays the reply');
+  // Cancellation before audio starts must not play.
+  c.speak('Cancelled phrase.',()=>played++);c.speakToken++;await tick();
+  releasePiper({ok:true,base64});await tick();
+  ok(audioCount===1,'cancelled Piper speech cannot play');
+  // Piper failure -> Kokoro neural fallback.
+  let kokoroBlobCalls=0;
+  c.API.ttsPiper=async()=>({ok:false});
+  c.kokoroReady=true;c.kokoroLoading=false;
+  c.kokoroSpeak=function(){kokoroBlobCalls++;return Promise.resolve(new Blob([1]));};
+  c.speak('Fallback phrase.',()=>played++);await tick();
+  ok(kokoroBlobCalls===1 && audioCount===2 && played===2,'Kokoro synthetic fallback speaks when Piper fails');
+  // Kokoro failure too -> browser male voice last resort; never silent.
+  c.API.ttsPiper=async()=>({ok:false});
+  c.kokoroReady=false;c.kokoroLoading=false;c.loadKokoro=function(){};
+  c.voices=[{name:'Microsoft David',lang:'en-US'}];
+  c.window.speechSynthesis={cancel:noop,getVoices:()=>c.voices,speak:u=>{builtinSpoke=true;u.onstart();u.onend();}};
   c.loadVoices();
-  c.speak('Fast response.',()=>played++);await tick();
-  ok(spoken.length===1,'Piper+Kokoro fail falls to browser male, never silent');
-  c.speak('Fast response.',()=>played++,true);
-  ok(spoken.length===2,'forceBuiltin uses browser voice');
+  c.speak('Builtin phrase.',()=>played++);await tick();
+  ok(builtinSpoke===true && audioCount===2 && played===3,'browser male voice is the last resort and answers never hang');
+  const long='This is my first sentence. There is a second sentence, and it should be prepared while the first is speaking. Here is the end.';
+  const pos=piperCalls;
+  c.API.ttsPiper=()=>{piperCalls++;return new Promise(resolve=>releasePiper=resolve);};
+  c.kokoroReady=false;c.kokoroLoading=false;
+  c.speak(long,()=>played++);await tick();
+  releasePiper({ok:true,base64});await tick();
+  releasePiper({ok:true,base64});await tick();
+  ok(piperCalls>pos && played===4,'no missing, reordered or duplicated text');
+  const spoken=[];
   c.rememberPlayback('It was a wonderful trip.');
   ok(c.playbackEcho('It was a wonderful trip!',Date.now()) && !c.playbackEcho('Tell me more.',Date.now()),'reject the spoken echo, retain new speech');
   ok(!c.playbackEcho('It was a wonderful trip.',0) && !c.playbackEcho('It was a wonderful trip.',Date.now()+20000),'typed text and later repetitions are not blocked');

@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   setCity: city => ipcRenderer.invoke('jarvis:set-city', city),
   openTarget: target => ipcRenderer.invoke('jarvis:open', target),
   openApp: target => ipcRenderer.invoke('jarvis:open-app', target),
+  closeApp: target => ipcRenderer.invoke('jarvis:close-app', target),
   upgrade: () => ipcRenderer.invoke('jarvis:check-update'),
   checkUpdate: () => ipcRenderer.invoke('jarvis:check-update'),
   updateStatus: () => ipcRenderer.invoke('jarvis:update-status-get'),

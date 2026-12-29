@@ -1,6 +1,6 @@
 const fs=require('fs');let n=0,f=0;const ok=(c,m)=>{n++;console.log((c?'ok ':'FAIL ')+m);if(!c)f++};
 const r=fs.readFileSync('renderer.js','utf8'),h=fs.readFileSync('index.html','utf8'),p=fs.readFileSync('providers.js','utf8'),m=fs.readFileSync('main.js','utf8');
-ok(JSON.parse(fs.readFileSync('package.json')).version==='2.28.0','version 2.28.0');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.29.0','version 2.29.0');
 ok(h.includes('id="micSelect"')&&h.includes('id="btnMicRefresh"'),'mic list + refresh visible');
 ok(h.includes('#btnWhisperInstall{display:none'),'whisper install clutter hidden');
 ok(r.includes('virtualAudio')&&r.includes('manual only'),'oculus/virtual manual only');
