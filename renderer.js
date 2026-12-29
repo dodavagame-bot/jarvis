@@ -1205,7 +1205,7 @@
     });
   }
   function kokoroSpeak(clean,budget){
-    var kv=voiceCfg.kokoroVoice||'am_michael',ks=Math.min(1.2,Math.max(0.9,voiceCfg.rate||1.06));
+    var kv='am_michael',ks=1.06; // v2.27 voice locked: Michael, same speed every sentence
     var key=kv+'|'+ks+'|'+clean.toLowerCase();
     if(kokoroCache[key])return Promise.resolve(kokoroCache[key]);
     if(!kokoroReady || (!nativeSpeech && !kokoroWorker))return Promise.reject(Error('Voice loading'));
@@ -1306,102 +1306,40 @@
           else if(typeof streamQueue!=='undefined' && streamQueue.length)prefetchSpeech(streamQueue[0]);
         };
         audio.onended = endOk;
-        audio.onerror = function () { if (my === speakToken) speak(clean, done, true, tried); };
-        audio.play().catch(function () { if (my === speakToken) speak(clean, done, true, tried); });
+        audio.onerror = function () { if (my === speakToken && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean, done, false, tried);} else if(my===speakToken)endOk(); };
+        audio.play().catch(function () { if (my === speakToken && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean, done, false, tried);} else if(my===speakToken)endOk(); });
         setTimeout(function(){
-          if(my===speakToken && !hasPlayed && speaking && audio.currentTime===0)speak(clean,done,true,tried);
+          if(my===speakToken && !hasPlayed && speaking && audio.currentTime===0 && !tried.playRetry){tried.playRetry=true;tried.kokoro=false;speak(clean,done,false,tried);}
         },800);
-      } catch (e) { speak(clean, done, true, tried); }
+      } catch (e) { endOk(); }
     };
-    // Start the local OS voice immediately during a model download. Keep
-    // the user's chosen Kokoro voice for later turns. Never wait for a voice
-    // name or reject a working system simply because its name is unknown.
-    var canUseSystem=!!(window.speechSynthesis && typeof SpeechSynthesisUtterance==='function') && (forceBuiltin || tried.kokoro); // v2.26: wait for Michael, no bad backup voice first
-    if(!kokoroReady && !kokoroLoading && !tried.waited)loadKokoro();
-    if(!forceBuiltin && !tried.kokoro && kokoroReady && remainingMs()>100){
-      tried.kokoro = true;
+    // v2.27: Michael only. Wait/queue while Kokoro loads or generates.
+    // Never flip to system/Piper/bad voice between sentences.
+    if(!kokoroReady && !kokoroLoading)loadKokoro();
+    if(kokoroReady && !tried.kokoro){
+      tried.kokoro=true;
       window.jarvisState.set('thinking');
-      var budget=Math.min(canUseSystem?620:1600,Math.max(80,remainingMs()-120));
-      kokoroSpeak(clean,budget).then(function(blob){
+      kokoroSpeak(clean,6500).then(function(blob){
         if(my===speakToken)playBlob(blob);
-      }).catch(function(){if(my===speakToken)speak(clean,done,false,tried);});
+      }).catch(function(){
+        if(my!==speakToken)return;
+        tried.kokoro=false;
+        if(!tried.voiceRetry){tried.voiceRetry=true;loadKokoro();setTimeout(function(){if(my===speakToken)speak(clean,done,false,tried);},1200);}
+        else{var n=document.getElementById('speechNotice');if(n)n.textContent='Voice is still loading. Try again in a moment.';endOk();}
+      });
       return;
     }
-    if(canUseSystem && !tried.system){
-      tried.system=true;
-      var synth=window.speechSynthesis;
-      var failed=function(){
-        if(my!==speakToken)return;
-        ++speakToken;
-        try{synth.cancel();}catch(_){}
-        speak(clean,done,false,tried);
-      };
-      try{
-        if(!voices.length)loadVoices();
-        synth.cancel();
-        if(synth.paused)synth.resume();
-        var chunks=splitSentences(clean),idx=0;
-        var voice=pickVoice();
-        if(!voice || voice.localService===false){
-          var local=voices.filter(function(v){return v.localService!==false && /^en\b/i.test(v.lang||'en');});
-          voice=local.find(function(v){return MALE_VOICE_NAMES.test(v.name);}) ||
-            local.find(function(v){return v.default;}) || local[0] || voice;
-        }
-        function nextSystem(){
-          if(my!==speakToken)return;
-          if(idx>=chunks.length){endOk();return;}
-          var u=new SpeechSynthesisUtterance(chunks[idx++]);
-          if(voice)u.voice=voice;
-          u.rate=voiceCfg.rate||1.06;u.pitch=1;
-          var began=false,settled=false;
-          u.onstart=function(){
-            if(my!==speakToken || settled)return;
-            began=true;rememberPlayback(u.text);window.jarvisState.set('talking');
-          };
-          u.onend=function(){
-            if(my!==speakToken || settled)return;
-            settled=true;nextSystem();
-          };
-          u.onerror=function(){
-            if(my!==speakToken || settled)return;
-            settled=true;
-            if(began || idx>1)nextSystem();else failed();
-          };
-          setTimeout(function(){
-            if(my===speakToken && !began && !settled){
-              if(!synth.speaking)failed();
-              else window.jarvisState.set('talking');
-            }
-          },850);
-          try{synth.speak(u);}catch(_){failed();}
-        }
-        nextSystem();return;
-      }catch(_){failed();return;}
-    }
-    // Electron on some machines has no speech synthesizer at all.
-    if(!tried.system && !tried.waited && !kokoroReady && kokoroLoading && remainingMs()>350){
-      tried.waited=true;
+    if(!kokoroReady && (tried.voiceWaits=(tried.voiceWaits||0)+1)<=40){
       var resume;
       var wait=new Promise(function(resolve){resume=resolve;voiceWaiters.push(resolve);});
-      function retry(){
+      withinSpeechBudget(wait,500).then(function(){},function(){}).then(function(){
         var pos=voiceWaiters.indexOf(resume);if(pos>=0)voiceWaiters.splice(pos,1);
         if(my===speakToken)speak(clean,done,false,tried);
-      }
-      withinSpeechBudget(wait,Math.min(280,remainingMs()-150)).then(retry,retry);
+      });
       return;
     }
-    if(!tried.piper && API && API.ttsPiper){
-      tried.piper = true;
-      window.jarvisState.set('thinking');
-      withinSpeechBudget(API.ttsPiper(clean),Math.min(1550,Math.max(500,remainingMs()))).then(function(res){
-        if(my!==speakToken)return;
-        if(res && res.ok && res.base64)playBlob(null,res.mime||'audio/wav',res.base64);
-        else speak(clean,done,true,tried);
-      }).catch(function(){if(my===speakToken)speak(clean,done,true,tried);});
-      return;
-    }
-    var note=typeof document!=='undefined' && document.getElementById('speechNotice');
-    if(note)note.textContent='No speech output. Check the system voice and audio device, then retry.';
+    var note=document.getElementById('speechNotice');
+    if(note)note.textContent='Voice is still loading. Try again in a moment.';
     endOk();
   }
 
@@ -4103,7 +4041,7 @@
   }
 
   function converse(text,myAsk){
-    if(!API || !API.chat){speak('Chat is unavailable in this preview.');return;}
+    if(!API || !API.chat){speak('Sorry, I missed that. Say it again?');return;}
     busy = true; window._busySince = Date.now();
     streamActive = true; streamSpoken = ''; streamQueue = [];
     window.jarvisState.set('thinking');
@@ -4123,7 +4061,7 @@
       busy=false;
       if(!speaking)window.jarvisState.set('idle');
       if(!res || res.unavailable || !res.text){
-        streamFinish(streamSpoken || (res && res.text) || 'Chat is unavailable.');
+        streamFinish(streamSpoken || (res && res.text) || 'Sorry, I missed that. Say it again?');
         return;
       }
       streamFinish(res.text);
@@ -4131,7 +4069,7 @@
       if(myAsk !== askSeq)return;
       busy=false;
       if(!speaking)window.jarvisState.set('idle');
-      streamFinish(streamSpoken || 'Chat is unavailable.');
+      streamFinish(streamSpoken || 'Sorry, I missed that. Say it again?');
     }).finally(function(){clearTimeout(timer);});
   }
 

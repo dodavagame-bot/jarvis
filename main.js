@@ -1902,22 +1902,21 @@ ipcMain.handle('jarvis:chat',async(event,userText,turn)=>{
       }
     }
     let reply;
-    const selected=cfg.provider==='local';
-    const local=selected?cfg.localModel:cachedLocalModel;
-    const backup=local?'local':cpuReady?'cpu':'';
-    if(selected || (backup && Date.now()<internetRetry)){
-      reply=await attempt(backup,local,3450);
-    }else{
-      try{
-        reply=await attempt('free',providers.PROVIDERS.free.chatModel,backup?1250:3250);
-        internetRetry=0;
-      }catch(error){
-        if(!current())return {text:''};
-        internetRetry=Date.now()+60000;
-        const available=cachedLocalModel?'local':cpuReady?'cpu':'';
-        if(!available)throw error;
-        reply=await attempt(available,cachedLocalModel,2200);
-      }
+    // v2.27: cloud answers first, always. Local Qwen sets up silently in
+    // the background and is only used once fully ready. Chat is never
+    // unavailable because a local model is still setting up.
+    if(!cpuReady)prepareConversation(true);
+    const localReady=cachedLocalModel?'local':cpuReady?'cpu':'';
+    try{
+      try{reply=await attempt('free',providers.PROVIDERS.free.chatModel,3250);}
+      catch(_){reply=await attempt('free','openai',3250);}
+      internetRetry=0;
+    }catch(error){
+      if(!current())return {text:''};
+      internetRetry=Date.now()+60000;
+      prepareConversation(); // silent background setup for next time
+      if(!localReady)throw error;
+      reply=await attempt(localReady,cachedLocalModel,3450);
     }
     if(!current())return {text:''};
     sessionGreeted=true;
@@ -1928,9 +1927,8 @@ ipcMain.handle('jarvis:chat',async(event,userText,turn)=>{
   }catch(error){
     if(!current())return {text:''};
     if(sent)return {text:sent};
-    if(loadConfig().provider==='local')return {unavailable:true,text:'The selected local model didn’t respond.'};
-    const preparing=!cachedLocalModel && !cpuReady && prepareConversation();
-    return {unavailable:true,text:preparing?'Chat is unavailable while the local model sets up.':'Chat is unavailable right now.'};
+    prepareConversation(); // silent; never block or announce setup
+    return {text:'Sorry, I missed that. Say it again?'};
   }finally{cancel.abort();if(currentChat===active)currentChat=null;}
 });
 

@@ -1,0 +1,15 @@
+const fs=require('fs');let n=0,f=0;const ok=(c,m)=>{n++;console.log((c?'ok ':'FAIL ')+m);if(!c)f++};
+const r=fs.readFileSync('renderer.js','utf8'),m=fs.readFileSync('main.js','utf8');
+ok(JSON.parse(fs.readFileSync('package.json')).version==='2.27.0','version 2.27.0');
+ok(!m.includes('Chat is unavailable while the local model sets up'),'unavailable-setup line removed');
+ok(!r.includes('Chat is unavailable'),'renderer never speaks chat unavailable');
+ok(m.indexOf("attempt('free'")<m.indexOf("attempt(localReady"),'cloud tried before local');
+ok(m.includes("attempt('free','openai'"),'second free cloud model retry');
+ok(m.includes('prepareConversation(true)'),'local setup silent background');
+ok(m.includes("Sorry, I missed that. Say it again?"),'plain fallback only');
+ok(r.includes("var kv='am_michael',ks=1.06"),'voice locked Michael fixed speed');
+ok(!r.includes('canUseSystem')&&!r.includes('ttsPiper(clean)'),'no system/Piper voice fallback');
+ok(!r.includes('speak(clean,done,true'),'playback error never forces builtin voice');
+ok(r.includes('voiceWaits')&&r.includes('kokoroSpeak(clean,6500)'),'speech waits for Michael');
+ok(r.includes('virtualAudio'),'v2.26 mic fix kept');
+console.log(f?`FAIL ${f}/${n}`:`ALL PASS ${n}/${n}`);process.exit(f?1:0);

@@ -1,13 +1,9 @@
-# Jarvis v2.26.0
+# Jarvis v2.27.0
 
 ## What is new
-- Normal conversation: no repeated greeting, no canned lines, no unasked YouTube/TikTok/app offers. Follow-ups keep the topic.
-- Microphones: Settings lists headset mics and headphone outputs, Auto prefers a real headset, Oculus/virtual inputs need a manual choice, choice is saved, Refresh list button back.
-- Test microphone uses the same stream as listening; the bar moves with your voice and test words do not go to chat.
-- Echo filter: Jarvis ignores its own voice picked up by the mic.
-- Voice stays Michael (Kokoro), free, no key. No bad system-voice backup while Michael loads.
-- Free brain with a small local Qwen backup only if free chat fails (first setup downloads about 512 MB, no key/account).
-- Simple Settings kept; Update button stays at the top of Settings.
+- Chat never unavailable while the local model sets up: free cloud brain answers first (two free models tried), local Qwen sets up silently in the background and is only used when fully ready. The "chat unavailable while the local model sets up" line is removed.
+- Voice locked to Michael (Kokoro), same voice and speed every sentence. No flipping to system/Piper/bad voice. If Michael is loading, speech waits/queues; if it truly fails, one plain text notice, no bad voice.
+- Kept from v2.26: normal conversation no repeated greeting, headphone/mic list with Auto preferring real headset, test mic bar, echo filter, simple Settings, Update button top of Settings.
 
 ## Checks
-Code tests only. Real mic/headphones/voice/second monitor still need testing on Nemour's Windows PC. Not perfect until he tests it.
+Code tests only. Real mic/headphones/voice still need testing on Nemour's Windows PC.

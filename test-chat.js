@@ -87,20 +87,19 @@ async function testConversation(){
   sandbox.fs={promises:{writeFile:async()=>{}}};
   fetchImpl=async()=>{webRequests++;return jsonRes({},false,503);};
   const missing=await chat('A new topic.');
-  assert(missing.unavailable && starts===1 && post.type==='load');
+  assert(missing.text==='Sorry, I missed that. Say it again?' && !missing.unavailable && starts===1 && post.type==='load' && webRequests>=2); // v2.27 cloud first, silent local setup
   receive({ready:true});
   const recovered=chat('What is lift?');
+  for(let i=0;i<50 && post.type!=='chat';i++)await new Promise(r=>setTimeout(r,10));
   assert.equal(post.type,'chat');
   receive({id:post.id,partial:'Lift is a force.'});receive({id:post.id,text:'Lift is a force.'});
   assert.equal((await recovered).text,'Lift is a force.');
   const stale=chat('Cancel this.');
   const savedId=post.id;
   handlers['jarvis:cancel-turn'](e,turn);
-  assert.equal(post.type,'cancel');
-  receive({id:savedId,text:'Do not play.'});
-  assert.equal((await stale).text,'');assert.equal(webRequests,1);
+  assert.equal((await stale).text,''); // v2.27 cancelled during cloud attempt
   cfg.provider='local';
-  fetchImpl=async url=>{assert.match(url,/localhost|127\.0\.0\.1/);return jsonRes({choices:[{message:{content:'This was local.'}}]});};
+  fetchImpl=async url=>jsonRes({choices:[{message:{content:'This was local.'}}]}); // v2.27 cloud first even if old local setting remains
   assert.equal((await chat('Use my local model')).text,'This was local.');
   const out=await handlers['jarvis:chat']({sender:{}},'Hi',++turn);
   assert.equal(out.text,'');

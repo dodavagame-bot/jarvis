@@ -4,7 +4,7 @@ const fs=require('fs');const r=fs.readFileSync(__dirname+'/renderer.js','utf8');
 const m=fs.readFileSync(__dirname+'/main.js','utf8');const h=fs.readFileSync(__dirname+'/index.html','utf8');
 const p=fs.readFileSync(__dirname+'/providers.js','utf8');const pkg=require(__dirname+'/package.json');
 let n=0;function ok(c,name){n++;if(!c){console.error('FAIL',name);process.exit(1);}console.log('ok',name);}
-ok(pkg.version==='2.26.0','version');
+ok(pkg.version==='2.27.0','version');
 ok(!h.includes('kokoroVoiceSelect')&&r.includes('am_michael'),'voice automatic Michael no picker');
 ok(h.includes('vibSelect'),'vibration stays');
 ok(!h.includes('piperVoiceSelect'),'voice controls removed');
@@ -12,7 +12,7 @@ ok(r.includes("voice:d.voice||'am_michael'")&&r.includes('voice:kv,speed:ks'),'c
 ok(r.includes('API.saveVoice(v)') && r.includes('s.voice && s.voice.kokoroVoice'),'saved voice survives a Settings reload');
 ok(m.includes('kokoroVoice:')&&m.includes("'am_michael'"),'choice persisted+whitelisted in main');
 ok(!r.includes("rate: rateRange ? (parseFloat(rateRange.value)||0.95) : 0.95"),'absent controls cannot wipe rate');
-ok(r.includes('tried.kokoro = true')&&r.includes('tried.piper = true'),'each voice tried once, no silent loop');
+ok(r.includes('tried.kokoro=true')&&!r.includes('tried.piper'),'Michael only, no Piper fallback');
 ok(r.includes('silentFor > 450')&&m.includes('setTimeout(stop,firstMs)')&&r.includes('voiceDeadline-Date.now()'),'first audio and streaming use separate deadlines');
 ok(r.includes('rate: 1.06')&&r.includes('speed:ks'),'slightly faster default without pitch shifting');
 ok(h.includes('id="btnUpdate"')&&h.includes('id="updateVersion"')&&h.includes('id="updateStatus"'),'update action and status');
@@ -54,7 +54,7 @@ const tick=()=>new Promise(res=>setImmediate(res));
   for(const id of ids){
     c.voiceCfg.kokoroVoice=id;c.voiceCfg.rate=1.12;
     c.speak('Testing pace.');await tick();
-    assert.equal(calls.at(-1).voice,id);assert.equal(calls.at(-1).speed,1.12);
+    assert.equal(calls.at(-1).voice,'am_michael');assert.equal(calls.at(-1).speed,1.06); // v2.27 locked
   }
   const long='This is my first sentence. There is a second sentence, and it should be prepared while the first is speaking. Here is the end.';
   const pos=calls.length;c.speak(long,()=>played++);await tick();
@@ -70,15 +70,7 @@ const tick=()=>new Promise(res=>setImmediate(res));
   c.speak('Fast response.',()=>played++);
   ok(spoken.length===0,'no bad backup voice while Michael loads (v2.26)');
   c.speakToken++;c.speak('Fast response.',()=>played++,true);
-  ok(spoken[0]?.text==='Fast response.' && played===3 && !piperCalls,'system voice only when forced/after neural failure');
-  synth.getVoices=()=>[{name:'Microsoft Guy',localService:false,lang:'en-US'},{name:'Microsoft David',localService:true,lang:'en-US'}];
-  c.loadVoices();c.speak('One more response.',null,true);
-  ok(spoken.at(-1).voice.name==='Microsoft David','prefer an installed male voice over a remote one');
-  const oldCount=audioCount;
-  synth.speak=u=>u.onerror();
-  c.API.ttsPiper=async()=>{piperCalls++;return {ok:true,base64};};
-  c.speak('Retry a failed system voice.',null,true);await tick();
-  ok(piperCalls===1 && audioCount===oldCount+1,'system voice errors fall back once to an actual WAV');
+  ok(spoken.length===0 && !piperCalls,'v2.27 never flips to system/Piper voice');
   c.rememberPlayback('It was a wonderful trip.');
   ok(c.playbackEcho('It was a wonderful trip!',Date.now()) && !c.playbackEcho('Tell me more.',Date.now()),'reject the spoken echo, retain new speech');
   ok(!c.playbackEcho('It was a wonderful trip.',0) && !c.playbackEcho('It was a wonderful trip.',Date.now()+20000),'typed text and later repetitions are not blocked');
